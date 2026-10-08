@@ -231,6 +231,9 @@ public class PlayerMovement : IPlayerController
     /// <inheritdoc/>
     public Vector3 ViewForward => Input.Camera.Forward;
 
+    /// <inheritdoc/>
+    public Vector3 ViewAngles => Input.Camera.GetQAngle();
+
     // Buttons pressed since the last entity tick collected them, and the buttons that tick collected. Frames
     // are folded together rather than replaced so a tap between two ticks survives to be reported.
     private TrackedKeys PendingButtons;
