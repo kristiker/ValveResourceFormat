@@ -64,6 +64,12 @@ public sealed class SoundEventDefinition
     /// <summary>Gets how long replays are blocked for, in seconds.</summary>
     public float BlockDuration { get; }
 
+    /// <summary>
+    /// Gets whether a replay is only blocked by an earlier play from the same emitter ("block_match_entity"),
+    /// as the footsteps of one player are, which those of another must not swallow.
+    /// </summary>
+    public bool BlockMatchEntity { get; }
+
     /// <summary>Gets whether the event replays itself on an interval.</summary>
     public bool EnableRetrigger { get; }
     /// <summary>Gets the lower bound of the retrigger interval, in seconds.</summary>
@@ -79,6 +85,9 @@ public sealed class SoundEventDefinition
 
     /// <summary>Stopwatch timestamp of the last play, for <see cref="BlockMatchingEvents"/>.</summary>
     internal long LastPlayedTimestamp;
+
+    /// <summary>Stopwatch timestamp of the last play by each emitter, for <see cref="BlockMatchEntity"/>.</summary>
+    internal System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Runtime.CompilerServices.StrongBox<long>> LastPlayedByEmitter { get; } = [];
 
     /// <summary>
     /// Child definitions, resolved through the bank on first play and cached for every instance and retrigger.
@@ -128,6 +137,7 @@ public sealed class SoundEventDefinition
         // and would drop the same event playing at two places at once
         BlockMatchingEvents = data.GetSoundBool("block_matching_events") || data.GetSoundBool("block_match_this_event");
         BlockDuration = data.GetSoundFloat("block_duration");
+        BlockMatchEntity = data.GetSoundBool("block_match_entity");
 
         EnableRetrigger = data.GetSoundBool("enable_retrigger");
         RetriggerIntervalMin = data.GetSoundFloat("retrigger_interval_min", 1f);

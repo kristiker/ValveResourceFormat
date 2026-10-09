@@ -738,7 +738,7 @@ public class PlayerMovement : IPlayerController
     {
         // Convert from hull center to feet position; the sound event applies its own position offset
         var feetPosition = position - new Vector3(0, 0, halfExtents.Z);
-        var handle = Sound.Play(soundEventName, feetPosition, volume: volume);
+        var handle = Sound.Play(soundEventName, feetPosition, volume: volume, emitter: this);
 
         if (handle.IsValid)
         {

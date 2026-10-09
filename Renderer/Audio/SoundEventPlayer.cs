@@ -454,6 +454,7 @@ public sealed class SoundEventPlayer : IDisposable
     /// <param name="channel">Optional channel name (e.g. "player"). Playing on a channel stops whatever was playing on that channel before.</param>
     /// <param name="volume">Optional programmatic volume, replacing the definition's volume property.</param>
     /// <param name="volumeScale">Multiplier applied on top of whatever volume the event ends up at, and to its children.</param>
+    /// <param name="emitter">Whatever makes the sound, for events that only block replays by the same emitter.</param>
     /// <returns>
     /// The playing instance, or null when the event is unknown, its type is unsupported, or it produced
     /// nothing (empty track list, dropped by its limiter). Instances return to their definition's pool
@@ -461,7 +462,7 @@ public sealed class SoundEventPlayer : IDisposable
     /// <see cref="SoundHandle"/>, which <see cref="Sound.Play"/> does.
     /// </returns>
     public SoundEvent? Play(string soundEventName, Vector3? position = null, string? channel = null, float? volume = null,
-        float volumeScale = 1f)
+        float volumeScale = 1f, object? emitter = null)
     {
         ApplyLoadedBanks();
 
@@ -472,7 +473,7 @@ public sealed class SoundEventPlayer : IDisposable
             return null;
         }
 
-        if (IsBlocked(definition))
+        if (IsBlocked(definition, emitter))
         {
             return null;
         }
@@ -614,7 +615,7 @@ public sealed class SoundEventPlayer : IDisposable
     }
 
     /// <summary>Implements "block_matching_events": the same event cannot be played again within its "block_duration".</summary>
-    private static bool IsBlocked(SoundEventDefinition definition)
+    private static bool IsBlocked(SoundEventDefinition definition, object? emitter)
     {
         if (!definition.BlockMatchingEvents || definition.BlockDuration <= 0f)
         {
@@ -623,13 +624,20 @@ public sealed class SoundEventPlayer : IDisposable
 
         var now = Stopwatch.GetTimestamp();
 
-        if (definition.LastPlayedTimestamp != 0
-            && (now - definition.LastPlayedTimestamp) < (double)definition.BlockDuration * Stopwatch.Frequency)
+        // Such an event from one emitter says nothing about the same event from another
+        ref var lastPlayed = ref definition.LastPlayedTimestamp;
+
+        if (definition.BlockMatchEntity && emitter != null)
+        {
+            lastPlayed = ref definition.LastPlayedByEmitter.GetOrCreateValue(emitter).Value;
+        }
+
+        if (lastPlayed != 0 && (now - lastPlayed) < (double)definition.BlockDuration * Stopwatch.Frequency)
         {
             return true;
         }
 
-        definition.LastPlayedTimestamp = now;
+        lastPlayed = now;
         return false;
     }
 
