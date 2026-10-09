@@ -64,6 +64,13 @@ public abstract partial class BaseModelEntity : BaseEntity
     protected virtual bool UsesMoverBody => true;
 
     /// <summary>
+    /// Whether the model node loads every animation the model can play, rather than only the ones stored
+    /// in it. A character model can play thousands, which an entity that poses it some other way has no
+    /// use for.
+    /// </summary>
+    protected virtual bool LoadsAllAnimations => true;
+
+    /// <summary>
     /// Whether the collision debug nodes are built with the model, posed at bind under the entity
     /// transform. An entity that visualizes its physics itself - a ragdoll moving each part's
     /// hull with its body - opts out and builds its own.
@@ -105,7 +112,7 @@ public abstract partial class BaseModelEntity : BaseEntity
 
         var fileLoader = EntitySystem.FileLoader;
 
-        if (fileLoader.LoadFileCompiled(modelName)?.DataBlock is not Model model)
+        if (EntitySystem.LoadModel(modelName) is not { } model)
         {
             EntitySystem.Logger.LogWarning("{Classname} '{TargetName}' failed to load model \"{Model}\"", Classname, TargetName, modelName);
 
@@ -131,7 +138,7 @@ public abstract partial class BaseModelEntity : BaseEntity
             tint.W = 1f;
         }
 
-        var modelNode = new ModelSceneNode(Scene, model, Data?.GetStringProperty("skin"))
+        var modelNode = new ModelSceneNode(Scene, model, Data?.GetStringProperty("skin"), isWorldPreview: !LoadsAllAnimations)
         {
             Name = modelName,
             TintAlpha = tint,

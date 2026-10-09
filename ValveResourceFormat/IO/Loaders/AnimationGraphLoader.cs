@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using ValveResourceFormat.ResourceTypes;
 using ValveResourceFormat.ResourceTypes.ModelAnimation;
@@ -14,6 +16,10 @@ namespace ValveResourceFormat.IO
     {
         private static readonly string NmClipExtension = ResourceType.NmClip.GetExtension()!;
         private static readonly string NmGraphExtension = ResourceType.NmGraph.GetExtension()!;
+
+        // Every model of a game plays the same few thousand clips, and reading them again for each model
+        // costs seconds, so a clip is read once for as long as its loader lives
+        private static readonly ConditionalWeakTable<IFileLoader, ConcurrentDictionary<string, ClipAnimation?>> LoadedClips = [];
 
         /// <summary>
         /// Gets the clip (.vnmclip) resource names referenced by the model's animation graphs, recursing
@@ -35,7 +41,8 @@ namespace ValveResourceFormat.IO
         }
 
         /// <summary>
-        /// Loads clips in parallel, each distinct name once. A clip that is missing is left out.
+        /// Loads clips in parallel, each distinct name once. A clip that is missing is left out. A clip the
+        /// loader has read before is returned as it was read then.
         /// </summary>
         /// <param name="clipNames">Clip (.vnmclip) resource names.</param>
         /// <param name="fileLoader">Loader for the clip files, which must allow loading from several threads at once.</param>
@@ -44,13 +51,12 @@ namespace ValveResourceFormat.IO
         {
             var names = clipNames.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             var clips = new ClipAnimation?[names.Length];
+            var loaded = LoadedClips.GetValue(fileLoader, static _ => new(StringComparer.OrdinalIgnoreCase));
 
             Parallel.For(0, names.Length, i =>
             {
-                if (fileLoader.LoadFileCompiled(names[i])?.DataBlock is AnimationClip clip)
-                {
-                    clips[i] = new ClipAnimation(clip);
-                }
+                clips[i] = loaded.GetOrAdd(names[i], static (name, loader)
+                    => loader.LoadFileCompiled(name)?.DataBlock is AnimationClip clip ? new ClipAnimation(clip) : null, fileLoader);
             });
 
             var result = new Dictionary<string, ClipAnimation>(names.Length, StringComparer.OrdinalIgnoreCase);

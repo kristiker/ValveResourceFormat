@@ -18,6 +18,9 @@ public sealed class RagdollProp : BaseModelEntity, ICarryable
     /// <inheritdoc/>
     protected override bool CreatesPhysDebugNodes => false;
 
+    /// <inheritdoc/>
+    protected override bool LoadsAllAnimations => false;
+
     // One body per physics part; a part without shapes has none. The pickup hands back a body,
     // which the id map turns into its part.
     private Body[] bodies = [];

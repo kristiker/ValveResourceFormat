@@ -122,6 +122,16 @@ public sealed class EntitySystem
     /// </summary>
     public PhysicsSimulation? PhysicsOrNull => physics;
 
+    // Models as the entities drawing them loaded them. A model read again for every entity is read
+    // from disk again, and takes what it had worked out about its animations with it.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ResourceTypes.Model?> models = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Loads a model for an entity to draw, once for however many entities draw it.</summary>
+    /// <param name="modelName">The model resource name.</param>
+    /// <returns>The model, or <see langword="null"/> when it could not be loaded.</returns>
+    public ResourceTypes.Model? LoadModel(string modelName)
+        => models.GetOrAdd(modelName, static (name, fileLoader) => fileLoader.LoadFileCompiled(name)?.DataBlock as ResourceTypes.Model, FileLoader);
+
     /// <summary>Gets the game's breakable prop base classes, loaded on first use.</summary>
     public PropDataTable PropData => propData ??= PropDataTable.Load(FileLoader);
 
@@ -558,6 +568,7 @@ public sealed class EntitySystem
         worldGroupPhysicsWorlds.Clear();
         physics?.Dispose();
         physics = null;
+        models.Clear();
     }
 
     /// <summary>
