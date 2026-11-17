@@ -425,6 +425,7 @@ public class Framebuffer
     {
         GraphicsDevice.DeleteFramebuffer(FboHandle);
 
+        // Through RenderTexture, so an attachment's handle stops being resident before the texture goes.
         Color?.Delete();
         Depth?.Delete();
     }
