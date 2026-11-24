@@ -362,6 +362,11 @@ namespace ValveResourceFormat.Renderer.SceneNodes
 
             var animationUpdated = AnimationController.Update(context.Timestep);
 
+            if (AnimationController.HasEventSounds)
+            {
+                Scene.QueueEventSounds(this);
+            }
+
             if (!animationUpdated)
             {
                 return;

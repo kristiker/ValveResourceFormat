@@ -1167,6 +1167,10 @@ public class ViewmodelSceneNode : ModelSceneNode
         }
     }
 
+    // Drives gameplay state, input and sounds of its own
+    /// <inheritdoc/>
+    protected internal override bool UpdatesInParallel => false;
+
     /// <inheritdoc/>
     public override void Update(Scene.UpdateContext context)
     {
