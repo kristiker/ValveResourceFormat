@@ -751,7 +751,7 @@ namespace ValveResourceFormat.Renderer.SceneNodes
                 renderer.SetSkinningActive(isPosed && IsAnimated);
             }
 
-            DrawEntriesStale = true;
+            Scene.RewriteDrawEntries(this);
         }
 
         /// <summary>
