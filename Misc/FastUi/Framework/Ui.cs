@@ -151,6 +151,9 @@ internal sealed class Box
     public readonly List<Box> Children = [];
     public readonly List<DrawCommand> Commands = [];
 
+    /// <summary>How many leading <see cref="Commands"/> are backgrounds, which stay behind everything added later.</summary>
+    public int BackgroundCount;
+
     public NodeSpec Spec;
     public BoxFlags Flags;
     public string? PendingText;
@@ -214,6 +217,7 @@ internal sealed class Box
         TextAlignX = 0;
         TextAlignY = 0;
         Commands.Clear();
+        BackgroundCount = 0;
         Children.Clear();
     }
 }
@@ -388,11 +392,20 @@ internal readonly struct Node(Ui ui, Box box)
         return this;
     }
 
+    /// <summary>Fills the node behind its other draws, even ones added before this call, such as hover states set after an icon.</summary>
     public Node Background(uint color, float radius = 0)
-        => Add(new DrawCommand { Kind = DrawKind.Fill, WholeNode = true, Color = color, Color2 = color, Radius = radius });
+        => AddBackground(new DrawCommand { Kind = DrawKind.Fill, WholeNode = true, Color = color, Color2 = color, Radius = radius });
 
+    /// <inheritdoc cref="Background"/>
     public Node Gradient(uint top, uint bottom, float radius = 0)
-        => Add(new DrawCommand { Kind = DrawKind.Fill, WholeNode = true, Color = top, Color2 = bottom, Radius = radius });
+        => AddBackground(new DrawCommand { Kind = DrawKind.Fill, WholeNode = true, Color = top, Color2 = bottom, Radius = radius });
+
+    private Node AddBackground(in DrawCommand command)
+    {
+        box.Commands.Insert(box.BackgroundCount, command);
+        box.BackgroundCount++;
+        return this;
+    }
 
     public Node Border(uint color, float thickness = 1, float radius = 0)
         => Add(new DrawCommand { Kind = DrawKind.Stroke, WholeNode = true, Color = color, Thickness = thickness, Radius = radius });
