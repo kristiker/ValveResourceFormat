@@ -270,8 +270,9 @@ internal sealed class PackageView
 
     private bool NavigationButton(Ui ui, string icon, bool enabled)
     {
-        var tint = enabled ? Theme.Contrast : Theme.Disabled;
-        var button = ui.Node(28, 28).Background(Theme.AppMiddle, 4).Border(Theme.Border, 1, 4).Image(Icons.Get(icon, (int)ui.Px(18)), tint);
+        var pixels = (int)ui.Px(18);
+        var image = enabled ? Icons.Get(icon, pixels) : Icons.GetGrayscale(icon, pixels);
+        var button = ui.Node(28, 28).Background(Theme.AppMiddle, 4).Border(Theme.Border, 1, 4).Image(image, enabled ? Theme.Contrast : Theme.Disabled);
 
         if (enabled && button.OnHover())
         {

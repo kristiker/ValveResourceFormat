@@ -11,7 +11,7 @@ internal static class Theme
     public static readonly uint ContrastSoft = Rgba.Hex(0x9E9FA4);
     public static readonly uint HoverAccent = Rgba.Hex(0x004297);
     public static readonly uint Accent = Rgba.Hex(0x63A1FF);
-    public static readonly uint Disabled = Rgba.Hex(0xFFFFFF, 70);
+    public static readonly uint Disabled = Rgba.Hex(0xFFFFFF, 130);
     public static readonly uint ControlBoxHighlight = Rgba.Hex(0x434343);
     public static readonly uint ControlBoxHighlightClose = Rgba.Hex(0xF01414);
 

@@ -14,9 +14,10 @@ internal sealed class IconSet
     private readonly GlyphAtlas Atlas;
     private readonly Dictionary<string, string> Resources = [];
     private readonly Dictionary<string, string> ExtensionAliases = [];
-    private readonly Dictionary<string, SKPicture?> Pictures = [];
+    private readonly Dictionary<string, SKPicture> Pictures = [];
     private readonly Dictionary<(string Name, int Size), AtlasImage> Images = [];
     private readonly Dictionary<(string Name, int Size), AtlasImage> NamedImages = [];
+    private readonly Dictionary<(string Name, int Size), AtlasImage> GrayscaleImages = [];
     private readonly Dictionary<(string Extension, int Size), AtlasImage> ExtensionImages = [];
 
     public IconSet(GlyphAtlas atlas)
@@ -61,6 +62,32 @@ internal sealed class IconSet
         }
 
         return image;
+    }
+
+    /// <summary>A general icon with its colours reduced to luminance, for disabled controls.</summary>
+    public AtlasImage GetGrayscale(string name, int size)
+    {
+        if (!GrayscaleImages.TryGetValue((name, size), out var image))
+        {
+            var pixels = SvgRasterizer.Rasterize(GetPicture(Prefix + name), size);
+            ToGrayscale(pixels);
+            image = Atlas.AddImage(size, size, pixels);
+            GrayscaleImages.Add((name, size), image);
+        }
+
+        return image;
+    }
+
+    /// <summary>Replaces each premultiplied colour with its Rec. 709 luminance, which stays within alpha.</summary>
+    private static void ToGrayscale(Span<byte> pixels)
+    {
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            var luminance = (byte)((pixels[i] * 0.2126f) + (pixels[i + 1] * 0.7152f) + (pixels[i + 2] * 0.0722f));
+            pixels[i] = luminance;
+            pixels[i + 1] = luminance;
+            pixels[i + 2] = luminance;
+        }
     }
 
     /// <summary>The asset type icon for a file extension, with or without the compiled suffix.</summary>
@@ -108,6 +135,13 @@ internal sealed class IconSet
             return image;
         }
 
+        image = Atlas.AddImage(size, size, SvgRasterizer.Rasterize(GetPicture(name), size));
+        Images.Add((name, size), image);
+        return image;
+    }
+
+    private SKPicture GetPicture(string name)
+    {
         if (!Pictures.TryGetValue(name, out var picture))
         {
             using var stream = typeof(IconSet).Assembly.GetManifestResourceStream(Resources[name])!;
@@ -115,8 +149,6 @@ internal sealed class IconSet
             Pictures.Add(name, picture);
         }
 
-        image = Atlas.AddImage(size, size, SvgRasterizer.Rasterize(picture!, size));
-        Images.Add((name, size), image);
-        return image;
+        return picture;
     }
 }
