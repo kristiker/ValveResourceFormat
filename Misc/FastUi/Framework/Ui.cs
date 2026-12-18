@@ -320,6 +320,12 @@ internal readonly struct Node(Ui ui, Box box)
         return this;
     }
 
+    public Node MarginTop(float top)
+    {
+        box.Spec.MarginTop = top;
+        return this;
+    }
+
     public Node MarginLeft(float left)
     {
         box.Spec.MarginLeft = left;

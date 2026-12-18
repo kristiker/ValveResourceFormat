@@ -353,7 +353,7 @@ internal sealed class PackageView
     {
         var iconSize = GridIconSizes[GridSizeIndex];
         var cellWidth = iconSize + 64;
-        var cellHeight = iconSize + 64;
+        var cellHeight = iconSize + 54;
 
         var width = list.Rect.Width > 0 ? list.Rect.Width : ui.WindowWidth - ui.Px(TreeWidth);
         var columns = Math.Max(1, (int)((width - ui.Px(16)) / ui.Px(cellWidth)));
@@ -383,18 +383,21 @@ internal sealed class PackageView
         HandleItemInput(cell, item, index);
 
         using var scope = cell.Enter();
-        ItemIcon(ui, item.Entry, iconSize);
-        ui.Node(1, 2);
-        ui.Text(item.Name).ExpandWidth().TextAlign(0.5f);
+        var icon = ItemIcon(ui, item.Entry, iconSize);
+
+        // Pull the name up past the transparent rows under the icon shape, so every icon sits the same distance above it
+        var emptyBelow = Icons.EmptyRowsBelow(icon) / ui.Scale;
+        ui.Text(item.Name).ExpandWidth().TextAlign(0.5f).MarginTop(2 - emptyBelow);
         ui.Text(item.SizeText).ExpandWidth().TextAlign(0.5f).TextColor(Theme.ContrastSoft);
     }
 
     /// <summary>Folder icon for null, otherwise the asset type icon of the entry.</summary>
-    private void ItemIcon(Ui ui, ValvePak.PackageEntry? entry, float size)
+    private AtlasImage ItemIcon(Ui ui, ValvePak.PackageEntry? entry, float size)
     {
         var pixels = (int)ui.Px(size);
         var image = entry == null ? Icons.Get("Folder", pixels) : Icons.ForExtension(entry.TypeName, pixels);
         ui.Node(size, size).Image(image);
+        return image;
     }
 
     private void HandleItemInput(Node node, FolderItem item, int index)
