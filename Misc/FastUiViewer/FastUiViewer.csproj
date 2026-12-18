@@ -5,6 +5,8 @@
     <PublishReadyToRun>false</PublishReadyToRun>
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <!-- XDocument parses the icon SVGs; without this the URL resolver links the whole HTTP stack -->
+    <XmlResolverIsNetworkingEnabledByDefault>false</XmlResolverIsNetworkingEnabledByDefault>
     <IsAotCompatible>true</IsAotCompatible>
     <RootNamespace>FastUi</RootNamespace>
   </PropertyGroup>
