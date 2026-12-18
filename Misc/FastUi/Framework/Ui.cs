@@ -153,7 +153,7 @@ internal struct DrawCommand
 /// </summary>
 internal sealed class Box
 {
-    public ulong Key { get; }
+    public ulong Key { get; private set; }
     public LayoutNode Node { get; } = new();
     public LayoutStyle Style => Node.Style;
     public uint LastFrame;
@@ -188,6 +188,19 @@ internal sealed class Box
     {
         Key = key;
         Node.Context = this;
+    }
+
+    /// <summary>Takes a pruned box for a new key, clearing the state that outlives a frame.</summary>
+    public void Recycle(ulong key)
+    {
+        Key = key;
+        LastFrame = 0;
+        Rect = default;
+        ScrollY = 0;
+        ScrollTarget = 0;
+        ContentHeight = 0;
+        ScrollbarHover = 0;
+        Text = null;
     }
 
     public string? Text
@@ -542,6 +555,8 @@ internal sealed class Ui
     /// <summary>Frames a box that was not built is kept before it is dropped.</summary>
     private const int RetainFrames = 120;
 
+    private readonly Stack<Box> FreeBoxes = [];
+
     private Box Current = null!;
     private Box Root = null!;
     private uint CurrentTextColor = 0xFFFFFFFF;
@@ -784,7 +799,7 @@ internal sealed class Ui
 
         if (!exists)
         {
-            box = new Box(key);
+            box = NewBox(key);
         }
 
         if (box!.LastFrame == Frame)
@@ -809,13 +824,25 @@ internal sealed class Ui
         return key;
     }
 
+    /// <summary>Box for a key not seen before, reusing a pruned one so scrolling virtualized lists does not allocate.</summary>
+    private Box NewBox(ulong key)
+    {
+        if (!FreeBoxes.TryPop(out var box))
+        {
+            return new Box(key);
+        }
+
+        box.Recycle(key);
+        return box;
+    }
+
     private Box GetOrCreate(ulong key)
     {
         ref var box = ref CollectionsMarshal.GetValueRefOrAddDefault(Boxes, key, out var exists);
 
         if (!exists)
         {
-            box = new Box(key);
+            box = NewBox(key);
         }
 
         return box!;
@@ -979,7 +1006,8 @@ internal sealed class Ui
 
         foreach (var key in Pruned)
         {
-            Boxes.Remove(key);
+            Boxes.Remove(key, out var box);
+            FreeBoxes.Push(box!);
         }
 
         Pruned.Clear();
