@@ -24,7 +24,6 @@ internal static unsafe class Program
     private static double LastPressTime;
     private static int PresentedWidth;
     private static int PresentedHeight;
-    private static string StartupText = string.Empty;
     private static double LastFrameMicroseconds;
     private static int PresentCount;
     private static int FrameCount;
@@ -52,12 +51,22 @@ internal static unsafe class Program
 
         string? startPath = null;
         string? screenshotPath = null;
+        var benchAllocations = false;
+        var coldShaders = false;
 
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--screenshot" && i + 1 < args.Length)
             {
                 screenshotPath = Path.GetFullPath(args[++i]);
+            }
+            else if (args[i] == "--bench-allocs")
+            {
+                benchAllocations = true;
+            }
+            else if (args[i] == "--cold-shaders")
+            {
+                coldShaders = true;
             }
             else
             {
@@ -94,7 +103,7 @@ internal static unsafe class Program
         Mark("window + context");
 
         Gl.Load();
-        Renderer = new QuadRenderer();
+        Renderer = new QuadRenderer(coldShaders);
         Mark("gl loaded + shader");
 
         fontThread.Join();
@@ -118,18 +127,21 @@ internal static unsafe class Program
 
         var sinceProcessStart = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
         PrintTimeline(sinceProcessStart);
-        StartupText = string.Create(CultureInfo.InvariantCulture, $"startup {sinceProcessStart:0} ms");
+        Browser.HostStatus = string.Create(CultureInfo.InvariantCulture, $"startup {sinceProcessStart:0} ms");
 
         if (screenshotPath != null)
         {
-            var deadline = GLFW.GetTime() + 5;
-            while (!listing.Done && GLFW.GetTime() < deadline)
-            {
-                GLFW.WaitEventsTimeout(0.05);
-            }
-
+            WaitForListing(listing);
             ScreenshotPath = screenshotPath;
             RunFrame(force: true);
+            GLFW.Terminate();
+            return 0;
+        }
+
+        if (benchAllocations)
+        {
+            WaitForListing(listing);
+            BenchAllocations();
             GLFW.Terminate();
             return 0;
         }
@@ -153,6 +165,73 @@ internal static unsafe class Program
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{FrameCount} frames built, {PresentCount} presented, last present {LastFrameMicroseconds:0} us CPU"));
         GLFW.Terminate();
         return 0;
+    }
+
+    private static void WaitForListing(DirectoryListing listing)
+    {
+        var deadline = GLFW.GetTime() + 5;
+        while (!listing.Done && GLFW.GetTime() < deadline)
+        {
+            GLFW.WaitEventsTimeout(0.05);
+        }
+    }
+
+    /// <summary>Drives frames with synthetic hover, scroll and key input and reports managed allocations on this thread.</summary>
+    private static void BenchAllocations()
+    {
+        const int WarmupFrames = 200;
+        const int MeasuredFrames = 1000;
+
+        GLFW.GetFramebufferSize(MainWindow, out var width, out var height);
+        var collectionsBefore = 0;
+        var keyFrames = 0;
+        var keyBytes = 0L;
+        var plainBytes = 0L;
+
+        for (var frame = 0; frame < WarmupFrames + MeasuredFrames; frame++)
+        {
+            if (frame == WarmupFrames)
+            {
+                collectionsBefore = GC.CollectionCount(0);
+            }
+
+            // Sweep the cursor over sidebar, toolbar and list rows, scroll both ways and move the selection
+            var input = Ui.Input;
+            input.MouseX = (frame * 37) % width;
+            input.MouseY = (frame * 23) % height;
+            input.WheelY = (frame / 40 % 2 == 0) ? -1 : 1;
+
+            var hasKey = frame % 5 == 0;
+            if (hasKey)
+            {
+                input.Keys.Add(frame / 100 % 2 == 0 ? UiKey.Down : UiKey.Up);
+            }
+
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            RunFrame(force: true);
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            if (frame < WarmupFrames)
+            {
+                continue;
+            }
+
+            if (hasKey)
+            {
+                keyFrames++;
+                keyBytes += allocated;
+            }
+            else
+            {
+                plainBytes += allocated;
+            }
+        }
+
+        var collections = GC.CollectionCount(0) - collectionsBefore;
+        var plainFrames = MeasuredFrames - keyFrames;
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{plainFrames} hover/scroll frames: {plainBytes} bytes ({(double)plainBytes / plainFrames:0.0} per frame)"));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{keyFrames} selection-change frames: {keyBytes} bytes ({(double)keyBytes / keyFrames:0.0} per frame)"));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{collections} gen0 collections, last frame {PreviousList.Count} quads in {PreviousList.Batches.Count} draws"));
     }
 
     private static void CreateWindow()
@@ -290,9 +369,6 @@ internal static unsafe class Program
         {
             Renderer.Render(CurrentList, width, height, FileBrowser.ClearColor);
             LastFrameMicroseconds = Stopwatch.GetElapsedTime(start).TotalMicroseconds;
-
-            // Stable values only, a changing number would force a present on every frame
-            Browser.Timing = string.Create(CultureInfo.InvariantCulture, $"{StartupText}    {CurrentList.Count} quads    {CurrentList.Batches.Count} draws");
 
             if (ScreenshotPath != null)
             {

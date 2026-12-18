@@ -75,7 +75,7 @@ internal sealed unsafe class Font
             GetGlyph(c);
         }
 
-        GetGlyph('…');
+        GetGlyph('\u2026');
     }
 
     public ref readonly Glyph GetGlyph(int codepoint)

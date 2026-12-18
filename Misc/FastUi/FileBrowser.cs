@@ -21,7 +21,7 @@ internal sealed class FileBrowser
     private readonly Ui Ui;
     private readonly Font Font;
     private readonly Action Wake;
-    private readonly List<(string Name, string Path)> Places = [];
+    private readonly List<(string Name, string Path, string Key)> Places = [];
     private readonly Stack<string> BackHistory = new();
     private readonly Stack<string> ForwardHistory = new();
     private readonly List<(string Name, string Path)> Crumbs = [];
@@ -30,10 +30,16 @@ internal sealed class FileBrowser
     private int Selected;
     private bool ScrollToSelection;
     private bool ResetScroll;
-    private string Status = string.Empty;
+    private string CountText = string.Empty;
+    private string SelectedName = string.Empty;
+    private (int Count, bool Done, string? Error) CountInputs = (-1, false, null);
+    private string? ParentPath;
+    private string CurrentKey = string.Empty;
+    private readonly Action<Box, DrawList> DrawHeaderAction;
+    private readonly Action<Box, DrawList> DrawRowsAction;
 
     /// <summary>Right-aligned status text, set by the host.</summary>
-    public string Timing { get; set; } = string.Empty;
+    public string HostStatus { get; set; } = string.Empty;
 
     public static uint ClearColor => Background;
 
@@ -43,16 +49,18 @@ internal sealed class FileBrowser
         Font = font;
         Wake = wake;
         Listing = initial;
+        DrawHeaderAction = DrawHeader;
+        DrawRowsAction = DrawRows;
 
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        Places.Add(("Home", home));
+        AddPlace("Home", home);
         AddPlace("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
         AddPlace("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
         AddPlace("Downloads", Path.Combine(home, "Downloads"));
 
         foreach (var drive in Directory.GetLogicalDrives())
         {
-            Places.Add((drive, drive));
+            Places.Add((drive, drive, PathKey(drive)));
         }
 
         UpdateCrumbs();
@@ -62,9 +70,12 @@ internal sealed class FileBrowser
     {
         if (path.Length > 0 && Directory.Exists(path))
         {
-            Places.Add((name, path));
+            Places.Add((name, path, PathKey(path)));
         }
     }
+
+    /// <summary>Path without trailing separators, for comparing places to the current directory.</summary>
+    private static string PathKey(string path) => path.TrimEnd('\\', '/');
 
     public void Navigate(string path, bool recordHistory = true)
     {
@@ -89,6 +100,8 @@ internal sealed class FileBrowser
     private void UpdateCrumbs()
     {
         Crumbs.Clear();
+        ParentPath = Directory.GetParent(Listing.Path)?.FullName;
+        CurrentKey = PathKey(Listing.Path);
 
         for (var directory = new DirectoryInfo(Listing.Path); directory != null; directory = directory.Parent)
         {
@@ -125,20 +138,19 @@ internal sealed class FileBrowser
         bar.Style.SetGap(Gutter.All, Ui.Px(4));
         bar.Background = Panel;
 
-        if (IconButton("back", "←", BackHistory.Count > 0))
+        if (IconButton("back", "\u2190", BackHistory.Count > 0))
         {
             GoBack();
         }
 
-        if (IconButton("forward", "→", ForwardHistory.Count > 0))
+        if (IconButton("forward", "\u2192", ForwardHistory.Count > 0))
         {
             GoForward();
         }
 
-        var parent = Directory.GetParent(Listing.Path);
-        if (IconButton("up", "↑", parent != null) && parent != null)
+        if (IconButton("up", "\u2191", ParentPath != null))
         {
-            Navigate(parent.FullName);
+            Navigate(ParentPath!);
         }
 
         var crumbs = Ui.Begin("crumbs");
@@ -163,7 +175,7 @@ internal sealed class FileBrowser
             {
                 var separator = Ui.Leaf("separator", i);
                 separator.Font = Font;
-                separator.Text = "›";
+                separator.Text = "\u203A";
                 separator.TextColor = DimText;
                 separator.Style.SetMargin(Edge.Horizontal, Ui.Px(2));
             }
@@ -225,8 +237,8 @@ internal sealed class FileBrowser
 
         for (var i = 0; i < Places.Count; i++)
         {
-            var (name, path) = Places[i];
-            var active = string.Equals(path.TrimEnd('\\', '/'), Listing.Path.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+            var (name, path, key) = Places[i];
+            var active = string.Equals(key, CurrentKey, StringComparison.OrdinalIgnoreCase);
 
             var item = Ui.Leaf("place", i);
             item.Font = Font;
@@ -262,14 +274,14 @@ internal sealed class FileBrowser
         var header = Ui.Leaf("header");
         header.Style.Height = Ui.Px(28);
         header.Background = Background;
-        header.CustomDraw = DrawHeader;
+        header.CustomDraw = DrawHeaderAction;
 
         var list = Ui.Leaf("list");
         list.Style.FlexGrow = 1;
         list.Style.MinHeight = 0;
         list.Flags |= BoxFlags.Clip | BoxFlags.Scroll;
         list.ContentHeight = entries.Length * RowHeight;
-        list.CustomDraw = DrawRows;
+        list.CustomDraw = DrawRowsAction;
 
         var interaction = Ui.Interact(list);
         var hoveredRow = RowAt(list, Ui.Input.MouseY);
@@ -310,9 +322,22 @@ internal sealed class FileBrowser
 
         Ui.End();
 
-        var selectedName = Selected < entries.Length ? entries[Selected].Name : string.Empty;
+        UpdateStatus(entries);
+    }
+
+    private void UpdateStatus(FileEntry[] entries)
+    {
+        SelectedName = Selected < entries.Length ? entries[Selected].Name : string.Empty;
+
+        var inputs = (entries.Length, Listing.Done, Listing.Error);
+        if (inputs == CountInputs)
+        {
+            return;
+        }
+
+        CountInputs = inputs;
         var state = Listing.Error ?? (Listing.Done ? string.Empty : "  (loading)");
-        Status = string.Create(CultureInfo.InvariantCulture, $"{entries.Length} items{state}    {selectedName}");
+        CountText = string.Create(CultureInfo.InvariantCulture, $"{entries.Length} items{state}");
     }
 
     private int RowAt(Box list, float mouseY)
@@ -349,10 +374,9 @@ internal sealed class FileBrowser
 
                     return;
                 case UiKey.Backspace:
-                    var parent = Directory.GetParent(Listing.Path);
-                    if (parent != null)
+                    if (ParentPath != null)
                     {
-                        Navigate(parent.FullName);
+                        Navigate(ParentPath);
                     }
 
                     return;
@@ -479,9 +503,13 @@ internal sealed class FileBrowser
         bar.Style.SetPadding(Edge.Horizontal, Ui.Px(12));
         bar.Background = Panel;
 
-        var text = Ui.Label("text", Status, Font, DimText);
-        text.Style.FlexGrow = 1;
-        Ui.Label("timing", Timing, Font, DimText);
+        Ui.Label("count", CountText, Font, DimText);
+
+        var selected = Ui.Label("selected", SelectedName, Font, DimText);
+        selected.Style.FlexGrow = 1;
+        selected.Style.SetMargin(Edge.Left, Ui.Px(24));
+
+        Ui.Label("host", HostStatus, Font, DimText);
         Ui.End();
     }
 }

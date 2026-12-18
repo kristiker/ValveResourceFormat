@@ -100,10 +100,12 @@ internal sealed class Box
             }
 
             text = value;
-            Node.MeasureFunc = value is null ? null : MeasureText;
+            Node.MeasureFunc = value is null ? null : MeasureTextFunc;
             Node.MarkDirty();
         }
     }
+
+    private static readonly MeasureFunc MeasureTextFunc = MeasureText;
 
     private static LayoutSize MeasureText(LayoutNode node, float width, MeasureMode widthMode, float height, MeasureMode heightMode)
     {

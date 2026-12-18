@@ -153,7 +153,7 @@ internal sealed class DrawList
         var penX = MathF.Round(x);
         var baseline = MathF.Round(y) + font.Ascender;
         var limit = x + maxWidth;
-        var ellipsis = font.GetGlyph('…');
+        var ellipsis = font.GetGlyph('\u2026');
 
         if (font.Measure(text) <= maxWidth)
         {
@@ -317,9 +317,11 @@ internal sealed unsafe class QuadRenderer
     private int Segment;
     private readonly nint[] Fences = new nint[RingSegments];
 
-    public QuadRenderer()
+    /// <param name="coldShaders">Adds a random comment to the sources so the driver shader cache misses.</param>
+    public QuadRenderer(bool coldShaders)
     {
-        Program = LinkProgram(VertexShader, FragmentShader);
+        var salt = coldShaders ? $"\n// {Guid.NewGuid():N}\n" : string.Empty;
+        Program = LinkProgram(VertexShader + salt, FragmentShader + salt);
 
         uint vao;
         Gl.CreateVertexArrays(1, &vao);
