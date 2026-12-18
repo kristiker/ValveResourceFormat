@@ -431,7 +431,8 @@ internal static unsafe class AppHost
         Atlas.Flush();
 
         var sizeChanged = width != PresentedWidth || height != PresentedHeight;
-        var present = force || sizeChanged || !CurrentList.ContentEquals(PreviousList);
+        var present = force || sizeChanged || Ui.ForcePresent || !CurrentList.ContentEquals(PreviousList);
+        Ui.ForcePresent = false;
 
         if (present)
         {

@@ -112,6 +112,7 @@ internal enum DrawKind : byte
     Shadow,
     Text,
     Image,
+    Texture,
     Custom,
 }
 
@@ -133,6 +134,8 @@ internal struct DrawCommand
     public float AlignX;
     public float AlignY;
     public AtlasImage Image;
+    public uint Texture;
+    public Vector4 Uv;
     public Action<RectI, DrawList>? Custom;
 }
 
@@ -405,6 +408,10 @@ internal readonly struct Node(Ui ui, Box box)
     public Node FillGradient(float x, float y, float width, float height, uint top, uint bottom, float radius = 0)
         => Add(new DrawCommand { Kind = DrawKind.Fill, Color = top, Color2 = bottom, Radius = radius, X = x, Y = y, Width = width, Height = height });
 
+    /// <summary>Stretches a region of an external GL 2D texture over the node, see <see cref="DrawList.Texture"/>.</summary>
+    public Node Texture(uint texture, Vector4 uv)
+        => Add(new DrawCommand { Kind = DrawKind.Texture, Texture = texture, Uv = uv, Color = 0xFFFFFFFF, WholeNode = true });
+
     /// <summary>Draws an atlas image centered in the node at its pixel size.</summary>
     public Node Image(in AtlasImage image, uint tint = 0xFFFFFFFF)
         => Add(new DrawCommand { Kind = DrawKind.Image, Image = image, Color = tint, WholeNode = true });
@@ -512,6 +519,9 @@ internal sealed class Ui
 
     public InputState Input { get; } = new();
     public float Scale { get; set; } = 1f;
+
+    /// <summary>Set during a build when pixels changed outside the draw list, such as an external texture re-rendered.</summary>
+    public bool ForcePresent { get; set; }
 
     /// <summary>Window actions, set by the host.</summary>
     public IHostWindow Window { get; set; } = null!;
@@ -1072,6 +1082,9 @@ internal sealed class Ui
             case DrawKind.Image:
                 var image = command.Image;
                 list.Image(r.X + ((r.Width - image.Width) / 2), r.Y + ((r.Height - image.Height) / 2), image, command.Color);
+                break;
+            case DrawKind.Texture:
+                list.Texture(r.X, r.Y, r.Width, r.Height, command.Texture, command.Uv, command.Color);
                 break;
             case DrawKind.Custom:
                 command.Custom!(r, list);

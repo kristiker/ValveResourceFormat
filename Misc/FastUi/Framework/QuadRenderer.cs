@@ -27,7 +27,8 @@ internal struct QuadInstance
 }
 
 /// <summary>A run of instances drawn under one scissor rect.</summary>
-internal readonly record struct DrawBatch(RectI Clip, int First, int Count);
+/// <summary>Instances drawn with one scissor rect; <paramref name="Texture"/> is an external 2D texture, 0 for the atlas.</summary>
+internal readonly record struct DrawBatch(RectI Clip, int First, int Count, uint Texture);
 
 /// <summary>Integer pixel rect, top-left origin.</summary>
 internal readonly record struct RectI(int X, int Y, int Width, int Height)
@@ -58,6 +59,7 @@ internal sealed class DrawList
 
     private readonly Stack<RectI> ClipStack = new();
     private RectI CurrentClip;
+    private uint CurrentTexture;
     private int BatchStart;
 
     public GlyphAtlas Atlas { get; }
@@ -74,6 +76,7 @@ internal sealed class DrawList
         Batches.Clear();
         ClipStack.Clear();
         CurrentClip = new RectI(0, 0, width, height);
+        CurrentTexture = 0;
     }
 
     public void End() => CloseBatch();
@@ -103,11 +106,41 @@ internal sealed class DrawList
     {
         if (Count > BatchStart)
         {
-            Batches.Add(new DrawBatch(CurrentClip, BatchStart, Count - BatchStart));
+            Batches.Add(new DrawBatch(CurrentClip, BatchStart, Count - BatchStart, CurrentTexture));
         }
 
         BatchStart = Count;
     }
+
+    private void SetTexture(uint texture)
+    {
+        if (texture == CurrentTexture)
+        {
+            return;
+        }
+
+        CloseBatch();
+        CurrentTexture = texture;
+    }
+
+    /// <summary>
+    /// Draws a region of an external GL 2D texture holding premultiplied colour, with <paramref name="uv"/> as
+    /// (left, top, right, bottom). Batches break wherever the texture changes.
+    /// </summary>
+    public void Texture(float x, float y, float width, float height, uint texture, Vector4 uv, uint tint = 0xFFFFFFFF)
+    {
+        SetTexture(texture);
+        ref var instance = ref Next();
+        instance.Rect = new Vector4(x, y, x + width, y + height);
+        instance.Uv = uv;
+        instance.Shape = new Vector4(0, 0, 0, ExternalTextureLayer);
+        instance.ColorTop = tint;
+        instance.ColorBottom = tint;
+        SetTexture(0);
+    }
+
+    /// <summary>Layer value that makes the shader sample the batch's external texture instead of the atlas.</summary>
+    public const float ExternalTextureLayer = -1;
 
     public void Rect(float x, float y, float width, float height, uint color, float radius = 0)
         => Add(x, y, width, height, color, color, radius, 0, 0);
@@ -277,6 +310,7 @@ internal sealed unsafe class QuadRenderer
         #version 460 core
 
         layout(binding = 0) uniform sampler2DArray uAtlas;
+        layout(binding = 1) uniform sampler2D uExternal;
 
         in vec2 vUv;
         in vec2 vLocalPos;
@@ -295,7 +329,7 @@ internal sealed unsafe class QuadRenderer
         void main()
         {
             // Premultiplied texel: white for shapes, white coverage for glyphs, colour for images
-            vec4 texel = texture(uAtlas, vec3(vUv, vShape.w));
+            vec4 texel = vShape.w < 0.0 ? texture(uExternal, vUv) : texture(uAtlas, vec3(vUv, vShape.w));
             float coverage = 1.0;
 
             float radius = vShape.x;
@@ -436,6 +470,11 @@ internal sealed unsafe class QuadRenderer
             if (batch.Clip.Width <= 0 || batch.Clip.Height <= 0)
             {
                 continue;
+            }
+
+            if (batch.Texture != 0)
+            {
+                Gl.BindTextureUnit(1, batch.Texture);
             }
 
             Gl.Scissor(batch.Clip.X, height - batch.Clip.Bottom, batch.Clip.Width, batch.Clip.Height);
