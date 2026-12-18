@@ -11,17 +11,20 @@ internal sealed class IconSet
     private const string Prefix = "Icons/";
     private const string AssetTypesPrefix = "Icons/AssetTypes/";
 
-    /// <summary>Icon whose ink area every balanced icon is scaled to match.</summary>
+    /// <summary>Icon whose visual size every balanced icon is scaled to match.</summary>
     private const string BalanceReference = Prefix + "File";
 
-    /// <summary>Raster size used to measure ink coverage, in pixels.</summary>
-    private const int CoverageRasterSize = 64;
+    /// <summary>Weight of ink height against width in the visual size; short wide shapes read smaller than tall ones.</summary>
+    private const float HeightBias = 0.6f;
+
+    /// <summary>Raster size used to measure ink bounds, in pixels.</summary>
+    private const int MeasureRasterSize = 64;
 
     private readonly GlyphAtlas Atlas;
     private readonly Dictionary<string, string> Resources = [];
     private readonly Dictionary<string, string> ExtensionAliases = [];
     private readonly Dictionary<string, SKPicture> Pictures = [];
-    private readonly Dictionary<string, float> Coverage = [];
+    private readonly Dictionary<string, (float VisualSize, float MaxScale)> InkMetrics = [];
     private readonly Dictionary<string, string> NamedResources = [];
     private readonly Dictionary<string, string> ExtensionResources = [];
     private readonly Dictionary<(string Resource, int Size, bool Balanced), AtlasImage> Images = [];
@@ -60,7 +63,7 @@ internal sealed class IconSet
     }
 
     /// <summary>
-    /// A general icon such as Folder or File. A <paramref name="balanced"/> icon is scaled to the ink area of the
+    /// A general icon such as Folder or File. A <paramref name="balanced"/> icon is scaled to the visual size of the
     /// File icon, so icons of different shapes look the same size next to each other; it may spill out of the slot.
     /// </summary>
     public AtlasImage Get(string name, int size, bool balanced = false)
@@ -149,8 +152,10 @@ internal sealed class IconSet
 
         if (balanced)
         {
-            // Equal ink area looks equally large, and area grows with the square of the scale
-            pixelSize = (int)MathF.Round(size * MathF.Sqrt(GetCoverage(BalanceReference) / GetCoverage(resource)));
+            // A thin shape has a small visual size, so cap the scale where its ink box reaches the edge of the square
+            var (visualSize, maxScale) = GetInkMetrics(resource);
+            var scale = MathF.Min(GetInkMetrics(BalanceReference).VisualSize / visualSize, maxScale);
+            pixelSize = (int)MathF.Round(size * scale);
         }
 
         image = Atlas.AddImage(pixelSize, pixelSize, SvgRasterizer.Rasterize(GetPicture(resource), pixelSize));
@@ -158,25 +163,45 @@ internal sealed class IconSet
         return image;
     }
 
-    /// <summary>Fraction of the icon square covered by ink, from the alpha of a raster.</summary>
-    private float GetCoverage(string resource)
+    /// <summary>
+    /// Weighted geometric mean of the ink bounding box width and height in pixels of the measure raster, and the
+    /// scale at which the larger side of that box fills the square.
+    /// </summary>
+    private (float VisualSize, float MaxScale) GetInkMetrics(string resource)
     {
-        if (Coverage.TryGetValue(resource, out var coverage))
+        if (InkMetrics.TryGetValue(resource, out var metrics))
         {
-            return coverage;
+            return metrics;
         }
 
-        var pixels = SvgRasterizer.Rasterize(GetPicture(resource), CoverageRasterSize);
-        var alpha = 0L;
+        var pixels = SvgRasterizer.Rasterize(GetPicture(resource), MeasureRasterSize);
+        var minX = MeasureRasterSize;
+        var minY = MeasureRasterSize;
+        var maxX = -1;
+        var maxY = -1;
 
-        for (var i = 3; i < pixels.Length; i += 4)
+        for (var y = 0; y < MeasureRasterSize; y++)
         {
-            alpha += pixels[i];
+            for (var x = 0; x < MeasureRasterSize; x++)
+            {
+                // Skip faint antialiasing so soft edges do not widen the bounds
+                if (pixels[((y * MeasureRasterSize) + x) * 4 + 3] < 16)
+                {
+                    continue;
+                }
+
+                minX = Math.Min(minX, x);
+                maxX = Math.Max(maxX, x);
+                minY = Math.Min(minY, y);
+                maxY = Math.Max(maxY, y);
+            }
         }
 
-        coverage = alpha / (255f * CoverageRasterSize * CoverageRasterSize);
-        Coverage.Add(resource, coverage);
-        return coverage;
+        var width = Math.Max(1, maxX - minX + 1);
+        var height = Math.Max(1, maxY - minY + 1);
+        metrics = (MathF.Pow(width, 1 - HeightBias) * MathF.Pow(height, HeightBias), (float)MeasureRasterSize / Math.Max(width, height));
+        InkMetrics.Add(resource, metrics);
+        return metrics;
     }
 
     private SKPicture GetPicture(string resource)
