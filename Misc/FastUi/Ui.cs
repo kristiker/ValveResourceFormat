@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Sandbox.Layout;
 
@@ -39,17 +40,102 @@ internal enum UiKey
     Forward,
 }
 
-[Flags]
-internal enum BoxFlags
+internal enum Axis : byte
 {
-    None = 0,
-    Clickable = 1 << 0,
-    Clip = 1 << 1,
-    Scroll = 1 << 2,
+    X,
+    Y,
+}
+
+internal enum SizeKind : byte
+{
+    Fit,
+    Pixels,
+    Percent,
+    Expand,
 }
 
 /// <summary>
-/// A UI element. Rebuilt every frame by key; the layout node, rect and animation state survive while it keeps being built.
+/// Length of a node along one axis. Plain numbers convert to logical pixels.
+/// </summary>
+internal readonly record struct Size(SizeKind Kind, float Value)
+{
+    /// <summary>Size of the content, may shrink below it when space runs out.</summary>
+    public static Size Fit => default;
+
+    public static Size Pixels(float value) => new(SizeKind.Pixels, value);
+
+    /// <summary>Percentage of the parent, 0 to 100.</summary>
+    public static Size Percent(float value) => new(SizeKind.Percent, value);
+
+    /// <summary>Fills the remaining space, shared between siblings by weight.</summary>
+    public static Size Expand(float weight = 1) => new(SizeKind.Expand, weight);
+
+    public static implicit operator Size(float pixels) => Pixels(pixels);
+}
+
+[Flags]
+internal enum BoxFlags : byte
+{
+    None = 0,
+    Hoverable = 1 << 0,
+    Clickable = 1 << 1,
+    Clip = 1 << 2,
+    Scroll = 1 << 3,
+}
+
+/// <summary>Layout settings recorded by the <see cref="Node"/> setters and applied to the layout tree at the end of the frame.</summary>
+internal struct NodeSpec
+{
+    public Size Width;
+    public Size Height;
+    public Axis Flow;
+    public float Gap;
+    public float PaddingLeft;
+    public float PaddingTop;
+    public float PaddingRight;
+    public float PaddingBottom;
+    public float MarginLeft;
+    public float MarginTop;
+    public float MarginRight;
+    public float MarginBottom;
+
+    /// <summary>Content alignment, 0 at the start, 0.5 centered, 1 at the end.</summary>
+    public float AlignX;
+    public float AlignY;
+    public bool SpaceBetween;
+}
+
+internal enum DrawKind : byte
+{
+    Fill,
+    Stroke,
+    Shadow,
+    Text,
+    Custom,
+}
+
+/// <summary>A draw recorded during the build and resolved against the node rect after layout. Lengths are logical pixels.</summary>
+internal struct DrawCommand
+{
+    public DrawKind Kind;
+    public bool WholeNode;
+    public uint Color;
+    public uint Color2;
+    public float Radius;
+    public float Thickness;
+    public float X;
+    public float Y;
+    public float Width;
+    public float Height;
+    public string? Text;
+    public Font? Font;
+    public float AlignX;
+    public float AlignY;
+    public Action<RectI, DrawList>? Custom;
+}
+
+/// <summary>
+/// Persistent storage behind a <see cref="Node"/>: the layout node, last rect and scroll state survive while the node keeps being built.
 /// </summary>
 internal sealed class Box
 {
@@ -58,24 +144,18 @@ internal sealed class Box
     public LayoutStyle Style => Node.Style;
     public uint LastFrame;
     public readonly List<Box> Children = [];
+    public readonly List<DrawCommand> Commands = [];
 
+    public NodeSpec Spec;
     public BoxFlags Flags;
-    public uint Background;
-    public uint HoverBackground;
-    public uint BorderColor;
-    public float BorderWidth;
-    public float Radius;
-    public uint ShadowColor;
-    public float ShadowSoftness;
-    public uint TextColor;
+    public string? PendingText;
     public Font? Font;
-    public Action<Box, DrawList>? CustomDraw;
+    public uint TextColor;
+    public float TextAlignX;
+    public float TextAlignY;
 
     /// <summary>Absolute rect in framebuffer pixels from the last layout.</summary>
     public RectI Rect;
-
-    /// <summary>0 to 1, eased toward 1 while hovered.</summary>
-    public float Hover;
 
     public float ScrollY;
     public float ScrollTarget;
@@ -121,49 +201,290 @@ internal sealed class Box
         return new LayoutSize(measured, font.LineHeight);
     }
 
-    public void ResetVisuals()
+    public void Reset()
     {
+        Spec = default;
         Flags = BoxFlags.None;
-        Background = 0;
-        HoverBackground = 0;
-        BorderColor = 0;
-        BorderWidth = 0;
-        Radius = 0;
-        ShadowColor = 0;
-        ShadowSoftness = 0;
-        TextColor = 0;
-        CustomDraw = null;
+        PendingText = null;
+        TextAlignX = 0;
+        TextAlignY = 0;
+        Commands.Clear();
         Children.Clear();
     }
 }
 
-/// <summary>Result of <see cref="Ui.Interact"/> for one box this frame.</summary>
-internal readonly record struct Interaction(bool Hovered, bool Pressed, bool Clicked, bool DoubleClicked);
+/// <summary>
+/// Handle to a node built this frame. Setters chain, <see cref="Enter"/> makes it the parent of the nodes built inside its scope.
+/// </summary>
+internal readonly struct Node(Ui ui, Box box)
+{
+    internal Box Box => box;
+
+    /// <summary>Rect from the previous frame, in framebuffer pixels.</summary>
+    public RectI Rect => box.Rect;
+
+    public float ScrollOffset => box.ScrollY;
+
+    public NodeScope Enter() => ui.Enter(box);
+
+    public Node Width(Size width)
+    {
+        box.Spec.Width = width;
+        return this;
+    }
+
+    public Node Height(Size height)
+    {
+        box.Spec.Height = height;
+        return this;
+    }
+
+    public Node Size(Size width, Size height)
+    {
+        box.Spec.Width = width;
+        box.Spec.Height = height;
+        return this;
+    }
+
+    public Node Expand() => Size(FastUi.Size.Expand(), FastUi.Size.Expand());
+    public Node ExpandWidth(float weight = 1) => Width(FastUi.Size.Expand(weight));
+    public Node ExpandHeight(float weight = 1) => Height(FastUi.Size.Expand(weight));
+
+    public Node FlowDir(Axis axis)
+    {
+        box.Spec.Flow = axis;
+        return this;
+    }
+
+    public Node Gap(float gap)
+    {
+        box.Spec.Gap = gap;
+        return this;
+    }
+
+    public Node Padding(float all) => Padding(all, all);
+
+    public Node Padding(float x, float y)
+    {
+        box.Spec.PaddingLeft = x;
+        box.Spec.PaddingRight = x;
+        box.Spec.PaddingTop = y;
+        box.Spec.PaddingBottom = y;
+        return this;
+    }
+
+    public Node PaddingX(float x)
+    {
+        box.Spec.PaddingLeft = x;
+        box.Spec.PaddingRight = x;
+        return this;
+    }
+
+    public Node PaddingY(float y)
+    {
+        box.Spec.PaddingTop = y;
+        box.Spec.PaddingBottom = y;
+        return this;
+    }
+
+    public Node PaddingBottom(float bottom)
+    {
+        box.Spec.PaddingBottom = bottom;
+        return this;
+    }
+
+    public Node MarginX(float x)
+    {
+        box.Spec.MarginLeft = x;
+        box.Spec.MarginRight = x;
+        return this;
+    }
+
+    public Node MarginLeft(float left)
+    {
+        box.Spec.MarginLeft = left;
+        return this;
+    }
+
+    /// <summary>Aligns children on both axes, 0 at the start, 0.5 centered, 1 at the end.</summary>
+    public Node AlignContent(float align)
+    {
+        box.Spec.AlignX = align;
+        box.Spec.AlignY = align;
+        return this;
+    }
+
+    public Node AlignContentX(float align)
+    {
+        box.Spec.AlignX = align;
+        return this;
+    }
+
+    public Node AlignContentY(float align)
+    {
+        box.Spec.AlignY = align;
+        return this;
+    }
+
+    public Node SpaceBetween()
+    {
+        box.Spec.SpaceBetween = true;
+        return this;
+    }
+
+    /// <summary>Clips children to this node.</summary>
+    public Node Clip()
+    {
+        box.Flags |= BoxFlags.Clip;
+        return this;
+    }
+
+    /// <summary>Scrolls children vertically with the mouse wheel and clips them.</summary>
+    public Node ScrollY()
+    {
+        box.Flags |= BoxFlags.Scroll | BoxFlags.Clip;
+        return this;
+    }
+
+    public Node TextColor(uint color)
+    {
+        box.TextColor = color;
+        return this;
+    }
+
+    public Node TextAlign(float x, float y = 0)
+    {
+        box.TextAlignX = x;
+        box.TextAlignY = y;
+        return this;
+    }
+
+    public Node Background(uint color, float radius = 0)
+        => Add(new DrawCommand { Kind = DrawKind.Fill, WholeNode = true, Color = color, Color2 = color, Radius = radius });
+
+    public Node Gradient(uint top, uint bottom, float radius = 0)
+        => Add(new DrawCommand { Kind = DrawKind.Fill, WholeNode = true, Color = top, Color2 = bottom, Radius = radius });
+
+    public Node Border(uint color, float thickness = 1, float radius = 0)
+        => Add(new DrawCommand { Kind = DrawKind.Stroke, WholeNode = true, Color = color, Thickness = thickness, Radius = radius });
+
+    /// <summary>Soft shadow behind the node, moved down by <paramref name="offsetY"/>.</summary>
+    public Node Shadow(uint color, float softness, float radius = 0, float offsetY = 0)
+        => Add(new DrawCommand { Kind = DrawKind.Shadow, WholeNode = true, Color = color, Thickness = softness, Radius = radius, Y = offsetY });
+
+    /// <summary>Fills a rect given relative to the node's top-left corner.</summary>
+    public Node FillRect(float x, float y, float width, float height, uint color, float radius = 0)
+        => FillGradient(x, y, width, height, color, color, radius);
+
+    public Node FillGradient(float x, float y, float width, float height, uint top, uint bottom, float radius = 0)
+        => Add(new DrawCommand { Kind = DrawKind.Fill, Color = top, Color2 = bottom, Radius = radius, X = x, Y = y, Width = width, Height = height });
+
+    public Node StrokeRect(float x, float y, float width, float height, uint color, float thickness = 1, float radius = 0)
+        => Add(new DrawCommand { Kind = DrawKind.Stroke, Color = color, Thickness = thickness, Radius = radius, X = x, Y = y, Width = width, Height = height });
+
+    /// <summary>Runs after layout with the node rect; pass a cached delegate to stay allocation free.</summary>
+    public Node OnDraw(Action<RectI, DrawList> draw)
+        => Add(new DrawCommand { Kind = DrawKind.Custom, Custom = draw });
+
+    private Node Add(in DrawCommand command)
+    {
+        box.Commands.Add(command);
+        return this;
+    }
+
+    public bool OnHover()
+    {
+        box.Flags |= BoxFlags.Hoverable;
+        return ui.IsHot(box);
+    }
+
+    public bool OnPress()
+    {
+        box.Flags |= BoxFlags.Clickable;
+        return ui.IsHot(box) && ui.Input.MousePressed;
+    }
+
+    public bool OnClick() => ui.IsClicked(box);
+
+    public bool OnDoubleClick()
+    {
+        box.Flags |= BoxFlags.Clickable;
+        return ui.IsHot(box) && ui.Input.DoubleClick;
+    }
+
+    /// <summary>Scrolls the least distance that shows the given band of content, in framebuffer pixels.</summary>
+    public void ScrollIntoView(float top, float height)
+    {
+        if (top < box.ScrollTarget)
+        {
+            box.ScrollTarget = top;
+        }
+        else if (top + height > box.ScrollTarget + box.Rect.Height)
+        {
+            box.ScrollTarget = top + height - box.Rect.Height;
+        }
+    }
+
+    public void ResetScroll()
+    {
+        box.ScrollY = 0;
+        box.ScrollTarget = 0;
+    }
+}
+
+/// <summary>Restores the parent node, text style and id scope when disposed.</summary>
+internal readonly struct NodeScope(Ui ui) : IDisposable
+{
+    public void Dispose() => ui.Exit();
+}
 
 /// <summary>
-/// Immediate mode UI over a retained flexbox tree: build calls set styles every frame, and the
-/// layout tree only relayouts what changed because unchanged style writes are ignored.
+/// Immediate mode UI over a retained flexbox tree. Nodes are identified by call site, parent and
+/// occurrence; their layout nodes persist, and unchanged style values do not trigger relayout.
+/// Draws are recorded per node and resolved after layout, while hit testing uses the previous frame.
 /// </summary>
 internal sealed class Ui
 {
-    private const float HoverSpeed = 18f;
     private const float ScrollSpeed = 22f;
+    private const ulong RootKey = 0x9E3779B97F4A7C15;
+    private const ulong AnimationSalt = 0xA5A5A5A5A5A5A5A5;
+
+    private readonly record struct ScopeState(Box Parent, uint TextColor, Font? Font, ulong IdSalt);
+
+    private struct AnimationState
+    {
+        public float Value;
+        public uint LastFrame;
+    }
 
     private readonly Dictionary<ulong, Box> Boxes = [];
-    private readonly Stack<Box> ParentStack = new();
+    private readonly Dictionary<ulong, int> Occurrences = [];
+    private readonly Dictionary<ulong, AnimationState> Animations = [];
+    private readonly Stack<ScopeState> Scopes = new();
     private readonly List<Box> BuiltThisFrame = [];
     private readonly List<ulong> Pruned = [];
+
+    private Box Current = null!;
+    private Box Root = null!;
+    private uint CurrentTextColor = 0xFFFFFFFF;
+    private Font? CurrentFont;
+    private ulong IdSalt;
     private uint Frame;
     private ulong HotKey;
+    private bool HotIsClickable;
     private ulong ActiveKey;
     private ulong ScrollKey;
+    private int RootWidth;
+    private int RootHeight;
 
     public InputState Input { get; } = new();
     public float Scale { get; set; } = 1f;
     public float DeltaTime { get; private set; }
     public bool WantsAnotherFrame { get; private set; }
-    public bool WantsHandCursor => HotKey != 0;
-    public Box Root { get; private set; } = null!;
+    public bool WantsHandCursor => HotKey != 0 && HotIsClickable;
+
+    /// <summary>The node that new nodes are added to.</summary>
+    public Node CurrentNode => new(this, Current);
 
     public float Px(float logical) => MathF.Round(logical * Scale);
 
@@ -173,74 +494,160 @@ internal sealed class Ui
         DeltaTime = Math.Min(deltaTime, 0.1f);
         WantsAnotherFrame = false;
         BuiltThisFrame.Clear();
-        ParentStack.Clear();
+        Occurrences.Clear();
+        Scopes.Clear();
+        IdSalt = 0;
 
-        Root = GetOrCreate(0x9E3779B97F4A7C15);
-        Root.ResetVisuals();
+        Root = GetOrCreate(RootKey);
+        Root.Reset();
         Root.LastFrame = Frame;
-        Root.Style.Width = width;
-        Root.Style.Height = height;
+        RootWidth = width;
+        RootHeight = height;
         BuiltThisFrame.Add(Root);
-        ParentStack.Push(Root);
+        Current = Root;
     }
 
-    public Box Current => ParentStack.Peek();
+    public Node Node([CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        => new(this, Create(SiteHash(file, line)));
 
-    /// <summary>Builds a box under the current parent and makes it the parent of following boxes until <see cref="End"/>.</summary>
-    public Box Begin(string id, int index = 0)
+    public Node Node(Size width, Size height, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        => new Node(this, Create(SiteHash(file, line))).Size(width, height);
+
+    /// <summary>A node sized to its text, drawn with the current font and text color.</summary>
+    public Node Text(string text, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        var box = Leaf(id, index);
-        ParentStack.Push(box);
-        return box;
+        var box = Create(SiteHash(file, line));
+        box.PendingText = text;
+        box.Font = CurrentFont ?? throw new InvalidOperationException("Call SetFont before building text.");
+        box.TextColor = CurrentTextColor;
+        return new Node(this, box);
     }
 
-    public void End() => ParentStack.Pop();
-
-    /// <summary>Builds a box under the current parent.</summary>
-    public Box Leaf(string id, int index = 0)
+    /// <summary>Mixes <paramref name="id"/> into the identity of nodes built inside the scope.</summary>
+    public NodeScope PushId(int id)
     {
-        var parent = ParentStack.Peek();
-        var key = HashKey(parent.Key, id, index);
-        var box = GetOrCreate(key);
+        Scopes.Push(new ScopeState(Current, CurrentTextColor, CurrentFont, IdSalt));
+        IdSalt = Mix(IdSalt, (ulong)id + 1);
+        return new NodeScope(this);
+    }
 
-        if (box.LastFrame == Frame)
+    /// <summary>Sets the text color for following text until the enclosing scope exits.</summary>
+    public void SetTextColor(uint color) => CurrentTextColor = color;
+
+    /// <summary>Sets the font for following text until the enclosing scope exits.</summary>
+    public void SetFont(Font font) => CurrentFont = font;
+
+    public void DrawBackground(uint color, float radius = 0) => CurrentNode.Background(color, radius);
+    public void DrawBorder(uint color, float thickness = 1, float radius = 0) => CurrentNode.Border(color, thickness, radius);
+    public void DrawShadow(uint color, float softness, float radius = 0, float offsetY = 0) => CurrentNode.Shadow(color, softness, radius, offsetY);
+
+    /// <summary>Draws text inside the current node, aligned within its content rect.</summary>
+    public void DrawText(string text, float alignX = 0, float alignY = 0.5f)
+    {
+        Current.Commands.Add(new DrawCommand
         {
-            throw new InvalidOperationException($"Box '{id}' ({index}) was built twice in one frame.");
+            Kind = DrawKind.Text,
+            Text = text,
+            Font = CurrentFont,
+            Color = CurrentTextColor,
+            AlignX = alignX,
+            AlignY = alignY,
+        });
+    }
+
+    /// <summary>
+    /// Eases from 0 to 1 while <paramref name="value"/> is true and back while false, over <paramref name="duration"/> seconds.
+    /// State is keyed like nodes: by call site, current node and occurrence.
+    /// </summary>
+    public float AnimateBool01(bool value, float duration = 0.12f, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        var key = NextKey(SiteHash(file, line) ^ AnimationSalt);
+        var target = value ? 1f : 0f;
+        ref var state = ref CollectionsMarshal.GetValueRefOrAddDefault(Animations, key, out var exists);
+
+        if (!exists)
+        {
+            state.Value = target;
         }
 
-        box.ResetVisuals();
-        box.LastFrame = Frame;
-        parent.Children.Add(box);
-        BuiltThisFrame.Add(box);
-        return box;
+        state.LastFrame = Frame;
+
+        if (state.Value != target)
+        {
+            var step = DeltaTime / duration;
+            state.Value = value ? Math.Min(1, state.Value + step) : Math.Max(0, state.Value - step);
+            WantsAnotherFrame = true;
+        }
+
+        var t = state.Value;
+        return t * t * (3 - 2 * t);
     }
 
-    public Box Label(string id, string text, Font font, uint color)
+    internal NodeScope Enter(Box box)
     {
-        var box = Leaf(id);
-        box.Font = font;
-        box.Text = text;
-        box.TextColor = color;
-        box.Style.FlexShrink = 1;
-        box.Style.MinWidth = 0;
-        return box;
+        Scopes.Push(new ScopeState(Current, CurrentTextColor, CurrentFont, IdSalt));
+        Current = box;
+        return new NodeScope(this);
     }
 
-    /// <summary>Hit testing uses the rect from the previous frame, so input lags layout by one frame.</summary>
-    public Interaction Interact(Box box)
+    internal void Exit()
+    {
+        var scope = Scopes.Pop();
+        Current = scope.Parent;
+        CurrentTextColor = scope.TextColor;
+        CurrentFont = scope.Font;
+        IdSalt = scope.IdSalt;
+    }
+
+    internal bool IsHot(Box box) => HotKey == box.Key;
+
+    internal bool IsClicked(Box box)
     {
         box.Flags |= BoxFlags.Clickable;
 
-        var hovered = HotKey == box.Key;
-        var pressed = hovered && Input.MousePressed;
+        if (HotKey != box.Key)
+        {
+            return false;
+        }
 
-        if (pressed)
+        if (Input.MousePressed)
         {
             ActiveKey = box.Key;
         }
 
-        var clicked = hovered && Input.MouseReleased && ActiveKey == box.Key;
-        return new Interaction(hovered, pressed, clicked, hovered && Input.DoubleClick);
+        return Input.MouseReleased && ActiveKey == box.Key;
+    }
+
+    private Box Create(ulong site)
+    {
+        var key = NextKey(site);
+        ref var box = ref CollectionsMarshal.GetValueRefOrAddDefault(Boxes, key, out var exists);
+
+        if (!exists)
+        {
+            box = new Box(key);
+        }
+
+        if (box!.LastFrame == Frame)
+        {
+            throw new InvalidOperationException("Node key collision; wrap the call in PushId.");
+        }
+
+        box.Reset();
+        box.LastFrame = Frame;
+        Current.Children.Add(box);
+        BuiltThisFrame.Add(box);
+        return box;
+    }
+
+    /// <summary>Key from the current node, id scope, call site and how often that site ran under this parent this frame.</summary>
+    private ulong NextKey(ulong site)
+    {
+        var slot = Mix(Mix(Current.Key, IdSalt), site);
+        ref var occurrence = ref CollectionsMarshal.GetValueRefOrAddDefault(Occurrences, slot, out _);
+        var key = Mix(slot, (ulong)occurrence);
+        occurrence++;
+        return key;
     }
 
     private Box GetOrCreate(ulong key)
@@ -255,13 +662,28 @@ internal sealed class Ui
         return box!;
     }
 
+    /// <summary>CallerFilePath strings are interned literals, so their identity hash is stable for the process.</summary>
+    private static ulong SiteHash(string file, int line) => Mix((ulong)RuntimeHelpers.GetHashCode(file), (ulong)line);
+
+    private static ulong Mix(ulong a, ulong b)
+    {
+        var hash = (a ^ b) * 0xFF51AFD7ED558CCD;
+        hash ^= hash >> 33;
+        hash *= 0xC4CEB9FE1A85EC53;
+        return hash ^ (hash >> 33);
+    }
+
     public void EndFrame(DrawList drawList)
     {
+        Root.Style.Width = RootWidth;
+        Root.Style.Height = RootHeight;
+        ApplySpec(Root, Axis.Y);
         SyncTree();
-        Root.Node.CalculateLayout(Root.Style.Width.Value, Root.Style.Height.Value);
+        Root.Node.CalculateLayout(RootWidth, RootHeight);
         PlaceRects(Root, 0, 0);
         UpdateHot();
-        Animate();
+        UpdateScroll();
+        PruneAnimations();
         Draw(Root, drawList);
 
         if (Input.MouseReleased)
@@ -272,7 +694,87 @@ internal sealed class Ui
         Input.EndFrame();
     }
 
-    /// <summary>Makes each layout node's children match this frame's build order and drops boxes that were not built.</summary>
+    private void ApplySpec(Box box, Axis parentFlow)
+    {
+        ref var spec = ref box.Spec;
+        var style = box.Style;
+
+        if (box != Root)
+        {
+            ApplyAxis(style, spec.Width, Dimension.Width, isMainAxis: parentFlow == Axis.X);
+            ApplyAxis(style, spec.Height, Dimension.Height, isMainAxis: parentFlow == Axis.Y);
+        }
+
+        style.FlexDirection = spec.Flow == Axis.X ? FlexDirection.Row : FlexDirection.Column;
+        style.SetGap(Gutter.All, Px(spec.Gap));
+        style.SetPadding(Edge.Left, Px(spec.PaddingLeft));
+        style.SetPadding(Edge.Top, Px(spec.PaddingTop));
+        style.SetPadding(Edge.Right, Px(spec.PaddingRight));
+        style.SetPadding(Edge.Bottom, Px(spec.PaddingBottom));
+        style.SetMargin(Edge.Left, Px(spec.MarginLeft));
+        style.SetMargin(Edge.Top, Px(spec.MarginTop));
+        style.SetMargin(Edge.Right, Px(spec.MarginRight));
+        style.SetMargin(Edge.Bottom, Px(spec.MarginBottom));
+
+        var mainAlign = spec.Flow == Axis.X ? spec.AlignX : spec.AlignY;
+        var crossAlign = spec.Flow == Axis.X ? spec.AlignY : spec.AlignX;
+        style.JustifyContent = spec.SpaceBetween ? Justify.SpaceBetween : ToJustify(mainAlign);
+        style.AlignItems = ToAlign(crossAlign);
+
+        box.Text = box.PendingText;
+
+        foreach (var child in box.Children)
+        {
+            ApplySpec(child, spec.Flow);
+        }
+    }
+
+    private void ApplyAxis(LayoutStyle style, Size size, Dimension dimension, bool isMainAxis)
+    {
+        var length = size.Kind switch
+        {
+            SizeKind.Pixels => StyleLength.Points(Px(size.Value)),
+            SizeKind.Percent => StyleLength.Percent(size.Value),
+            _ => StyleLength.Auto,
+        };
+
+        style.SetDimension(dimension, length);
+
+        if (!isMainAxis)
+        {
+            style.AlignSelf = size.Kind == SizeKind.Expand ? Align.Stretch : Align.Auto;
+            style.SetMinDimension(dimension, StyleLength.Undefined);
+            return;
+        }
+
+        var flexible = size.Kind is SizeKind.Fit or SizeKind.Expand;
+        style.FlexGrow = size.Kind == SizeKind.Expand ? size.Value : 0;
+        style.FlexShrink = flexible ? 1 : 0;
+        style.FlexBasis = size.Kind == SizeKind.Expand ? StyleLength.Zero : StyleLength.Auto;
+        style.SetMinDimension(dimension, flexible ? StyleLength.Zero : StyleLength.Undefined);
+    }
+
+    private static Justify ToJustify(float align)
+    {
+        if (align < 0.25f)
+        {
+            return Justify.FlexStart;
+        }
+
+        return align > 0.75f ? Justify.FlexEnd : Justify.Center;
+    }
+
+    private static Align ToAlign(float align)
+    {
+        if (align < 0.25f)
+        {
+            return Align.FlexStart;
+        }
+
+        return align > 0.75f ? Align.FlexEnd : Align.Center;
+    }
+
+    /// <summary>Makes each layout node's children match this frame's build order and drops nodes that were not built.</summary>
     private void SyncTree()
     {
         foreach (var box in BuiltThisFrame)
@@ -316,6 +818,24 @@ internal sealed class Ui
         Pruned.Clear();
     }
 
+    private void PruneAnimations()
+    {
+        foreach (var (key, state) in Animations)
+        {
+            if (state.LastFrame != Frame)
+            {
+                Pruned.Add(key);
+            }
+        }
+
+        foreach (var key in Pruned)
+        {
+            Animations.Remove(key);
+        }
+
+        Pruned.Clear();
+    }
+
     private static void PlaceRects(Box box, float parentX, float parentY)
     {
         var node = box.Node;
@@ -344,10 +864,11 @@ internal sealed class Ui
     {
         var previousHot = HotKey;
         HotKey = 0;
+        HotIsClickable = false;
         ScrollKey = 0;
-        FindHot(Root, new RectI(0, 0, Root.Rect.Width, Root.Rect.Height));
+        FindHot(Root, new RectI(0, 0, RootWidth, RootHeight));
 
-        // This frame was built against the old hot box, rebuild so hover shows without waiting for the next event
+        // This frame was built against the old hot node, rebuild so hover shows without waiting for the next event
         WantsAnotherFrame |= previousHot != HotKey;
     }
 
@@ -358,9 +879,10 @@ internal sealed class Ui
             return;
         }
 
-        if ((box.Flags & BoxFlags.Clickable) != 0)
+        if ((box.Flags & (BoxFlags.Hoverable | BoxFlags.Clickable)) != 0)
         {
             HotKey = box.Key;
+            HotIsClickable = (box.Flags & BoxFlags.Clickable) != 0;
         }
 
         if ((box.Flags & BoxFlags.Scroll) != 0)
@@ -379,7 +901,7 @@ internal sealed class Ui
         }
     }
 
-    private void Animate()
+    private void UpdateScroll()
     {
         if (ScrollKey != 0 && Input.WheelY != 0 && Boxes.TryGetValue(ScrollKey, out var scrolled))
         {
@@ -388,20 +910,19 @@ internal sealed class Ui
 
         foreach (var box in BuiltThisFrame)
         {
-            var hoverTarget = box.Key == HotKey ? 1f : 0f;
-            box.Hover = Approach(box.Hover, hoverTarget, HoverSpeed, 0.01f);
-
-            if ((box.Flags & BoxFlags.Scroll) != 0)
+            if ((box.Flags & BoxFlags.Scroll) == 0)
             {
-                var maxScroll = Math.Max(0, box.ContentHeight - box.Rect.Height);
-                box.ScrollTarget = Math.Clamp(box.ScrollTarget, 0, maxScroll);
-                box.ScrollY = Approach(box.ScrollY, box.ScrollTarget, ScrollSpeed, 0.25f);
+                continue;
             }
+
+            var maxScroll = Math.Max(0, box.ContentHeight - box.Rect.Height);
+            box.ScrollTarget = Math.Clamp(box.ScrollTarget, 0, maxScroll);
+            box.ScrollY = Approach(box.ScrollY, box.ScrollTarget, ScrollSpeed, 0.25f);
         }
     }
 
     /// <summary>Exponential ease that snaps within <paramref name="epsilon"/> and requests frames until it settles.</summary>
-    public float Approach(float current, float target, float speed, float epsilon)
+    private float Approach(float current, float target, float speed, float epsilon)
     {
         if (MathF.Abs(target - current) <= epsilon)
         {
@@ -412,36 +933,19 @@ internal sealed class Ui
         return current + (target - current) * (1f - MathF.Exp(-speed * DeltaTime));
     }
 
-    private static void Draw(Box box, DrawList list)
+    private void Draw(Box box, DrawList list)
     {
         var r = box.Rect;
 
-        if (box.ShadowColor != 0)
+        foreach (ref readonly var command in CollectionsMarshal.AsSpan(box.Commands))
         {
-            list.Shadow(r.X, r.Y + box.ShadowSoftness * 0.5f, r.Width, r.Height, box.ShadowColor, box.ShadowSoftness, box.Radius);
+            DrawCommandAt(box, command, list);
         }
 
-        list.Rect(r.X, r.Y, r.Width, r.Height, box.Background, box.Radius);
-
-        if (box.HoverBackground != 0 && box.Hover > 0)
+        if (box.Text is { } text)
         {
-            list.Rect(r.X, r.Y, r.Width, r.Height, Rgba.WithAlpha(box.HoverBackground, box.Hover), box.Radius);
+            DrawAlignedText(box, box.Font!, text, box.TextColor, box.TextAlignX, box.TextAlignY, list);
         }
-
-        if (box.BorderWidth > 0)
-        {
-            list.Border(r.X, r.Y, r.Width, r.Height, box.BorderColor, box.BorderWidth, box.Radius);
-        }
-
-        if (box.Text is { } text && box.Font is { } font)
-        {
-            var padLeft = box.Node.LayoutPadding(PhysicalEdge.Left);
-            var padTop = box.Node.LayoutPadding(PhysicalEdge.Top);
-            var padRight = box.Node.LayoutPadding(PhysicalEdge.Right);
-            list.Text(font, text, r.X + padLeft, r.Y + padTop, box.TextColor, r.Width - padLeft - padRight);
-        }
-
-        box.CustomDraw?.Invoke(box, list);
 
         if (box.Children.Count == 0)
         {
@@ -465,18 +969,53 @@ internal sealed class Ui
         }
     }
 
-    /// <summary>FNV-1a over the parent key, id and index.</summary>
-    private static ulong HashKey(ulong parent, string id, int index)
+    private void DrawCommandAt(Box box, in DrawCommand command, DrawList list)
     {
-        const ulong Prime = 0x100000001B3;
-        var hash = (0xCBF29CE484222325 ^ parent) * Prime;
+        var r = box.Rect;
+        float x = r.X;
+        float y = r.Y;
+        float width = r.Width;
+        float height = r.Height;
 
-        foreach (var c in id)
+        if (!command.WholeNode)
         {
-            hash = (hash ^ c) * Prime;
+            x += Px(command.X);
+            y += Px(command.Y);
+            width = Px(command.Width);
+            height = Px(command.Height);
         }
 
-        hash = (hash ^ (uint)index) * Prime;
-        return hash == 0 ? 1 : hash;
+        switch (command.Kind)
+        {
+            case DrawKind.Fill:
+                list.Gradient(x, y, width, height, command.Color, command.Color2, Px(command.Radius));
+                break;
+            case DrawKind.Stroke:
+                list.Border(x, y, width, height, command.Color, Px(command.Thickness), Px(command.Radius));
+                break;
+            case DrawKind.Shadow:
+                list.Shadow(r.X, r.Y + Px(command.Y), r.Width, r.Height, command.Color, Px(command.Thickness), Px(command.Radius));
+                break;
+            case DrawKind.Text:
+                DrawAlignedText(box, command.Font!, command.Text!, command.Color, command.AlignX, command.AlignY, list);
+                break;
+            case DrawKind.Custom:
+                command.Custom!(r, list);
+                break;
+        }
+    }
+
+    private static void DrawAlignedText(Box box, Font font, string text, uint color, float alignX, float alignY, DrawList list)
+    {
+        var node = box.Node;
+        var left = box.Rect.X + node.LayoutPadding(PhysicalEdge.Left);
+        var top = box.Rect.Y + node.LayoutPadding(PhysicalEdge.Top);
+        var width = box.Rect.Width - node.LayoutPadding(PhysicalEdge.Left) - node.LayoutPadding(PhysicalEdge.Right);
+        var height = box.Rect.Height - node.LayoutPadding(PhysicalEdge.Top) - node.LayoutPadding(PhysicalEdge.Bottom);
+        var textWidth = Math.Min(font.Measure(text), width);
+
+        var x = left + MathF.Round((width - textWidth) * alignX);
+        var y = top + MathF.Round((height - font.LineHeight) * alignY);
+        list.Text(font, text, x, y, color, width);
     }
 }
