@@ -11,12 +11,19 @@ internal sealed class ViewerApp : UiApp
 
     private const float TitleBarHeight = 36;
     private const float CaptionButtonWidth = 46;
-    private const float TabStripHeight = 30;
+    private const float TabStripHeight = 32;
+    private const float TabRadius = 7;
+
+    /// <summary>Squares the lower corners of the selected tab so it joins the content below.</summary>
+    private static readonly Action<RectI, DrawList> FillTabBottom = static (rect, list) =>
+        list.Rect(rect.X, rect.Y + (rect.Height / 2), rect.Width, rect.Height - (rect.Height / 2), Theme.AppMiddle);
     private const float MenuIconSize = 16;
 
     private const string MinimizeSvg = """<svg viewBox="0 0 10 10"><path d="M0 5.5H10" stroke="white"/></svg>""";
     private const string MaximizeSvg = """<svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" stroke="white" fill="none"/></svg>""";
     private const string RestoreSvg = """<svg viewBox="0 0 10 10"><rect x="0.5" y="2.5" width="7" height="7" stroke="white" fill="none"/><path d="M2.5 2.5V0.5H9.5V7.5H7.5" stroke="white" fill="none"/></svg>""";
+    private const string ChevronRightSvg = """<svg viewBox="0 0 10 10"><path d="M3.5 1.5L7 5L3.5 8.5" stroke="white" stroke-width="1.2" fill="none"/></svg>""";
+    private const string ChevronDownSvg = """<svg viewBox="0 0 10 10"><path d="M1.5 3.5L5 7L8.5 3.5" stroke="white" stroke-width="1.2" fill="none"/></svg>""";
     private const string CloseSvg = """<svg viewBox="0 0 10 10"><path d="M0 0L10 10M10 0L0 10" stroke="white"/></svg>""";
 
     private sealed class Tab(string title, string icon, bool isExtensionIcon)
@@ -79,6 +86,8 @@ internal sealed class ViewerApp : UiApp
         Icons.Register("CaptionMaximize", MaximizeSvg);
         Icons.Register("CaptionRestore", RestoreSvg);
         Icons.Register("CaptionClose", CloseSvg);
+        Icons.Register("ChevronRight", ChevronRightSvg);
+        Icons.Register("ChevronDown", ChevronDownSvg);
     }
 
     public override void Build(Ui ui)
@@ -165,21 +174,21 @@ internal sealed class ViewerApp : UiApp
 
     private void BuildTabStrip(Ui ui)
     {
-        using var strip = ui.Node().ExpandWidth().Height(TabStripHeight).PaddingX(4).AlignContentY(1).Enter();
+        using var strip = ui.Node().ExpandWidth().Height(TabStripHeight).PaddingX(4).Gap(2).AlignContentY(1).Enter();
 
         for (var i = 0; i < Tabs.Count; i++)
         {
             var tab = Tabs[i];
             var selected = i == SelectedTab;
-            var node = ui.Node().Height(TabStripHeight).PaddingLeft(10).PaddingRight(i == 0 ? 14 : 6).Gap(8).AlignContentY(0.5f);
+            var node = ui.Node().Height(TabStripHeight - 2).PaddingLeft(12).PaddingRight(i == 0 ? 24 : 8).Gap(8).AlignContentY(0.5f);
 
             if (selected)
             {
-                node.Background(Theme.AppMiddle, 4);
+                node.Background(Theme.AppMiddle, TabRadius).OnDraw(FillTabBottom);
             }
             else if (node.OnHover())
             {
-                node.Background(Theme.HoverAccent, 4);
+                node.Background(Theme.HoverAccent, TabRadius);
             }
 
             if (node.OnPress())
@@ -191,7 +200,7 @@ internal sealed class ViewerApp : UiApp
             var iconPixels = (int)ui.Px(MenuIconSize);
             var icon = tab.IsExtensionIcon ? Icons.ForExtension(tab.Icon, iconPixels) : Icons.Get(tab.Icon, iconPixels);
             ui.Node(MenuIconSize, MenuIconSize).Image(icon);
-            ui.Text(tab.Title).TextColor(selected ? Theme.Contrast : Theme.ContrastSoft);
+            ui.Text(tab.Title).PaddingRight(i == 0 ? 0 : 24).TextColor(selected ? Theme.Contrast : Theme.ContrastSoft);
 
             // The console tab can never be closed
             if (i == 0)
@@ -199,11 +208,11 @@ internal sealed class ViewerApp : UiApp
                 continue;
             }
 
-            var close = ui.Node(18, 18).Image(Icon(ui, "CaptionClose", 8), selected ? Theme.Contrast : Theme.ContrastSoft);
+            var close = ui.Node(20, 20).Image(Icon(ui, "CaptionClose", 9), selected ? Theme.Contrast : Theme.ContrastSoft);
 
             if (close.OnHover())
             {
-                close.Background(Theme.Border, 9);
+                close.Background(Theme.Border, 10);
             }
 
             if (close.OnClick())

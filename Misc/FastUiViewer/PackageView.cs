@@ -3,15 +3,18 @@ namespace FastUi;
 /// <summary>
 /// Package browser: folder tree on the left and the selected folder's contents on the right, both virtualized.
 /// </summary>
-internal sealed class PackageView(PackageTree tree, IconSet icons)
+internal sealed class PackageView
 {
-    private const float TreeRowHeight = 22;
-    private const float ListRowHeight = 22;
-    private const float IndentWidth = 14;
-    private const float GridCellWidth = 104;
-    private const float GridCellHeight = 96;
+    private const float TreeWidth = 300;
+    private const float TreeRowHeight = 26;
+    private const float ListRowHeight = 24;
+    private const float IndentWidth = 16;
     private const float IconSize = 16;
-    private const float GridIconSize = 48;
+    private const float TreeIconSize = 20;
+    private const float ToolbarHeight = 40;
+
+    /// <summary>Grid icon sizes the slider snaps to, in logical pixels.</summary>
+    private static readonly float[] GridIconSizes = [32, 48, 64, 96, 128];
 
     private enum ContentMode
     {
@@ -19,11 +22,30 @@ internal sealed class PackageView(PackageTree tree, IconSet icons)
         Grid,
     }
 
+    private readonly PackageTree Tree;
+    private readonly IconSet Icons;
+    private readonly string RootLabel;
     private readonly List<PackageFolder> VisibleFolders = [];
+    private readonly Stack<PackageFolder> BackHistory = [];
+    private readonly Stack<PackageFolder> ForwardHistory = [];
     private bool VisibleFoldersDirty = true;
-    private PackageFolder? SelectedFolder;
+    private PackageFolder SelectedFolder;
     private int SelectedItem = -1;
     private ContentMode Mode = ContentMode.List;
+    private int GridSizeIndex = 1;
+    private bool DraggingSlider;
+    private bool ResetListScroll;
+
+    public PackageView(PackageTree tree, IconSet icons)
+    {
+        Tree = tree;
+        Icons = icons;
+        SelectedFolder = tree.Root;
+
+        // Same as the GUI: the package file name with its parent folder
+        var parent = Path.GetFileName(Path.GetDirectoryName(tree.Path));
+        RootLabel = string.IsNullOrEmpty(parent) ? tree.Root.Name : $"{parent}/{tree.Root.Name}";
+    }
 
     public bool GridMode
     {
@@ -31,12 +53,8 @@ internal sealed class PackageView(PackageTree tree, IconSet icons)
         set => Mode = value ? ContentMode.Grid : ContentMode.List;
     }
 
-    public PackageTree Tree => tree;
-
     public void Build(Ui ui)
     {
-        SelectedFolder ??= tree.Root;
-
         using var split = ui.Node().Expand().Enter();
         BuildTree(ui);
         ui.Node(Size.Pixels(1), Size.Expand()).Background(Theme.Border);
@@ -48,15 +66,22 @@ internal sealed class PackageView(PackageTree tree, IconSet icons)
         if (VisibleFoldersDirty)
         {
             VisibleFolders.Clear();
-            AddVisible(tree.Root);
+            AddVisible(Tree.Root);
             VisibleFoldersDirty = false;
         }
 
-        var scroll = ui.Node().Width(320).ExpandHeight().FlowDir(Axis.Y).PaddingY(4).ScrollY();
+        using var pane = ui.Node().Width(TreeWidth).ExpandHeight().FlowDir(Axis.Y).Enter();
+        ui.DrawBackground(Theme.AppMiddle);
+
+        using (ui.Node().ExpandWidth().Height(26).PaddingX(6).AlignContentY(0.5f).Enter())
+        {
+            ui.Text("Search\u2026").TextColor(Theme.ContrastSoft);
+        }
+
+        var scroll = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(2).ScrollY();
         var (first, last) = ui.VisibleRows(scroll, VisibleFolders.Count, TreeRowHeight);
 
         using var scope = scroll.Enter();
-        ui.DrawBackground(Theme.AppMiddle);
         ui.Node(1, first * TreeRowHeight);
 
         for (var i = first; i < last; i++)
@@ -84,16 +109,17 @@ internal sealed class PackageView(PackageTree tree, IconSet icons)
 
     private void BuildTreeRow(Ui ui, PackageFolder folder)
     {
-        var row = ui.Node().ExpandWidth().Height(TreeRowHeight).MarginX(4).PaddingLeft(4 + (folder.Depth * IndentWidth)).Gap(4).AlignContentY(0.5f);
-        var selected = folder == SelectedFolder;
+        var isRoot = folder.Parent == null;
+        var indent = isRoot ? 4 : 4 + ((folder.Depth - 1) * IndentWidth);
+        var row = ui.Node().ExpandWidth().Height(TreeRowHeight).MarginX(2).PaddingLeft(indent).Gap(4).AlignContentY(0.5f);
 
-        if (selected)
+        if (folder == SelectedFolder)
         {
-            row.Background(Theme.HoverAccent, 3);
+            row.Background(Theme.Border, 2);
         }
         else if (row.OnHover())
         {
-            row.Background(Theme.Border, 3);
+            row.Background(Theme.AppSoft, 2);
         }
 
         if (row.OnPress())
@@ -101,17 +127,26 @@ internal sealed class PackageView(PackageTree tree, IconSet icons)
             SelectFolder(folder);
         }
 
-        if (row.OnDoubleClick())
+        if (row.OnDoubleClick() && !isRoot)
         {
             Toggle(folder);
         }
 
         using var scope = row.Enter();
-        var expander = ui.Node(12, 12);
+
+        if (isRoot)
+        {
+            ui.Node(TreeIconSize, TreeIconSize).Image(Icons.ForExtension("vpk", (int)ui.Px(TreeIconSize)));
+            ui.Text(RootLabel).ExpandWidth();
+            return;
+        }
+
+        var expander = ui.Node(IndentWidth, IndentWidth);
 
         if (folder.Folders.Count > 0)
         {
-            Theme.Expander(expander, folder.Expanded);
+            var chevron = folder.Expanded ? "ChevronDown" : "ChevronRight";
+            expander.Image(Icons.Get(chevron, (int)ui.Px(10)), Theme.ContrastSoft);
 
             if (expander.OnClick())
             {
@@ -119,8 +154,8 @@ internal sealed class PackageView(PackageTree tree, IconSet icons)
             }
         }
 
-        ItemIcon(ui, null, IconSize);
-        ui.Text(folder.Name).ExpandWidth().TextColor(selected ? Theme.Contrast : Theme.ContrastSoft);
+        ItemIcon(ui, null, TreeIconSize);
+        ui.Text(folder.Name).ExpandWidth();
     }
 
     private void Toggle(PackageFolder folder)
@@ -136,6 +171,13 @@ internal sealed class PackageView(PackageTree tree, IconSet icons)
             return;
         }
 
+        BackHistory.Push(SelectedFolder);
+        ForwardHistory.Clear();
+        ShowFolder(folder);
+    }
+
+    private void ShowFolder(PackageFolder folder)
+    {
         SelectedFolder = folder;
         SelectedItem = -1;
         ResetListScroll = true;
@@ -150,30 +192,20 @@ internal sealed class PackageView(PackageTree tree, IconSet icons)
         }
     }
 
-    private bool ResetListScroll;
-
     private void BuildContents(Ui ui)
     {
-        var folder = SelectedFolder!;
-        var items = folder.Items;
+        var items = SelectedFolder.Items;
 
         using var pane = ui.Node().Expand().FlowDir(Axis.Y).Enter();
         ui.DrawBackground(Theme.AppSoft);
-
-        using (ui.Node().ExpandWidth().Height(36).PaddingX(12).Gap(4).AlignContentY(0.5f).Enter())
-        {
-            ui.DrawBackground(Theme.AppMiddle);
-            ui.Text(folder.Parent == null ? tree.Root.Name : folder.FullPath).ExpandWidth();
-            ModeButton(ui, "List", ContentMode.List);
-            ModeButton(ui, "Grid", ContentMode.Grid);
-        }
+        BuildToolbar(ui);
 
         if (Mode == ContentMode.List)
         {
-            using (ui.Node().ExpandWidth().Height(26).PaddingX(12).Gap(16).AlignContentY(0.5f).Enter())
+            using (ui.Node().ExpandWidth().Height(26).PaddingX(14).Gap(16).AlignContentY(0.5f).Enter())
             {
                 ui.SetTextColor(Theme.ContrastSoft);
-                ui.Node(16, 1);
+                ui.Node(IconSize, 1);
                 ui.Text("Name").ExpandWidth();
                 ui.Text("Size").Width(80).TextAlign(1);
                 ui.Text("Type").Width(110);
@@ -182,7 +214,7 @@ internal sealed class PackageView(PackageTree tree, IconSet icons)
             ui.Node(Size.Expand(), 1).Background(Theme.Border);
         }
 
-        var list = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(2).ScrollY();
+        var list = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(4).ScrollY();
 
         if (ResetListScroll)
         {
@@ -209,59 +241,149 @@ internal sealed class PackageView(PackageTree tree, IconSet icons)
         ui.Node(1, (items.Length - last) * ListRowHeight);
     }
 
-    private void ModeButton(Ui ui, string label, ContentMode mode)
+    private void BuildToolbar(Ui ui)
+    {
+        using var toolbar = ui.Node().ExpandWidth().Height(ToolbarHeight).PaddingX(8).Gap(4).AlignContentY(0.5f).Enter();
+
+        if (NavigationButton(ui, "NavigateBack", BackHistory.Count > 0))
+        {
+            ForwardHistory.Push(SelectedFolder);
+            ShowFolder(BackHistory.Pop());
+        }
+
+        if (NavigationButton(ui, "NavigateForward", ForwardHistory.Count > 0))
+        {
+            BackHistory.Push(SelectedFolder);
+            ShowFolder(ForwardHistory.Pop());
+        }
+
+        ui.Node(8, 1);
+        RadioButton(ui, "List", ContentMode.List);
+        RadioButton(ui, "Grid", ContentMode.Grid);
+        ui.Node(12, 1);
+        BuildSizeSlider(ui);
+        ui.Node(12, 1);
+
+        var path = SelectedFolder.Parent == null ? RootLabel : SelectedFolder.FullPath;
+        ui.Text(path).ExpandWidth().TextColor(Theme.ContrastSoft);
+    }
+
+    private bool NavigationButton(Ui ui, string icon, bool enabled)
+    {
+        var tint = enabled ? Theme.Contrast : Theme.Disabled;
+        var button = ui.Node(28, 28).Background(Theme.AppMiddle, 4).Border(Theme.Border, 1, 4).Image(Icons.Get(icon, (int)ui.Px(18)), tint);
+
+        if (enabled && button.OnHover())
+        {
+            button.Background(Theme.HoverAccent, 4);
+        }
+
+        return enabled && button.OnClick();
+    }
+
+    private void RadioButton(Ui ui, string label, ContentMode mode)
     {
         var active = Mode == mode;
-        var button = ui.Text(label).Padding(10, 4).TextColor(active ? Theme.Contrast : Theme.ContrastSoft);
+        var radio = ui.Node().Height(28).PaddingX(4).Gap(5).AlignContentY(0.5f);
+        var ring = radio.OnHover() ? Theme.Accent : Theme.ContrastSoft;
 
-        if (active)
-        {
-            button.Background(Theme.AppSoft, 4);
-        }
-        else if (button.OnHover())
-        {
-            button.Background(Theme.Border, 4);
-        }
-
-        if (button.OnClick() && !active)
+        if (radio.OnClick() && !active)
         {
             Mode = mode;
             ResetListScroll = true;
         }
+
+        using var scope = radio.Enter();
+        var circle = ui.Node(14, 14).StrokeRect(0, 0, 14, 14, ring, 1, 7);
+
+        if (active)
+        {
+            circle.FillRect(3.5f, 3.5f, 7, 7, Theme.Accent, 3.5f);
+        }
+
+        ui.Text(label);
+    }
+
+    private void BuildSizeSlider(Ui ui)
+    {
+        const float Width = 120;
+        const float Inset = 6;
+
+        var slider = ui.Node(Width, 28);
+
+        if (slider.OnPress())
+        {
+            DraggingSlider = true;
+        }
+
+        if (!ui.Input.MouseDown)
+        {
+            DraggingSlider = false;
+        }
+
+        var steps = GridIconSizes.Length - 1;
+
+        if (DraggingSlider && slider.Rect.Width > 0)
+        {
+            var inset = ui.Px(Inset);
+            var t = Math.Clamp((ui.Input.MouseX - slider.Rect.X - inset) / (slider.Rect.Width - (2 * inset)), 0, 1);
+            var index = (int)MathF.Round(t * steps);
+
+            if (index != GridSizeIndex)
+            {
+                GridSizeIndex = index;
+                Mode = ContentMode.Grid;
+            }
+        }
+
+        var track = Width - (2 * Inset);
+        slider.FillRect(Inset, 10, track, 3, Theme.ContrastSoft, 1.5f);
+
+        for (var i = 0; i <= steps; i++)
+        {
+            slider.FillRect(Inset + (track * i / steps), 19, 1, 3, Theme.ContrastSoft);
+        }
+
+        var thumbX = Inset + (track * GridSizeIndex / steps);
+        slider.FillRect(thumbX - 4, 4, 8, 15, Theme.Accent, 3);
     }
 
     private void BuildGrid(Ui ui, Node list, FolderItem[] items)
     {
-        var width = list.Rect.Width > 0 ? list.Rect.Width : ui.WindowWidth - ui.Px(320);
-        var columns = Math.Max(1, (int)(width / ui.Px(GridCellWidth)));
+        var iconSize = GridIconSizes[GridSizeIndex];
+        var cellWidth = iconSize + 64;
+        var cellHeight = iconSize + 64;
+
+        var width = list.Rect.Width > 0 ? list.Rect.Width : ui.WindowWidth - ui.Px(TreeWidth);
+        var columns = Math.Max(1, (int)((width - ui.Px(16)) / ui.Px(cellWidth)));
         var rows = (items.Length + columns - 1) / columns;
-        var (first, last) = ui.VisibleRows(list, rows, GridCellHeight);
+        var (first, last) = ui.VisibleRows(list, rows, cellHeight);
 
         using var scope = list.Enter();
-        ui.Node(1, first * GridCellHeight);
+        ui.Node(1, first * cellHeight);
 
         for (var row = first; row < last; row++)
         {
-            using var gridRow = ui.Node().ExpandWidth().Height(GridCellHeight).PaddingX(4).Enter();
+            using var gridRow = ui.Node().ExpandWidth().Height(cellHeight).PaddingX(8).Enter();
             var end = Math.Min(items.Length, (row + 1) * columns);
 
             for (var i = row * columns; i < end; i++)
             {
-                BuildGridCell(ui, items[i], i);
+                BuildGridCell(ui, items[i], i, cellWidth, cellHeight, iconSize);
             }
         }
 
-        ui.Node(1, (rows - last) * GridCellHeight);
+        ui.Node(1, (rows - last) * cellHeight);
     }
 
-    private void BuildGridCell(Ui ui, FolderItem item, int index)
+    private void BuildGridCell(Ui ui, FolderItem item, int index, float width, float height, float iconSize)
     {
-        var cell = ui.Node(GridCellWidth, GridCellHeight).FlowDir(Axis.Y).Padding(6).Gap(6).AlignContentX(0.5f);
+        var cell = ui.Node(width, height).FlowDir(Axis.Y).Padding(8).Gap(4).AlignContentX(0.5f);
         HandleItemInput(cell, item, index);
 
         using var scope = cell.Enter();
-        ItemIcon(ui, item.Entry, GridIconSize);
-
+        ItemIcon(ui, item.Entry, iconSize);
+        ui.Node(1, 2);
         ui.Text(item.Name).ExpandWidth().TextAlign(0.5f);
         ui.Text(item.SizeText).ExpandWidth().TextAlign(0.5f).TextColor(Theme.ContrastSoft);
     }
@@ -270,7 +392,7 @@ internal sealed class PackageView(PackageTree tree, IconSet icons)
     private void ItemIcon(Ui ui, ValvePak.PackageEntry? entry, float size)
     {
         var pixels = (int)ui.Px(size);
-        var image = entry == null ? icons.Get("Folder", pixels) : icons.ForExtension(entry.TypeName, pixels);
+        var image = entry == null ? Icons.Get("Folder", pixels) : Icons.ForExtension(entry.TypeName, pixels);
         ui.Node(size, size).Image(image);
     }
 
@@ -298,7 +420,7 @@ internal sealed class PackageView(PackageTree tree, IconSet icons)
 
     private void BuildListRow(Ui ui, FolderItem item, int index)
     {
-        var row = ui.Node().ExpandWidth().Height(ListRowHeight).MarginX(4).PaddingX(8).Gap(16).AlignContentY(0.5f);
+        var row = ui.Node().ExpandWidth().Height(ListRowHeight).MarginX(4).PaddingX(10).Gap(16).AlignContentY(0.5f);
         HandleItemInput(row, item, index);
 
         using var scope = row.Enter();
