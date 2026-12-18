@@ -488,6 +488,9 @@ internal sealed class Ui
     private readonly List<Box> BuiltThisFrame = [];
     private readonly List<ulong> Pruned = [];
 
+    /// <summary>Frames a box that was not built is kept before it is dropped.</summary>
+    private const int RetainFrames = 120;
+
     private Box Current = null!;
     private Box Root = null!;
     private uint CurrentTextColor = 0xFFFFFFFF;
@@ -849,9 +852,16 @@ internal sealed class Ui
 
         foreach (var (key, box) in Boxes)
         {
-            if (box.LastFrame != Frame)
+            if (box.LastFrame == Frame)
             {
-                box.Node.Owner?.RemoveChild(box.Node);
+                continue;
+            }
+
+            box.Node.Owner?.RemoveChild(box.Node);
+
+            // Virtualized lists change their row count while scrolling, so keep unused boxes around for reuse
+            if (Frame - box.LastFrame > RetainFrames)
+            {
                 Pruned.Add(key);
             }
         }
