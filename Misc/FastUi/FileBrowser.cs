@@ -5,7 +5,7 @@ namespace FastUi;
 /// <summary>
 /// Example screen: places sidebar, breadcrumb toolbar and a virtualized file list.
 /// </summary>
-internal sealed class FileBrowser
+internal sealed class FileBrowser : UiApp
 {
     private static readonly uint Background = Rgba.Hex(0x17181C);
     private static readonly uint Panel = Rgba.Hex(0x1E1F24);
@@ -26,15 +26,15 @@ internal sealed class FileBrowser
     /// <summary>Rows built past each edge of the view, covering the frame scroll lags behind layout.</summary>
     private const int OverscanRows = 2;
 
-    private readonly Ui Ui;
-    private readonly Font Font;
-    private readonly Action Wake;
+    private Ui Ui = null!;
+    private Font Font = null!;
+    private Action Wake = null!;
     private readonly List<(string Name, string Path, string Key)> Places = [];
     private readonly Stack<string> BackHistory = new();
     private readonly Stack<string> ForwardHistory = new();
     private readonly List<(string Name, string Path)> Crumbs = [];
 
-    private DirectoryListing Listing;
+    private DirectoryListing Listing = null!;
     private int Selected;
     private bool ScrollToSelection;
     private bool ResetScroll;
@@ -44,17 +44,21 @@ internal sealed class FileBrowser
     private string? ParentPath;
     private string CurrentKey = string.Empty;
 
-    /// <summary>Right-aligned status text, set by the host.</summary>
-    public string HostStatus { get; set; } = string.Empty;
+    public override string Title => "FastUi";
+    public override uint ClearColor => Background;
+    public override bool IsReady => Listing.Done;
 
-    public static uint ClearColor => Background;
+    public override void Prepare(IReadOnlyList<string> args, Action wake)
+    {
+        Wake = wake;
+        var startPath = args.Count > 0 ? Path.GetFullPath(args[0]) : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Listing = DirectoryListing.Start(startPath, wake);
+    }
 
-    public FileBrowser(Ui ui, Font font, DirectoryListing initial, Action wake)
+    public override void Initialize(Ui ui, Font font)
     {
         Ui = ui;
         Font = font;
-        Wake = wake;
-        Listing = initial;
 
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         AddPlace("Home", home);
@@ -114,7 +118,7 @@ internal sealed class FileBrowser
         }
     }
 
-    public void Build()
+    public override void Build(Ui ui)
     {
         var entries = Listing.Entries;
         Ui.SetFont(Font);
