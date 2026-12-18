@@ -13,6 +13,7 @@ internal sealed class ViewerApp : UiApp
     private PackageTree Tree = null!;
     private PackageView? View;
     private string StatusText = string.Empty;
+    private bool StartInGrid;
 
     public override string Title => "Source 2 Viewer (FastUi)";
     public override uint ClearColor => Theme.App;
@@ -20,7 +21,9 @@ internal sealed class ViewerApp : UiApp
 
     public override void Prepare(IReadOnlyList<string> args, Action wake)
     {
-        var path = args.Count > 0 ? Path.GetFullPath(args[0]) : DefaultPackage;
+        StartInGrid = args.Contains("--grid");
+        var path = args.FirstOrDefault(arg => !arg.StartsWith("--", StringComparison.Ordinal)) ?? DefaultPackage;
+        path = Path.GetFullPath(path);
         Tree = PackageTree.Load(path, wake);
     }
 
@@ -67,7 +70,7 @@ internal sealed class ViewerApp : UiApp
 
         if (View == null)
         {
-            View = new PackageView(Tree);
+            View = new PackageView(Tree) { GridMode = StartInGrid };
             StatusText = string.Create(CultureInfo.InvariantCulture, $"{Tree.EntryCount} entries, loaded in {Tree.LoadMilliseconds:0} ms");
         }
 

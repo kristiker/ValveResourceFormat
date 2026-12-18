@@ -16,11 +16,13 @@ internal static class Theme
     public static readonly uint FolderShade = Rgba.Hex(0xC9932E);
     public static readonly uint File = Rgba.Hex(0x9AA0AC);
 
-    /// <summary>Small folder glyph drawn into a 16 by 14 node.</summary>
-    public static Node FolderIcon(Node icon) => icon.FillRect(0, 0, 7, 3, Folder, 1).FillGradient(0, 2, 16, 12, Folder, FolderShade, 2);
+    /// <summary>Folder glyph drawn into a node of 16 by 14 times <paramref name="scale"/>.</summary>
+    public static Node FolderIcon(Node icon, float scale = 1)
+        => icon.FillRect(0, 0, 7 * scale, 3 * scale, Folder, scale).FillGradient(0, 2 * scale, 16 * scale, 12 * scale, Folder, FolderShade, 2 * scale);
 
-    /// <summary>Small page outline drawn into a 16 by 14 node.</summary>
-    public static Node FileIcon(Node icon) => icon.StrokeRect(2, 0, 11, 14, File, 1.25f, 2);
+    /// <summary>Page outline drawn into a node of 16 by 14 times <paramref name="scale"/>.</summary>
+    public static Node FileIcon(Node icon, float scale = 1)
+        => icon.StrokeRect(2 * scale, 0, 11 * scale, 14 * scale, File, 1.25f * MathF.Sqrt(scale), 2 * scale);
 
     /// <summary>Expander triangle in a 12 by 12 node, pointing right or down, built from one pixel scanlines.</summary>
     public static Node Expander(Node node, bool expanded)

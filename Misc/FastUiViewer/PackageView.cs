@@ -8,11 +8,27 @@ internal sealed class PackageView(PackageTree tree)
     private const float TreeRowHeight = 22;
     private const float ListRowHeight = 22;
     private const float IndentWidth = 14;
+    private const float GridCellWidth = 104;
+    private const float GridCellHeight = 96;
+    private const float GridIconScale = 3;
+
+    private enum ContentMode
+    {
+        List,
+        Grid,
+    }
 
     private readonly List<PackageFolder> VisibleFolders = [];
     private bool VisibleFoldersDirty = true;
     private PackageFolder? SelectedFolder;
     private int SelectedItem = -1;
+    private ContentMode Mode = ContentMode.List;
+
+    public bool GridMode
+    {
+        get => Mode == ContentMode.Grid;
+        set => Mode = value ? ContentMode.Grid : ContentMode.List;
+    }
 
     public PackageTree Tree => tree;
 
@@ -142,22 +158,27 @@ internal sealed class PackageView(PackageTree tree)
 
         using var pane = ui.Node().Expand().FlowDir(Axis.Y).Enter();
 
-        using (ui.Node().ExpandWidth().Height(36).PaddingX(12).AlignContentY(0.5f).Enter())
+        using (ui.Node().ExpandWidth().Height(36).PaddingX(12).Gap(4).AlignContentY(0.5f).Enter())
         {
             ui.DrawBackground(Theme.AppMiddle);
             ui.Text(folder.Parent == null ? tree.Root.Name : folder.FullPath).ExpandWidth();
+            ModeButton(ui, "List", ContentMode.List);
+            ModeButton(ui, "Grid", ContentMode.Grid);
         }
 
-        using (ui.Node().ExpandWidth().Height(26).PaddingX(12).Gap(16).AlignContentY(0.5f).Enter())
+        if (Mode == ContentMode.List)
         {
-            ui.SetTextColor(Theme.ContrastSoft);
-            ui.Node(16, 1);
-            ui.Text("Name").ExpandWidth();
-            ui.Text("Size").Width(80).TextAlign(1);
-            ui.Text("Type").Width(110);
-        }
+            using (ui.Node().ExpandWidth().Height(26).PaddingX(12).Gap(16).AlignContentY(0.5f).Enter())
+            {
+                ui.SetTextColor(Theme.ContrastSoft);
+                ui.Node(16, 1);
+                ui.Text("Name").ExpandWidth();
+                ui.Text("Size").Width(80).TextAlign(1);
+                ui.Text("Type").Width(110);
+            }
 
-        ui.Node(Size.Expand(), 1).Background(Theme.Border);
+            ui.Node(Size.Expand(), 1).Background(Theme.Border);
+        }
 
         var list = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(2).ScrollY();
 
@@ -165,6 +186,12 @@ internal sealed class PackageView(PackageTree tree)
         {
             list.ResetScroll();
             ResetListScroll = false;
+        }
+
+        if (Mode == ContentMode.Grid)
+        {
+            BuildGrid(ui, list, items);
+            return;
         }
 
         var (first, last) = ui.VisibleRows(list, items.Length, ListRowHeight);
@@ -180,28 +207,98 @@ internal sealed class PackageView(PackageTree tree)
         ui.Node(1, (items.Length - last) * ListRowHeight);
     }
 
-    private void BuildListRow(Ui ui, FolderItem item, int index)
+    private void ModeButton(Ui ui, string label, ContentMode mode)
     {
-        var row = ui.Node().ExpandWidth().Height(ListRowHeight).MarginX(4).PaddingX(8).Gap(16).AlignContentY(0.5f);
+        var active = Mode == mode;
+        var button = ui.Text(label).Padding(10, 4).TextColor(active ? Theme.Contrast : Theme.ContrastSoft);
 
+        if (active)
+        {
+            button.Background(Theme.AppSoft, 4);
+        }
+        else if (button.OnHover())
+        {
+            button.Background(Theme.Hover, 4);
+        }
+
+        if (button.OnClick() && !active)
+        {
+            Mode = mode;
+            ResetListScroll = true;
+        }
+    }
+
+    private void BuildGrid(Ui ui, Node list, FolderItem[] items)
+    {
+        var width = list.Rect.Width > 0 ? list.Rect.Width : ui.WindowWidth - ui.Px(320);
+        var columns = Math.Max(1, (int)(width / ui.Px(GridCellWidth)));
+        var rows = (items.Length + columns - 1) / columns;
+        var (first, last) = ui.VisibleRows(list, rows, GridCellHeight);
+
+        using var scope = list.Enter();
+        ui.Node(1, first * GridCellHeight);
+
+        for (var row = first; row < last; row++)
+        {
+            using var gridRow = ui.Node().ExpandWidth().Height(GridCellHeight).PaddingX(4).Enter();
+            var end = Math.Min(items.Length, (row + 1) * columns);
+
+            for (var i = row * columns; i < end; i++)
+            {
+                BuildGridCell(ui, items[i], i);
+            }
+        }
+
+        ui.Node(1, (rows - last) * GridCellHeight);
+    }
+
+    private void BuildGridCell(Ui ui, FolderItem item, int index)
+    {
+        var cell = ui.Node(GridCellWidth, GridCellHeight).FlowDir(Axis.Y).Padding(6).Gap(6).AlignContentX(0.5f);
+        HandleItemInput(cell, item, index);
+
+        using var scope = cell.Enter();
+        var icon = ui.Node(16 * GridIconScale, 14 * GridIconScale);
+
+        if (item.Folder != null)
+        {
+            Theme.FolderIcon(icon, GridIconScale);
+        }
+        else
+        {
+            Theme.FileIcon(icon, GridIconScale);
+        }
+
+        ui.Text(item.Name).ExpandWidth().TextAlign(0.5f);
+        ui.Text(item.SizeText).ExpandWidth().TextAlign(0.5f).TextColor(Theme.ContrastSoft);
+    }
+
+    private void HandleItemInput(Node node, FolderItem item, int index)
+    {
         if (index == SelectedItem)
         {
-            row.Background(Theme.HoverAccent, 3);
+            node.Background(Theme.HoverAccent, 4);
         }
-        else if (row.OnHover())
+        else if (node.OnHover())
         {
-            row.Background(Theme.Hover, 3);
+            node.Background(Theme.Hover, 4);
         }
 
-        if (row.OnPress())
+        if (node.OnPress())
         {
             SelectedItem = index;
         }
 
-        if (row.OnDoubleClick() && item.Folder != null)
+        if (node.OnDoubleClick() && item.Folder != null)
         {
             SelectFolder(item.Folder);
         }
+    }
+
+    private void BuildListRow(Ui ui, FolderItem item, int index)
+    {
+        var row = ui.Node().ExpandWidth().Height(ListRowHeight).MarginX(4).PaddingX(8).Gap(16).AlignContentY(0.5f);
+        HandleItemInput(row, item, index);
 
         using var scope = row.Enter();
 

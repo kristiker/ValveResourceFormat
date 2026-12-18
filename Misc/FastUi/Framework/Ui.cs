@@ -506,6 +506,10 @@ internal sealed class Ui
 
     public float Px(float logical) => MathF.Round(logical * Scale);
 
+    /// <summary>Window size in framebuffer pixels.</summary>
+    public int WindowWidth => RootWidth;
+    public int WindowHeight => RootHeight;
+
     public void BeginFrame(int width, int height, float deltaTime)
     {
         Frame++;
@@ -877,7 +881,7 @@ internal sealed class Ui
         var rect = new RectI((int)MathF.Round(x), (int)MathF.Round(y), (int)MathF.Round(node.LayoutWidth), (int)MathF.Round(node.LayoutHeight));
 
         // Virtualized lists pick rows from this rect, so rebuild once a scroll area changes size
-        if ((box.Flags & BoxFlags.Scroll) != 0 && rect.Height != box.Rect.Height)
+        if ((box.Flags & BoxFlags.Scroll) != 0 && (rect.Width != box.Rect.Width || rect.Height != box.Rect.Height))
         {
             WantsAnotherFrame = true;
         }
