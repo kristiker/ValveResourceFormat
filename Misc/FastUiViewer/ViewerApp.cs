@@ -322,28 +322,31 @@ internal sealed class ViewerApp : UiApp
             return;
         }
 
-        if (tab.View == null)
+        tab.View ??= CreatePackageView(package);
+        tab.View.Build(ui);
+    }
+
+    // Kept out of BuildTabContent so the lambda's closure is not allocated on every frame
+    private PackageView CreatePackageView(PackageTree package)
+    {
+        var view = new PackageView(package, Icons, SmallFont)
         {
-            tab.View = new PackageView(package, Icons, SmallFont)
-            {
-                GridMode = StartInGrid,
-                OpenEntry = entry => OpenEntry(package, entry),
-            };
+            GridMode = StartInGrid,
+            OpenEntry = entry => OpenEntry(package, entry),
+        };
 
-            if (StartFolder != null)
-            {
-                tab.View.OpenFolder(StartFolder);
-            }
-
-            if (StartFile != null && package.Package!.FindEntry(StartFile) is { } startEntry)
-            {
-                OpenEntry(package, startEntry);
-            }
-
-            StatusText = "Source 2 Viewer - " + package.Path;
+        if (StartFolder != null)
+        {
+            view.OpenFolder(StartFolder);
         }
 
-        tab.View.Build(ui);
+        if (StartFile != null && package.Package!.FindEntry(StartFile) is { } startEntry)
+        {
+            OpenEntry(package, startEntry);
+        }
+
+        StatusText = "Source 2 Viewer - " + package.Path;
+        return view;
     }
 
     private void BuildConsole(Ui ui)
