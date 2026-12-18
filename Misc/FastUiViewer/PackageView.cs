@@ -13,9 +13,6 @@ internal sealed class PackageView
     private const float TreeIconSize = 20;
     private const float ToolbarHeight = 40;
 
-    /// <summary>Folder shapes cover less of their viewBox than file pages, so draw them larger to look the same size.</summary>
-    private const float FolderOpticalScale = 1.15f;
-
     /// <summary>Grid icon sizes the slider snaps to, in logical pixels.</summary>
     private static readonly float[] GridIconSizes = [32, 48, 64, 96, 128];
 
@@ -418,19 +415,9 @@ internal sealed class PackageView
     /// <summary>Folder icon for null, otherwise the asset type icon of the entry.</summary>
     private void ItemIcon(Ui ui, ValvePak.PackageEntry? entry, float size)
     {
+        // Balanced icons are centered in the node, so one larger than its slot keeps its center and spills evenly
         var pixels = (int)ui.Px(size);
-        AtlasImage image;
-
-        // The image is centered in the node, so an oversized folder keeps its center and spills evenly
-        if (entry == null)
-        {
-            image = Icons.Get("Folder", (int)MathF.Round(pixels * FolderOpticalScale));
-        }
-        else
-        {
-            image = Icons.ForExtension(entry.TypeName, pixels);
-        }
-
+        var image = entry == null ? Icons.Get("Folder", pixels, balanced: true) : Icons.ForExtension(entry.TypeName, pixels, balanced: true);
         ui.Node(size, size).Image(image);
     }
 

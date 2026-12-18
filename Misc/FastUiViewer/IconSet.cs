@@ -11,14 +11,21 @@ internal sealed class IconSet
     private const string Prefix = "Icons/";
     private const string AssetTypesPrefix = "Icons/AssetTypes/";
 
+    /// <summary>Icon whose ink area every balanced icon is scaled to match.</summary>
+    private const string BalanceReference = Prefix + "File";
+
+    /// <summary>Raster size used to measure ink coverage, in pixels.</summary>
+    private const int CoverageRasterSize = 64;
+
     private readonly GlyphAtlas Atlas;
     private readonly Dictionary<string, string> Resources = [];
     private readonly Dictionary<string, string> ExtensionAliases = [];
     private readonly Dictionary<string, SKPicture> Pictures = [];
-    private readonly Dictionary<(string Name, int Size), AtlasImage> Images = [];
-    private readonly Dictionary<(string Name, int Size), AtlasImage> NamedImages = [];
+    private readonly Dictionary<string, float> Coverage = [];
+    private readonly Dictionary<string, string> NamedResources = [];
+    private readonly Dictionary<string, string> ExtensionResources = [];
+    private readonly Dictionary<(string Resource, int Size, bool Balanced), AtlasImage> Images = [];
     private readonly Dictionary<(string Name, int Size), AtlasImage> GrayscaleImages = [];
-    private readonly Dictionary<(string Extension, int Size), AtlasImage> ExtensionImages = [];
 
     public IconSet(GlyphAtlas atlas)
     {
@@ -52,16 +59,31 @@ internal sealed class IconSet
         Pictures[Prefix + name] = SvgRasterizer.Record(stream);
     }
 
-    /// <summary>A general icon such as Folder or File.</summary>
-    public AtlasImage Get(string name, int size)
+    /// <summary>
+    /// A general icon such as Folder or File. A <paramref name="balanced"/> icon is scaled to the ink area of the
+    /// File icon, so icons of different shapes look the same size next to each other; it may spill out of the slot.
+    /// </summary>
+    public AtlasImage Get(string name, int size, bool balanced = false)
     {
-        if (!NamedImages.TryGetValue((name, size), out var image))
+        if (!NamedResources.TryGetValue(name, out var resource))
         {
-            image = GetResource(Prefix + name, size);
-            NamedImages.Add((name, size), image);
+            resource = Prefix + name;
+            NamedResources.Add(name, resource);
         }
 
-        return image;
+        return GetResource(resource, size, balanced);
+    }
+
+    /// <summary>The asset type icon for a file extension, with or without the compiled suffix, see <see cref="Get"/>.</summary>
+    public AtlasImage ForExtension(string extension, int size, bool balanced = false)
+    {
+        if (!ExtensionResources.TryGetValue(extension, out var resource))
+        {
+            resource = ResolveExtension(extension);
+            ExtensionResources.Add(extension, resource);
+        }
+
+        return GetResource(resource, size, balanced);
     }
 
     /// <summary>A general icon with its colours reduced to luminance, for disabled controls.</summary>
@@ -90,63 +112,80 @@ internal sealed class IconSet
         }
     }
 
-    /// <summary>The asset type icon for a file extension, with or without the compiled suffix.</summary>
-    public AtlasImage ForExtension(string extension, int size)
-    {
-        if (!ExtensionImages.TryGetValue((extension, size), out var image))
-        {
-            image = ResolveExtensionImage(extension, size);
-            ExtensionImages.Add((extension, size), image);
-        }
-
-        return image;
-    }
-
-    private AtlasImage ResolveExtensionImage(string extension, int size)
+    private string ResolveExtension(string extension)
     {
         if (extension.EndsWith("_c", StringComparison.Ordinal))
         {
             extension = extension[..^2];
         }
 
-        if (ResolveExtension(extension) is { } name)
+        if (FindAssetType(extension) is { } resource)
         {
-            return GetResource(AssetTypesPrefix + name, size);
+            return resource;
         }
 
-        if (extension.Length > 1 && extension[0] == 'v' && ResolveExtension(extension[1..]) is { } unprefixed)
+        if (extension.Length > 1 && extension[0] == 'v' && FindAssetType(extension[1..]) is { } unprefixed)
         {
-            return GetResource(AssetTypesPrefix + unprefixed, size);
+            return unprefixed;
         }
 
-        return Get("File", size);
+        return Prefix + "File";
     }
 
-    private string? ResolveExtension(string extension)
+    private string? FindAssetType(string extension)
     {
-        var name = ExtensionAliases.GetValueOrDefault(extension, extension);
-        return Resources.ContainsKey(AssetTypesPrefix + name) ? name : null;
+        var resource = AssetTypesPrefix + ExtensionAliases.GetValueOrDefault(extension, extension);
+        return Resources.ContainsKey(resource) ? resource : null;
     }
 
-    private AtlasImage GetResource(string name, int size)
+    private AtlasImage GetResource(string resource, int size, bool balanced)
     {
-        if (Images.TryGetValue((name, size), out var image))
+        if (Images.TryGetValue((resource, size, balanced), out var image))
         {
             return image;
         }
 
-        image = Atlas.AddImage(size, size, SvgRasterizer.Rasterize(GetPicture(name), size));
-        Images.Add((name, size), image);
+        var pixelSize = size;
+
+        if (balanced)
+        {
+            // Equal ink area looks equally large, and area grows with the square of the scale
+            pixelSize = (int)MathF.Round(size * MathF.Sqrt(GetCoverage(BalanceReference) / GetCoverage(resource)));
+        }
+
+        image = Atlas.AddImage(pixelSize, pixelSize, SvgRasterizer.Rasterize(GetPicture(resource), pixelSize));
+        Images.Add((resource, size, balanced), image);
         return image;
     }
 
-    private SKPicture GetPicture(string name)
+    /// <summary>Fraction of the icon square covered by ink, from the alpha of a raster.</summary>
+    private float GetCoverage(string resource)
     {
-        if (!Pictures.TryGetValue(name, out var picture))
+        if (Coverage.TryGetValue(resource, out var coverage))
         {
-            using var stream = typeof(IconSet).Assembly.GetManifestResourceStream(Resources[name])!;
+            return coverage;
+        }
+
+        var pixels = SvgRasterizer.Rasterize(GetPicture(resource), CoverageRasterSize);
+        var alpha = 0L;
+
+        for (var i = 3; i < pixels.Length; i += 4)
+        {
+            alpha += pixels[i];
+        }
+
+        coverage = alpha / (255f * CoverageRasterSize * CoverageRasterSize);
+        Coverage.Add(resource, coverage);
+        return coverage;
+    }
+
+    private SKPicture GetPicture(string resource)
+    {
+        if (!Pictures.TryGetValue(resource, out var picture))
+        {
+            using var stream = typeof(IconSet).Assembly.GetManifestResourceStream(Resources[resource])!;
             picture = SvgRasterizer.Record(stream);
-            Pictures.Add(name, picture);
+            Pictures.Add(resource, picture);
         }
 
         return picture;
