@@ -180,7 +180,7 @@ internal sealed class ViewerApp : UiApp
         {
             var tab = Tabs[i];
             var selected = i == SelectedTab;
-            var node = ui.Node().Height(TabStripHeight - 2).PaddingLeft(12).PaddingRight(i == 0 ? 24 : 8).Gap(8).AlignContentY(0.5f);
+            var node = ui.Node().Height(TabStripHeight - 2).PaddingLeft(12).PaddingRight(i == 0 ? 12 : 8).Gap(8).AlignContentY(0.5f);
 
             if (selected)
             {
@@ -200,13 +200,15 @@ internal sealed class ViewerApp : UiApp
             var iconPixels = (int)ui.Px(MenuIconSize);
             var icon = tab.IsExtensionIcon ? Icons.ForExtension(tab.Icon, iconPixels) : Icons.Get(tab.Icon, iconPixels);
             ui.Node(MenuIconSize, MenuIconSize).Image(icon);
-            ui.Text(tab.Title).PaddingRight(i == 0 ? 0 : 24).TextColor(selected ? Theme.Contrast : Theme.ContrastSoft);
 
-            // The console tab can never be closed
+            // The console tab can never be closed, and shows only its icon while another tab is open
             if (i == 0)
             {
+                BuildCollapsingLabel(ui, tab.Title, selected);
                 continue;
             }
+
+            ui.Text(tab.Title).PaddingRight(24).TextColor(selected ? Theme.Contrast : Theme.ContrastSoft);
 
             var close = ui.Node(20, 20).Image(Icon(ui, "CaptionClose", 9), selected ? Theme.Contrast : Theme.ContrastSoft);
 
@@ -221,6 +223,20 @@ internal sealed class ViewerApp : UiApp
                 return;
             }
         }
+    }
+
+    /// <summary>Tab label that slides open while <paramref name="shown"/> and collapses to nothing otherwise.</summary>
+    private void BuildCollapsingLabel(Ui ui, string title, bool shown)
+    {
+        const float LabelPadding = 12;
+
+        var t = ui.AnimateBool01(shown, 0.15f);
+        var textWidth = Font.Measure(title) / ui.Scale;
+
+        // The tab gap sits inside the clip so a collapsed tab is the icon and its padding only
+        ui.CurrentNode.Gap(0);
+        using var clip = ui.Node().Width((textWidth + 8 + LabelPadding) * t).Height(TabStripHeight - 2).Clip().AlignContentY(0.5f).Enter();
+        ui.Text(title).Width(textWidth).MarginLeft(8).TextColor(Rgba.WithAlpha(Theme.Contrast, t));
     }
 
     private void CloseTab(int index)
