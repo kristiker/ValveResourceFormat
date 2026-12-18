@@ -120,10 +120,11 @@ internal static unsafe class Program
         HandCursor = GLFW.CreateStandardCursor(CursorShape.PointingHand);
         InstallCallbacks();
 
-        RunFrame(force: true);
-        Mark("first frame drawn");
+        // A present made while the window is hidden is discarded, so show first and then draw
         GLFW.ShowWindow(MainWindow);
         Mark("window shown");
+        RunFrame(force: true);
+        Mark("first frame presented");
 
         var sinceProcessStart = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
         PrintTimeline(sinceProcessStart);
