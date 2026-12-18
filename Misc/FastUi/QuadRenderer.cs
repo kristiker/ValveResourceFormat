@@ -1,0 +1,504 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace FastUi;
+
+/// <summary>
+/// One UI quad. Shapes sample the white texel of the atlas, glyphs sample their own coverage.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct QuadInstance
+{
+    /// <summary>Min and max corner in framebuffer pixels, top-left origin.</summary>
+    public Vector4 Rect;
+
+    /// <summary>Min and max atlas UV.</summary>
+    public Vector4 Uv;
+
+    /// <summary>Corner radius, border width (0 fills), edge softness in pixels, atlas layer.</summary>
+    public Vector4 Shape;
+
+    /// <summary>RGBA8 color at the top edge.</summary>
+    public uint ColorTop;
+
+    /// <summary>RGBA8 color at the bottom edge.</summary>
+    public uint ColorBottom;
+}
+
+/// <summary>A run of instances drawn under one scissor rect.</summary>
+internal readonly record struct DrawBatch(RectI Clip, int First, int Count);
+
+/// <summary>Integer pixel rect, top-left origin.</summary>
+internal readonly record struct RectI(int X, int Y, int Width, int Height)
+{
+    public int Right => X + Width;
+    public int Bottom => Y + Height;
+
+    public RectI Intersect(RectI other)
+    {
+        var x0 = Math.Max(X, other.X);
+        var y0 = Math.Max(Y, other.Y);
+        var x1 = Math.Min(Right, other.Right);
+        var y1 = Math.Min(Bottom, other.Bottom);
+        return new RectI(x0, y0, Math.Max(0, x1 - x0), Math.Max(0, y1 - y0));
+    }
+
+    public bool Contains(float x, float y) => x >= X && y >= Y && x < Right && y < Bottom;
+}
+
+/// <summary>
+/// Per-frame list of quads, split into batches only where the clip rect changes.
+/// </summary>
+internal sealed class DrawList
+{
+    public QuadInstance[] Instances = new QuadInstance[4096];
+    public int Count;
+    public readonly List<DrawBatch> Batches = [];
+
+    private readonly Stack<RectI> ClipStack = new();
+    private RectI CurrentClip;
+    private int BatchStart;
+
+    public GlyphAtlas Atlas { get; }
+
+    public DrawList(GlyphAtlas atlas)
+    {
+        Atlas = atlas;
+    }
+
+    public void Begin(int width, int height)
+    {
+        Count = 0;
+        BatchStart = 0;
+        Batches.Clear();
+        ClipStack.Clear();
+        CurrentClip = new RectI(0, 0, width, height);
+    }
+
+    public void End() => CloseBatch();
+
+    public RectI Clip => CurrentClip;
+
+    public void PushClip(RectI rect)
+    {
+        ClipStack.Push(CurrentClip);
+        SetClip(CurrentClip.Intersect(rect));
+    }
+
+    public void PopClip() => SetClip(ClipStack.Pop());
+
+    private void SetClip(RectI clip)
+    {
+        if (clip == CurrentClip)
+        {
+            return;
+        }
+
+        CloseBatch();
+        CurrentClip = clip;
+    }
+
+    private void CloseBatch()
+    {
+        if (Count > BatchStart)
+        {
+            Batches.Add(new DrawBatch(CurrentClip, BatchStart, Count - BatchStart));
+        }
+
+        BatchStart = Count;
+    }
+
+    public void Rect(float x, float y, float width, float height, uint color, float radius = 0)
+        => Add(x, y, width, height, color, color, radius, 0, 0);
+
+    public void Gradient(float x, float y, float width, float height, uint top, uint bottom, float radius = 0)
+        => Add(x, y, width, height, top, bottom, radius, 0, 0);
+
+    public void Border(float x, float y, float width, float height, uint color, float thickness, float radius = 0)
+        => Add(x, y, width, height, color, color, radius, thickness, 0);
+
+    /// <summary>Soft drop shadow; the quad grows by <paramref name="softness"/> on every side.</summary>
+    public void Shadow(float x, float y, float width, float height, uint color, float softness, float radius = 0)
+        => Add(x, y, width, height, color, color, radius, 0, softness);
+
+    private void Add(float x, float y, float width, float height, uint top, uint bottom, float radius, float border, float softness)
+    {
+        if (((top | bottom) & 0xFF000000) == 0)
+        {
+            return;
+        }
+
+        ref var instance = ref Next();
+        instance.Rect = new Vector4(x, y, x + width, y + height);
+        instance.Uv = Atlas.WhiteUv;
+        instance.Shape = new Vector4(radius, border, softness, 0);
+        instance.ColorTop = top;
+        instance.ColorBottom = bottom;
+    }
+
+    public void Glyph(float x, float y, in Glyph glyph, uint color)
+    {
+        ref var instance = ref Next();
+        instance.Rect = new Vector4(x, y, x + glyph.Width, y + glyph.Height);
+        instance.Uv = GlyphAtlas.GetUv(glyph);
+        instance.Shape = new Vector4(0, 0, 0, glyph.Layer);
+        instance.ColorTop = color;
+        instance.ColorBottom = color;
+    }
+
+    /// <summary>Draws one line of text with its top at <paramref name="y"/>, cut with an ellipsis past <paramref name="maxWidth"/>.</summary>
+    public void Text(Font font, ReadOnlySpan<char> text, float x, float y, uint color, float maxWidth = float.MaxValue)
+    {
+        var penX = MathF.Round(x);
+        var baseline = MathF.Round(y) + font.Ascender;
+        var limit = x + maxWidth;
+        var ellipsis = font.GetGlyph('…');
+
+        if (font.Measure(text) <= maxWidth)
+        {
+            ellipsis = default;
+            limit = float.MaxValue;
+        }
+        else
+        {
+            limit -= ellipsis.Advance;
+        }
+
+        foreach (var rune in text.EnumerateRunes())
+        {
+            ref readonly var glyph = ref font.GetGlyph(rune.Value);
+
+            if (penX + glyph.Advance > limit)
+            {
+                break;
+            }
+
+            if (glyph.Width > 0)
+            {
+                Glyph(penX + glyph.BearingX, baseline - glyph.BearingY, glyph, color);
+            }
+
+            penX += glyph.Advance;
+        }
+
+        if (ellipsis.Advance > 0)
+        {
+            Glyph(penX + ellipsis.BearingX, baseline - ellipsis.BearingY, ellipsis, color);
+        }
+    }
+
+    private ref QuadInstance Next()
+    {
+        if (Count == Instances.Length)
+        {
+            Array.Resize(ref Instances, Instances.Length * 2);
+        }
+
+        return ref Instances[Count++];
+    }
+
+    /// <summary>True when this frame would draw exactly what <paramref name="other"/> drew.</summary>
+    public bool ContentEquals(DrawList other)
+    {
+        if (Count != other.Count || Batches.Count != other.Batches.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < Batches.Count; i++)
+        {
+            if (Batches[i] != other.Batches[i])
+            {
+                return false;
+            }
+        }
+
+        return MemoryMarshal.AsBytes(Instances.AsSpan(0, Count)).SequenceEqual(MemoryMarshal.AsBytes(other.Instances.AsSpan(0, Count)));
+    }
+}
+
+/// <summary>
+/// Draws a <see cref="DrawList"/> with one instanced triangle strip per batch from a persistently mapped ring buffer.
+/// </summary>
+internal sealed unsafe class QuadRenderer
+{
+    private const int RingSegments = 3;
+
+    private const string VertexShader = """
+        #version 460 core
+
+        layout(location = 0) in vec4 inRect;
+        layout(location = 1) in vec4 inUv;
+        layout(location = 2) in vec4 inShape;
+        layout(location = 3) in vec4 inColorTop;
+        layout(location = 4) in vec4 inColorBottom;
+
+        layout(location = 0) uniform vec2 uViewportSize;
+
+        out vec2 vUv;
+        out vec2 vLocalPos;
+        out vec4 vColor;
+        flat out vec2 vHalfSize;
+        flat out vec4 vShape;
+
+        void main()
+        {
+            // Strip order 0..3 = (0,0) (1,0) (0,1) (1,1)
+            vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+            vec2 pad = vec2(inShape.z);
+            vec2 position = mix(inRect.xy - pad, inRect.zw + pad, corner);
+
+            vec2 center = (inRect.xy + inRect.zw) * 0.5;
+            vLocalPos = position - center;
+            vHalfSize = (inRect.zw - inRect.xy) * 0.5;
+            vUv = mix(inUv.xy, inUv.zw, corner);
+            vShape = inShape;
+
+            vec4 color = mix(inColorTop, inColorBottom, corner.y);
+            vColor = vec4(color.rgb * color.a, color.a);
+
+            gl_Position = vec4(position / uViewportSize * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
+        }
+        """;
+
+    private const string FragmentShader = """
+        #version 460 core
+
+        layout(binding = 0) uniform sampler2DArray uAtlas;
+
+        in vec2 vUv;
+        in vec2 vLocalPos;
+        in vec4 vColor;
+        flat in vec2 vHalfSize;
+        flat in vec4 vShape;
+
+        layout(location = 0) out vec4 outColor;
+
+        float RoundedBoxDistance(vec2 position, vec2 halfSize, float radius)
+        {
+            vec2 q = abs(position) - halfSize + radius;
+            return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        }
+
+        void main()
+        {
+            float coverage = texture(uAtlas, vec3(vUv, vShape.w)).r;
+
+            float radius = vShape.x;
+            float border = vShape.y;
+            float softness = vShape.z;
+
+            if (radius > 0.0 || border > 0.0 || softness > 0.0)
+            {
+                float distance = RoundedBoxDistance(vLocalPos, vHalfSize, min(radius, min(vHalfSize.x, vHalfSize.y)));
+
+                float shape = softness > 0.0
+                    ? 1.0 - smoothstep(-softness, softness, distance)
+                    : clamp(0.5 - distance, 0.0, 1.0);
+
+                if (border > 0.0)
+                {
+                    shape *= clamp(distance + border + 0.5, 0.0, 1.0);
+                }
+
+                coverage *= shape;
+            }
+
+            outColor = vColor * coverage;
+        }
+        """;
+
+    private readonly uint Program;
+    private readonly uint VertexArray;
+    private uint Buffer;
+    private QuadInstance* Mapped;
+    private int SegmentCapacity;
+    private int Segment;
+    private readonly nint[] Fences = new nint[RingSegments];
+
+    public QuadRenderer()
+    {
+        Program = LinkProgram(VertexShader, FragmentShader);
+
+        uint vao;
+        Gl.CreateVertexArrays(1, &vao);
+        VertexArray = vao;
+
+        SetupAttribute(0, nameof(QuadInstance.Rect), 4, Gl.FLOAT, normalized: false);
+        SetupAttribute(1, nameof(QuadInstance.Uv), 4, Gl.FLOAT, normalized: false);
+        SetupAttribute(2, nameof(QuadInstance.Shape), 4, Gl.FLOAT, normalized: false);
+        SetupAttribute(3, nameof(QuadInstance.ColorTop), 4, Gl.UNSIGNED_BYTE, normalized: true);
+        SetupAttribute(4, nameof(QuadInstance.ColorBottom), 4, Gl.UNSIGNED_BYTE, normalized: true);
+        Gl.VertexArrayBindingDivisor(VertexArray, 0, 1);
+
+        CreateRing(16384);
+    }
+
+    private void SetupAttribute(uint location, string field, int components, uint type, bool normalized)
+    {
+        var offset = (uint)Marshal.OffsetOf<QuadInstance>(field);
+        Gl.EnableVertexArrayAttrib(VertexArray, location);
+        Gl.VertexArrayAttribFormat(VertexArray, location, components, type, normalized ? (byte)1 : (byte)0, offset);
+        Gl.VertexArrayAttribBinding(VertexArray, location, 0);
+    }
+
+    private void CreateRing(int segmentCapacity)
+    {
+        for (var i = 0; i < RingSegments; i++)
+        {
+            WaitFence(i);
+        }
+
+        if (Buffer != 0)
+        {
+            var old = Buffer;
+            Gl.DeleteBuffers(1, &old);
+        }
+
+        SegmentCapacity = segmentCapacity;
+        var size = (nint)segmentCapacity * RingSegments * sizeof(QuadInstance);
+        const uint Flags = Gl.MAP_WRITE_BIT | Gl.MAP_PERSISTENT_BIT | Gl.MAP_COHERENT_BIT;
+
+        uint buffer;
+        Gl.CreateBuffers(1, &buffer);
+        Gl.NamedBufferStorage(buffer, size, null, Flags);
+        Mapped = (QuadInstance*)Gl.MapNamedBufferRange(buffer, 0, size, Flags);
+        Buffer = buffer;
+
+        Gl.VertexArrayVertexBuffer(VertexArray, 0, Buffer, 0, sizeof(QuadInstance));
+    }
+
+    private void WaitFence(int segment)
+    {
+        var fence = Fences[segment];
+        if (fence == 0)
+        {
+            return;
+        }
+
+        while (Gl.ClientWaitSync(fence, Gl.SYNC_FLUSH_COMMANDS_BIT, 1_000_000_000) == Gl.TIMEOUT_EXPIRED)
+        {
+        }
+
+        Gl.DeleteSync(fence);
+        Fences[segment] = 0;
+    }
+
+    public void Render(DrawList list, int width, int height, uint clearColor)
+    {
+        Gl.Viewport(0, 0, width, height);
+        Gl.Disable(Gl.SCISSOR_TEST);
+        Gl.ClearColor((clearColor & 0xFF) / 255f, ((clearColor >> 8) & 0xFF) / 255f, ((clearColor >> 16) & 0xFF) / 255f, 1f);
+        Gl.Clear(Gl.COLOR_BUFFER_BIT);
+
+        if (list.Count == 0)
+        {
+            return;
+        }
+
+        if (list.Count > SegmentCapacity)
+        {
+            CreateRing((int)BitOperations.RoundUpToPowerOf2((uint)list.Count));
+        }
+
+        Segment = (Segment + 1) % RingSegments;
+        WaitFence(Segment);
+
+        var baseInstance = Segment * SegmentCapacity;
+        list.Instances.AsSpan(0, list.Count).CopyTo(new Span<QuadInstance>(Mapped + baseInstance, list.Count));
+
+        Gl.UseProgram(Program);
+        Gl.ProgramUniform2f(Program, 0, width, height);
+        Gl.BindVertexArray(VertexArray);
+        list.Atlas.Bind(0);
+        Gl.Enable(Gl.BLEND);
+        Gl.BlendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);
+        Gl.Enable(Gl.SCISSOR_TEST);
+
+        foreach (var batch in list.Batches)
+        {
+            if (batch.Clip.Width <= 0 || batch.Clip.Height <= 0)
+            {
+                continue;
+            }
+
+            Gl.Scissor(batch.Clip.X, height - batch.Clip.Bottom, batch.Clip.Width, batch.Clip.Height);
+            Gl.DrawArraysInstancedBaseInstance(Gl.TRIANGLE_STRIP, 0, 4, batch.Count, (uint)(baseInstance + batch.First));
+        }
+
+        Fences[Segment] = Gl.FenceSync(Gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    }
+
+    private static uint LinkProgram(string vertexSource, string fragmentSource)
+    {
+        var vertex = CompileShader(Gl.VERTEX_SHADER, vertexSource);
+        var fragment = CompileShader(Gl.FRAGMENT_SHADER, fragmentSource);
+
+        var program = Gl.CreateProgram();
+        Gl.AttachShader(program, vertex);
+        Gl.AttachShader(program, fragment);
+        Gl.LinkProgram(program);
+        Gl.DeleteShader(vertex);
+        Gl.DeleteShader(fragment);
+
+        int status;
+        Gl.GetProgramiv(program, Gl.LINK_STATUS, &status);
+        if (status == 0)
+        {
+            throw new InvalidOperationException($"Program link failed: {GetLog(program, isProgram: true)}");
+        }
+
+        return program;
+    }
+
+    private static uint CompileShader(uint type, string source)
+    {
+        var shader = Gl.CreateShader(type);
+        var bytes = Encoding.UTF8.GetBytes(source);
+
+        fixed (byte* pointer = bytes)
+        {
+            var length = bytes.Length;
+            var sources = pointer;
+            Gl.ShaderSource(shader, 1, &sources, &length);
+        }
+
+        Gl.CompileShader(shader);
+
+        int status;
+        Gl.GetShaderiv(shader, Gl.COMPILE_STATUS, &status);
+        if (status == 0)
+        {
+            throw new InvalidOperationException($"Shader compile failed: {GetLog(shader, isProgram: false)}");
+        }
+
+        return shader;
+    }
+
+    private static string GetLog(uint handle, bool isProgram)
+    {
+        var buffer = stackalloc byte[4096];
+        int length;
+
+        if (isProgram)
+        {
+            Gl.GetProgramInfoLog(handle, 4096, &length, buffer);
+        }
+        else
+        {
+            Gl.GetShaderInfoLog(handle, 4096, &length, buffer);
+        }
+
+        return Encoding.UTF8.GetString(buffer, length);
+    }
+}
+
+/// <summary>Packs colors as the RGBA8 the shader reads.</summary>
+internal static class Rgba
+{
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static uint Hex(uint rgb, byte alpha = 255) => ((rgb >> 16) & 0xFF) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16) | ((uint)alpha << 24);
+
+    public static uint WithAlpha(uint color, float alpha) => (color & 0x00FFFFFF) | ((uint)(((color >> 24) & 0xFF) * alpha) << 24);
+}
