@@ -73,6 +73,15 @@ internal readonly record struct Size(SizeKind Kind, float Value)
     public static implicit operator Size(float pixels) => Pixels(pixels);
 }
 
+/// <summary>Mouse cursor shape a node asks for while hovered or dragged.</summary>
+internal enum UiCursor : byte
+{
+    Default,
+    Hand,
+    ResizeHorizontal,
+    ResizeVertical,
+}
+
 [Flags]
 internal enum BoxFlags : byte
 {
@@ -156,6 +165,7 @@ internal sealed class Box
 
     public NodeSpec Spec;
     public BoxFlags Flags;
+    public UiCursor Cursor;
     public string? PendingText;
     public Font? Font;
     public uint TextColor;
@@ -168,6 +178,9 @@ internal sealed class Box
     public float ScrollY;
     public float ScrollTarget;
     public float ContentHeight;
+
+    /// <summary>Scrollbar hover emphasis from 0 to 1, eased.</summary>
+    public float ScrollbarHover;
 
     private string? text;
 
@@ -213,6 +226,7 @@ internal sealed class Box
     {
         Spec = default;
         Flags = BoxFlags.None;
+        Cursor = UiCursor.Default;
         PendingText = null;
         TextAlignX = 0;
         TextAlignY = 0;
@@ -448,6 +462,17 @@ internal readonly struct Node(Ui ui, Box box)
         return ui.IsHot(box);
     }
 
+    /// <summary>Asks for a cursor shape while the node is hovered or dragged.</summary>
+    public Node Cursor(UiCursor cursor)
+    {
+        box.Flags |= BoxFlags.Hoverable;
+        box.Cursor = cursor;
+        return this;
+    }
+
+    /// <summary>True while the node is held after being pressed, with the cursor travel since the press in logical pixels.</summary>
+    public bool OnDrag(out Vector2 delta) => ui.IsDragged(box, out delta);
+
     public bool OnPress()
     {
         box.Flags |= BoxFlags.Clickable;
@@ -527,6 +552,23 @@ internal sealed class Ui
     private bool HotIsClickable;
     private ulong ActiveKey;
     private ulong ScrollKey;
+
+    /// <summary>Scroll box whose scrollbar strip is under the cursor, and the one whose thumb is being dragged.</summary>
+    private ulong ScrollbarKey;
+    private ulong DraggedScrollbarKey;
+
+    /// <summary>Node held since a press through <see cref="Node.OnDrag"/>, and the cursor position at that press.</summary>
+    private ulong DragKey;
+    private Vector2 DragStart;
+
+    /// <summary>Cursor distance below the dragged thumb's top edge, in pixels.</summary>
+    private float ThumbGrabOffset;
+
+    /// <summary>Scrollbar strip width that takes the cursor, thumb widths at rest and hovered, and minimum thumb length, in logical pixels.</summary>
+    private const float ScrollbarHitWidth = 12;
+    private const float ThumbWidth = 4;
+    private const float ThumbHoverWidth = 8;
+    private const float MinThumbLength = 24;
     private int RootWidth;
     private int RootHeight;
 
@@ -540,7 +582,26 @@ internal sealed class Ui
     public IHostWindow Window { get; set; } = null!;
     public float DeltaTime { get; private set; }
     public bool WantsAnotherFrame { get; private set; }
-    public bool WantsHandCursor => HotKey != 0 && HotIsClickable;
+    /// <summary>Cursor for the dragged node, else the hovered one, with a hand over clickable nodes that ask for nothing else.</summary>
+    public UiCursor WantedCursor
+    {
+        get
+        {
+            var key = DragKey != 0 ? DragKey : HotKey;
+
+            if (key == 0 || !Boxes.TryGetValue(key, out var box))
+            {
+                return UiCursor.Default;
+            }
+
+            if (box.Cursor != UiCursor.Default)
+            {
+                return box.Cursor;
+            }
+
+            return HotIsClickable ? UiCursor.Hand : UiCursor.Default;
+        }
+    }
 
     /// <summary>The node that new nodes are added to.</summary>
     public Node CurrentNode => new(this, Current);
@@ -679,6 +740,26 @@ internal sealed class Ui
 
     internal bool IsHot(Box box) => HotKey == box.Key;
 
+    internal bool IsDragged(Box box, out Vector2 delta)
+    {
+        box.Flags |= BoxFlags.Clickable;
+
+        if (IsHot(box) && Input.MousePressed)
+        {
+            DragKey = box.Key;
+            DragStart = new Vector2(Input.MouseX, Input.MouseY);
+        }
+
+        if (DragKey != box.Key || !Input.MouseDown)
+        {
+            delta = default;
+            return false;
+        }
+
+        delta = (new Vector2(Input.MouseX, Input.MouseY) - DragStart) / Scale;
+        return true;
+    }
+
     internal bool IsClicked(Box box)
     {
         box.Flags |= BoxFlags.Clickable;
@@ -767,6 +848,7 @@ internal sealed class Ui
         if (Input.MouseReleased)
         {
             ActiveKey = 0;
+            DragKey = 0;
         }
 
         Input.EndFrame();
@@ -959,7 +1041,15 @@ internal sealed class Ui
         HotKey = 0;
         HotIsClickable = false;
         ScrollKey = 0;
+        ScrollbarKey = 0;
         FindHot(Root, new RectI(0, 0, RootWidth, RootHeight));
+
+        // While a drag holds the mouse, nothing else hovers
+        if (DragKey != 0 || DraggedScrollbarKey != 0)
+        {
+            HotKey = DragKey;
+            HotIsClickable = false;
+        }
 
         // This frame was built against the old hot node, rebuild so hover shows without waiting for the next event
         WantsAnotherFrame |= previousHot != HotKey;
@@ -981,6 +1071,15 @@ internal sealed class Ui
         if ((box.Flags & BoxFlags.Scroll) != 0)
         {
             ScrollKey = box.Key;
+
+            // The scrollbar strip takes the cursor, so rows under it do not hover
+            if (box.ContentHeight > box.Rect.Height && Input.MouseX >= box.Rect.Right - Px(ScrollbarHitWidth))
+            {
+                ScrollbarKey = box.Key;
+                HotKey = 0;
+                HotIsClickable = false;
+                return;
+            }
         }
 
         if ((box.Flags & BoxFlags.Clip) != 0)
@@ -1001,6 +1100,8 @@ internal sealed class Ui
             scrolled.ScrollTarget -= Input.WheelY * Px(60);
         }
 
+        DragScrollbar();
+
         foreach (var box in BuiltThisFrame)
         {
             if ((box.Flags & BoxFlags.Scroll) == 0)
@@ -1011,7 +1112,52 @@ internal sealed class Ui
             var maxScroll = Math.Max(0, box.ContentHeight - box.Rect.Height);
             box.ScrollTarget = Math.Clamp(box.ScrollTarget, 0, maxScroll);
             box.ScrollY = Approach(box.ScrollY, box.ScrollTarget, ScrollSpeed, 0.25f);
+
+            var emphasized = box.Key == ScrollbarKey || box.Key == DraggedScrollbarKey;
+            box.ScrollbarHover = Approach(box.ScrollbarHover, emphasized ? 1 : 0, 18f, 0.01f);
         }
+    }
+
+    /// <summary>Thumb top and length in pixels for a scroll box with overflowing content.</summary>
+    private (float Top, float Length) GetThumb(Box box)
+    {
+        var height = box.Rect.Height;
+        var length = MathF.Max(Px(MinThumbLength), height * height / box.ContentHeight);
+        var maxScroll = box.ContentHeight - height;
+        var top = box.Rect.Y + ((height - length) * box.ScrollY / maxScroll);
+        return (top, length);
+    }
+
+    /// <summary>Starts a thumb drag on press in a scrollbar strip, jumping to the cursor outside the thumb, and follows the cursor while held.</summary>
+    private void DragScrollbar()
+    {
+        if (Input.MousePressed && ScrollbarKey != 0 && Boxes.TryGetValue(ScrollbarKey, out var pressed))
+        {
+            var (top, length) = GetThumb(pressed);
+            var onThumb = Input.MouseY >= top && Input.MouseY < top + length;
+            ThumbGrabOffset = onThumb ? Input.MouseY - top : length / 2;
+            DraggedScrollbarKey = ScrollbarKey;
+        }
+
+        if (DraggedScrollbarKey == 0)
+        {
+            return;
+        }
+
+        if (!Input.MouseDown || !Boxes.TryGetValue(DraggedScrollbarKey, out var box) || box.ContentHeight <= box.Rect.Height)
+        {
+            DraggedScrollbarKey = 0;
+            return;
+        }
+
+        var thumbLength = GetThumb(box).Length;
+        var travel = box.Rect.Height - thumbLength;
+        var t = Math.Clamp((Input.MouseY - ThumbGrabOffset - box.Rect.Y) / travel, 0, 1);
+
+        // Follow the cursor directly, without the wheel's easing
+        box.ScrollTarget = t * (box.ContentHeight - box.Rect.Height);
+        box.ScrollY = box.ScrollTarget;
+        WantsAnotherFrame = true;
     }
 
     /// <summary>Exponential ease that snaps within <paramref name="epsilon"/> and requests frames until it settles.</summary>
@@ -1056,10 +1202,31 @@ internal sealed class Ui
             Draw(child, list);
         }
 
+        if ((box.Flags & BoxFlags.Scroll) != 0 && box.ContentHeight > r.Height)
+        {
+            DrawScrollbar(box, list);
+        }
+
         if (clip)
         {
             list.PopClip();
         }
+    }
+
+    private void DrawScrollbar(Box box, DrawList list)
+    {
+        var hover = box.ScrollbarHover;
+        var width = Px(ThumbWidth + ((ThumbHoverWidth - ThumbWidth) * hover));
+        var (top, length) = GetThumb(box);
+        var alpha = 0.28f + (0.27f * hover);
+
+        if (box.Key == DraggedScrollbarKey)
+        {
+            alpha = 0.7f;
+        }
+
+        var x = box.Rect.Right - width - Px(2);
+        list.Rect(x, top, width, length, Rgba.WithAlpha(0xFFFFFFFF, alpha), width / 2);
     }
 
     private void DrawCommandAt(Box box, in DrawCommand command, DrawList list)

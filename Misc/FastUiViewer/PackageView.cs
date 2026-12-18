@@ -7,7 +7,8 @@ namespace FastUi;
 /// </summary>
 internal sealed class PackageView
 {
-    private const float TreeWidth = 300;
+    private const float MinTreeWidth = 160;
+    private const float MinContentWidth = 240;
     private const float TreeRowHeight = 26;
     private const float ListRowHeight = 24;
     private const float IndentWidth = 16;
@@ -38,6 +39,8 @@ internal sealed class PackageView
     private int GridSizeIndex = 1;
     private bool DraggingSlider;
     private bool ResetListScroll;
+    private float TreeWidth = 300;
+    private float? SplitterDragStartWidth;
 
     /// <summary>Called when a file is double-clicked.</summary>
     public Action<PackageEntry>? OpenEntry { get; init; }
@@ -83,7 +86,7 @@ internal sealed class PackageView
     {
         using var split = ui.Node().Expand().Enter();
         BuildTree(ui);
-        ui.Node(Size.Pixels(1), Size.Expand()).Background(Theme.Border);
+        BuildSplitter(ui);
         BuildContents(ui);
     }
 
@@ -116,6 +119,28 @@ internal sealed class PackageView
         }
 
         ui.Node(1, (VisibleFolders.Count - last) * TreeRowHeight);
+    }
+
+    /// <summary>Divider between tree and contents that resizes the tree when dragged.</summary>
+    private void BuildSplitter(Ui ui)
+    {
+        var splitter = ui.Node().Width(5).ExpandHeight().AlignContentX(1).Background(Theme.AppMiddle).Cursor(UiCursor.ResizeHorizontal);
+        var active = splitter.OnHover();
+
+        if (splitter.OnDrag(out var delta))
+        {
+            SplitterDragStartWidth ??= TreeWidth;
+            var maxWidth = MathF.Max(MinTreeWidth, (ui.WindowWidth / ui.Scale) - MinContentWidth);
+            TreeWidth = Math.Clamp(SplitterDragStartWidth.Value + delta.X, MinTreeWidth, maxWidth);
+            active = true;
+        }
+        else
+        {
+            SplitterDragStartWidth = null;
+        }
+
+        using var scope = splitter.Enter();
+        ui.Node(Size.Pixels(1), Size.Expand()).Background(active ? Theme.Accent : Theme.Border);
     }
 
     private void AddVisible(PackageFolder folder)

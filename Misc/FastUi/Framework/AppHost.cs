@@ -467,9 +467,15 @@ internal static unsafe class AppHost
             _ => null,
         };
 
-        if (cursor == null && Ui.WantsHandCursor)
+        if (cursor == null)
         {
-            cursor = HandCursor;
+            cursor = Ui.WantedCursor switch
+            {
+                UiCursor.Hand => HandCursor,
+                UiCursor.ResizeHorizontal => ResizeEWCursor,
+                UiCursor.ResizeVertical => ResizeNSCursor,
+                _ => null,
+            };
         }
 
         if (cursor != ShownCursor)
