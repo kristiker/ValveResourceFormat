@@ -1,3 +1,5 @@
+using ValvePak;
+
 namespace FastUi;
 
 /// <summary>
@@ -36,6 +38,9 @@ internal sealed class PackageView
     private int GridSizeIndex = 1;
     private bool DraggingSlider;
     private bool ResetListScroll;
+
+    /// <summary>Called when a file is double-clicked.</summary>
+    public Action<PackageEntry>? OpenEntry { get; init; }
 
     public PackageView(PackageTree tree, IconSet icons, Font smallFont)
     {
@@ -413,7 +418,7 @@ internal sealed class PackageView
     }
 
     /// <summary>Folder icon for null, otherwise the asset type icon of the entry.</summary>
-    private void ItemIcon(Ui ui, ValvePak.PackageEntry? entry, float size)
+    private void ItemIcon(Ui ui, PackageEntry? entry, float size)
     {
         // Balanced icons are centered in the node, so one larger than its slot keeps its center and spills evenly
         var pixels = (int)ui.Px(size);
@@ -437,9 +442,18 @@ internal sealed class PackageView
             SelectedItem = index;
         }
 
-        if (node.OnDoubleClick() && item.Folder != null)
+        if (!node.OnDoubleClick())
+        {
+            return;
+        }
+
+        if (item.Folder != null)
         {
             SelectFolder(item.Folder);
+        }
+        else if (item.Entry != null)
+        {
+            OpenEntry?.Invoke(item.Entry);
         }
     }
 

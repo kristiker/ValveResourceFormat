@@ -1,4 +1,5 @@
 using System.Globalization;
+using ValvePak;
 
 namespace FastUi;
 
@@ -33,6 +34,7 @@ internal sealed class ViewerApp : UiApp
         public bool IsExtensionIcon => isExtensionIcon;
         public PackageTree? Package { get; init; }
         public PackageView? View { get; set; }
+        public FileView? File { get; init; }
     }
 
     private static readonly (string Keys, string Action)[] KeyHints =
@@ -58,19 +60,22 @@ internal sealed class ViewerApp : UiApp
     private Font Font = null!;
     private Font SmallFont = null!;
     private string? StartFolder;
+    private string? StartFile;
     private IconSet Icons = null!;
     private int SelectedTab;
     private string StatusText = "Source 2 Viewer";
     private bool StartInGrid;
     private bool ReportedLoad;
+    private Action Wake = null!;
 
     public override string Title => "Source 2 Viewer";
     public override uint ClearColor => Theme.App;
     public override bool CustomTitleBar => true;
-    public override bool IsReady => Tabs.TrueForAll(static tab => tab.Package == null || tab.Package.Done);
+    public override bool IsReady => Tabs.TrueForAll(static tab => (tab.Package == null || tab.Package.Done) && (tab.File == null || tab.File.Done));
 
     public override void Prepare(IReadOnlyList<string> args, Action wake)
     {
+        Wake = wake;
         string? path = null;
 
         for (var i = 0; i < args.Count; i++)
@@ -82,6 +87,10 @@ internal sealed class ViewerApp : UiApp
             else if (args[i] == "--folder" && i + 1 < args.Count)
             {
                 StartFolder = args[++i];
+            }
+            else if (args[i] == "--open" && i + 1 < args.Count)
+            {
+                StartFile = args[++i];
             }
             else
             {
@@ -259,8 +268,22 @@ internal sealed class ViewerApp : UiApp
         ui.Text(title).Width(textWidth).MarginLeft(8).TextColor(Rgba.WithAlpha(Theme.Contrast, t));
     }
 
+    private void OpenEntry(PackageTree package, PackageEntry entry)
+    {
+        var index = Tabs.FindIndex(tab => tab.File?.Entry == entry);
+
+        if (index < 0)
+        {
+            Tabs.Add(new Tab(entry.GetFileName(), entry.TypeName, isExtensionIcon: true) { File = new FileView(package.Package!, entry, Wake) });
+            index = Tabs.Count - 1;
+        }
+
+        SelectedTab = index;
+    }
+
     private void CloseTab(int index)
     {
+        Tabs[index].File?.Dispose();
         Tabs.RemoveAt(index);
 
         if (SelectedTab >= index)
@@ -271,6 +294,12 @@ internal sealed class ViewerApp : UiApp
 
     private void BuildTabContent(Ui ui, Tab tab)
     {
+        if (tab.File != null)
+        {
+            tab.File.Build(ui);
+            return;
+        }
+
         if (tab.Package == null)
         {
             BuildConsole(ui);
@@ -295,11 +324,20 @@ internal sealed class ViewerApp : UiApp
 
         if (tab.View == null)
         {
-            tab.View = new PackageView(package, Icons, SmallFont) { GridMode = StartInGrid };
+            tab.View = new PackageView(package, Icons, SmallFont)
+            {
+                GridMode = StartInGrid,
+                OpenEntry = entry => OpenEntry(package, entry),
+            };
 
             if (StartFolder != null)
             {
                 tab.View.OpenFolder(StartFolder);
+            }
+
+            if (StartFile != null && package.Package!.FindEntry(StartFile) is { } startEntry)
+            {
+                OpenEntry(package, startEntry);
             }
 
             StatusText = "Source 2 Viewer - " + package.Path;

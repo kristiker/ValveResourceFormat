@@ -1,0 +1,115 @@
+using System.Diagnostics;
+using System.Globalization;
+using ValvePak;
+using ValveResourceFormat;
+using ValveResourceFormat.Utils;
+
+namespace FastUi;
+
+/// <summary>
+/// A package entry opened in a tab: read and parsed on a worker thread, then shown by the viewer for its resource type.
+/// </summary>
+internal sealed class FileView : IDisposable
+{
+    private volatile bool done;
+    private string[] InfoLines = [];
+
+    public PackageEntry Entry { get; }
+    public Resource? Resource { get; private set; }
+    public string? Error { get; private set; }
+    public double LoadMilliseconds { get; private set; }
+    public bool Done => done;
+
+    /// <summary>Viewer for the resource type, created on the GL thread once the resource is read.</summary>
+    public IResourceViewer? Viewer { get; set; }
+
+    public FileView(Package package, PackageEntry entry, Action wake)
+    {
+        Entry = entry;
+        var thread = new Thread(() => Load(package, wake))
+        {
+            IsBackground = true,
+            Name = "FileLoad",
+        };
+        thread.Start();
+    }
+
+    private void Load(Package package, Action wake)
+    {
+        var start = Stopwatch.GetTimestamp();
+
+        try
+        {
+            package.ReadEntry(Entry, out byte[] bytes);
+            var resource = new Resource { FileName = Entry.GetFullPath() };
+            resource.Read(new MemoryStream(bytes));
+            Resource = resource;
+            InfoLines = CreateInfoLines(resource);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException or UnexpectedMagicException)
+        {
+            Error = e.Message;
+        }
+
+        LoadMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        done = true;
+        wake();
+    }
+
+    private static string[] CreateInfoLines(Resource resource)
+    {
+        var lines = new List<string>
+        {
+            string.Create(CultureInfo.InvariantCulture, $"{resource.ResourceType}, version {resource.Version}"),
+        };
+
+        foreach (var block in resource.Blocks)
+        {
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"{block.Type}  {block.Size} bytes at {block.Offset}"));
+        }
+
+        return [.. lines];
+    }
+
+    public void Build(Ui ui)
+    {
+        if (!Done)
+        {
+            ui.CurrentNode.AlignContent(0.5f);
+            ui.Text("Loading " + Entry.GetFileName()).TextColor(Theme.ContrastSoft);
+            return;
+        }
+
+        if (Error != null)
+        {
+            ui.CurrentNode.AlignContent(0.5f);
+            ui.Text(Error).TextColor(Theme.ContrastSoft);
+            return;
+        }
+
+        if (Viewer != null)
+        {
+            Viewer.Build(ui);
+            return;
+        }
+
+        using var scroll = ui.Node().Expand().FlowDir(Axis.Y).Padding(12).Gap(4).ScrollY().Enter();
+
+        foreach (var line in InfoLines)
+        {
+            ui.Text(line);
+        }
+    }
+
+    public void Dispose()
+    {
+        Viewer?.Dispose();
+        Resource?.Dispose();
+    }
+}
+
+/// <summary>A viewer drawn inside a file tab.</summary>
+internal interface IResourceViewer : IDisposable
+{
+    void Build(Ui ui);
+}
