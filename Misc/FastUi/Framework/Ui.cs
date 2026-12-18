@@ -287,6 +287,24 @@ internal readonly struct Node(Ui ui, Box box)
         return this;
     }
 
+    public Node PaddingLeft(float left)
+    {
+        box.Spec.PaddingLeft = left;
+        return this;
+    }
+
+    public Node PaddingRight(float right)
+    {
+        box.Spec.PaddingRight = right;
+        return this;
+    }
+
+    public Node PaddingTop(float top)
+    {
+        box.Spec.PaddingTop = top;
+        return this;
+    }
+
     public Node PaddingBottom(float bottom)
     {
         box.Spec.PaddingBottom = bottom;
@@ -521,6 +539,21 @@ internal sealed class Ui
         box.Font = CurrentFont ?? throw new InvalidOperationException("Call SetFont before building text.");
         box.TextColor = CurrentTextColor;
         return new Node(this, box);
+    }
+
+    /// <summary>
+    /// Range of rows to build for a virtualized list inside a <see cref="Node.ScrollY"/> node, from its last scroll
+    /// offset and height. Build spacers of <c>First * rowHeight</c> before and <c>(count - Last) * rowHeight</c> after.
+    /// </summary>
+    public (int First, int Last) VisibleRows(Node scroll, int count, float rowHeight, int overscan = 2)
+    {
+        var rowPixels = Px(rowHeight);
+
+        // A list built for the first time has no rect yet, so assume it can fill the window
+        var height = scroll.Rect.Height > 0 ? scroll.Rect.Height : RootHeight;
+        var first = Math.Max(0, (int)(scroll.ScrollOffset / rowPixels) - overscan);
+        var last = Math.Min(count, first + (int)MathF.Ceiling(height / rowPixels) + overscan * 2);
+        return (first, last);
     }
 
     /// <summary>Mixes <paramref name="id"/> into the identity of nodes built inside the scope.</summary>
@@ -836,12 +869,20 @@ internal sealed class Ui
         Pruned.Clear();
     }
 
-    private static void PlaceRects(Box box, float parentX, float parentY)
+    private void PlaceRects(Box box, float parentX, float parentY)
     {
         var node = box.Node;
         var x = parentX + node.LayoutLeft;
         var y = parentY + node.LayoutTop;
-        box.Rect = new RectI((int)MathF.Round(x), (int)MathF.Round(y), (int)MathF.Round(node.LayoutWidth), (int)MathF.Round(node.LayoutHeight));
+        var rect = new RectI((int)MathF.Round(x), (int)MathF.Round(y), (int)MathF.Round(node.LayoutWidth), (int)MathF.Round(node.LayoutHeight));
+
+        // Virtualized lists pick rows from this rect, so rebuild once a scroll area changes size
+        if ((box.Flags & BoxFlags.Scroll) != 0 && rect.Height != box.Rect.Height)
+        {
+            WantsAnotherFrame = true;
+        }
+
+        box.Rect = rect;
 
         if (box.Children.Count == 0)
         {

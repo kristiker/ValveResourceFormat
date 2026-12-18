@@ -137,6 +137,12 @@ internal static unsafe class AppHost
         if (screenshotPath != null)
         {
             WaitUntilReady();
+
+            // Let animations and layouts that depend on the previous frame settle before capturing
+            for (var i = 0; i < 60 && RunFrame(force: false); i++)
+            {
+            }
+
             ScreenshotPath = screenshotPath;
             RunFrame(force: true);
             GLFW.Terminate();

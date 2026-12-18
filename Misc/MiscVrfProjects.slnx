@@ -6,6 +6,7 @@
   <Project Path="SourceGenerators/SourceGenerators.csproj" />
   <Project Path="FontMsdfGen/FontMsdfGen.csproj" />
   <Project Path="FastUi/FastUi.csproj" />
+  <Project Path="FastUiViewer/FastUiViewer.csproj" />
   <Project Path="MurmurHashMatcher/MurmurHashMatcher.csproj" />
   <Project Path="ShaderCatalog/ShaderCatalog.csproj" />
   <Project Path="../Renderer/Renderer.csproj" />

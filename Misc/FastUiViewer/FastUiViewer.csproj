@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishAot>true</PublishAot>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <IsAotCompatible>true</IsAotCompatible>
+    <RootNamespace>FastUi</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../FastUi/Framework/**/*.cs" LinkBase="Framework" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenTK.Windowing.GraphicsLibraryFramework" Version="4.9.4" />
+    <PackageReference Include="FreeTypeSharp" Version="3.1.0" />
+    <ProjectReference Include="../../ValveResourceFormat/ValveResourceFormat.csproj" />
+  </ItemGroup>
+</Project>
