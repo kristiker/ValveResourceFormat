@@ -406,8 +406,8 @@ internal sealed class PackageView
         using var scope = cell.Enter();
         ItemIcon(ui, item.Entry, iconSize);
 
-        // The GUI icons leave a few transparent rows under their shapes, so pull the name up into them
-        ui.Text(item.Name).ExpandWidth().TextAlign(0.5f).MarginTop(-4);
+        // Pull every name up by the empty rows under the reference icon, the same for all icons so names stay on one line
+        ui.Text(item.Name).ExpandWidth().TextAlign(0.5f).MarginTop(-Icons.BalancedBottomInset * iconSize);
         ui.SetFont(SmallFont);
         ui.Text(item.SizeText).ExpandWidth().TextAlign(0.5f).TextColor(Theme.ContrastSoft);
     }

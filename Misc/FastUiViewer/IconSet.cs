@@ -24,7 +24,7 @@ internal sealed class IconSet
     private readonly Dictionary<string, string> Resources = [];
     private readonly Dictionary<string, string> ExtensionAliases = [];
     private readonly Dictionary<string, SKPicture> Pictures = [];
-    private readonly Dictionary<string, (float VisualSize, float MaxScale)> InkMetrics = [];
+    private readonly Dictionary<string, (float VisualSize, float MaxScale, float BottomInset)> InkMetrics = [];
     private readonly Dictionary<string, string> NamedResources = [];
     private readonly Dictionary<string, string> ExtensionResources = [];
     private readonly Dictionary<(string Resource, int Size, bool Balanced), AtlasImage> Images = [];
@@ -88,6 +88,9 @@ internal sealed class IconSet
 
         return GetResource(resource, size, balanced);
     }
+
+    /// <summary>Fraction of the square left empty under the ink of balanced icons, to place labels below them.</summary>
+    public float BalancedBottomInset => GetInkMetrics(BalanceReference).BottomInset;
 
     /// <summary>A general icon with its colours reduced to luminance, for disabled controls.</summary>
     public AtlasImage GetGrayscale(string name, int size)
@@ -153,7 +156,7 @@ internal sealed class IconSet
         if (balanced)
         {
             // A thin shape has a small visual size, so cap the scale where its ink box reaches the edge of the square
-            var (visualSize, maxScale) = GetInkMetrics(resource);
+            var (visualSize, maxScale, _) = GetInkMetrics(resource);
             var scale = MathF.Min(GetInkMetrics(BalanceReference).VisualSize / visualSize, maxScale);
             pixelSize = (int)MathF.Round(size * scale);
         }
@@ -164,10 +167,10 @@ internal sealed class IconSet
     }
 
     /// <summary>
-    /// Weighted geometric mean of the ink bounding box width and height in pixels of the measure raster, and the
-    /// scale at which the larger side of that box fills the square.
+    /// Weighted geometric mean of the ink bounding box width and height in pixels of the measure raster, the
+    /// scale at which the larger side of that box fills the square, and the fraction of the square under the box.
     /// </summary>
-    private (float VisualSize, float MaxScale) GetInkMetrics(string resource)
+    private (float VisualSize, float MaxScale, float BottomInset) GetInkMetrics(string resource)
     {
         if (InkMetrics.TryGetValue(resource, out var metrics))
         {
@@ -199,7 +202,9 @@ internal sealed class IconSet
 
         var width = Math.Max(1, maxX - minX + 1);
         var height = Math.Max(1, maxY - minY + 1);
-        metrics = (MathF.Pow(width, 1 - HeightBias) * MathF.Pow(height, HeightBias), (float)MeasureRasterSize / Math.Max(width, height));
+        var visualSize = MathF.Pow(width, 1 - HeightBias) * MathF.Pow(height, HeightBias);
+        var bottomInset = (float)(MeasureRasterSize - 1 - maxY) / MeasureRasterSize;
+        metrics = (visualSize, (float)MeasureRasterSize / Math.Max(width, height), bottomInset);
         InkMetrics.Add(resource, metrics);
         return metrics;
     }
