@@ -44,6 +44,13 @@ internal sealed class IconSet
         }
     }
 
+    /// <summary>Adds an icon from SVG markup, usable with <see cref="Get"/>.</summary>
+    public void Register(string name, string svg)
+    {
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(svg));
+        Pictures[Prefix + name] = SvgRasterizer.Record(stream);
+    }
+
     /// <summary>A general icon such as Folder or File.</summary>
     public AtlasImage Get(string name, int size)
     {

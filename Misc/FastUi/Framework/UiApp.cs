@@ -11,6 +11,9 @@ internal abstract class UiApp
     /// <summary>Background behind everything the UI draws, RGBA8.</summary>
     public virtual uint ClearColor => Rgba.Hex(0x000000);
 
+    /// <summary>True to create the window without a system title bar and border; the app draws its own.</summary>
+    public virtual bool CustomTitleBar => false;
+
     /// <summary>False while startup work that screenshots and benchmarks should wait for is still running.</summary>
     public virtual bool IsReady => true;
 

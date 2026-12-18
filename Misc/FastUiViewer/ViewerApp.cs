@@ -3,35 +3,82 @@ using System.Globalization;
 namespace FastUi;
 
 /// <summary>
-/// Source 2 Viewer on FastUi: opens a package and browses it.
+/// Source 2 Viewer on FastUi: custom title bar, tab strip and status bar around package and console tabs.
 /// </summary>
 internal sealed class ViewerApp : UiApp
 {
     private const string DefaultPackage = @"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\pak01_dir.vpk";
 
+    private const float TitleBarHeight = 36;
+    private const float CaptionButtonWidth = 46;
+    private const float TabStripHeight = 30;
+    private const float MenuIconSize = 16;
+
+    private const string MinimizeSvg = """<svg viewBox="0 0 10 10"><path d="M0 5.5H10" stroke="white"/></svg>""";
+    private const string MaximizeSvg = """<svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" stroke="white" fill="none"/></svg>""";
+    private const string RestoreSvg = """<svg viewBox="0 0 10 10"><rect x="0.5" y="2.5" width="7" height="7" stroke="white" fill="none"/><path d="M2.5 2.5V0.5H9.5V7.5H7.5" stroke="white" fill="none"/></svg>""";
+    private const string CloseSvg = """<svg viewBox="0 0 10 10"><path d="M0 0L10 10M10 0L0 10" stroke="white"/></svg>""";
+
+    private sealed class Tab(string title, string icon, bool isExtensionIcon)
+    {
+        public string Title => title;
+        public string Icon => icon;
+        public bool IsExtensionIcon => isExtensionIcon;
+        public PackageTree? Package { get; init; }
+        public PackageView? View { get; set; }
+    }
+
+    private static readonly (string Keys, string Action)[] KeyHints =
+    [
+        ("Ctrl+F", "Find"),
+        ("Ctrl+O", "Open"),
+        ("Ctrl+W", "Close tab"),
+        ("Ctrl+Q", "Close all tabs"),
+        ("Ctrl+E", "Close tabs right"),
+    ];
+
+    private static readonly (string Icon, string Label)[] MenuItems =
+    [
+        ("Open", "File"),
+        ("Explorer", "Explorer"),
+        ("Find", "Find"),
+        ("Settings", "Settings"),
+        ("About", "About"),
+    ];
+
+    private readonly List<Tab> Tabs = [];
+    private readonly List<string> ConsoleLines = [];
     private Font Font = null!;
     private IconSet Icons = null!;
-    private PackageTree Tree = null!;
-    private PackageView? View;
-    private string StatusText = string.Empty;
+    private int SelectedTab;
+    private string StatusText = "Source 2 Viewer";
     private bool StartInGrid;
+    private bool ReportedLoad;
 
-    public override string Title => "Source 2 Viewer (FastUi)";
+    public override string Title => "Source 2 Viewer";
     public override uint ClearColor => Theme.App;
-    public override bool IsReady => Tree.Done;
+    public override bool CustomTitleBar => true;
+    public override bool IsReady => Tabs.TrueForAll(static tab => tab.Package == null || tab.Package.Done);
 
     public override void Prepare(IReadOnlyList<string> args, Action wake)
     {
         StartInGrid = args.Contains("--grid");
-        var path = args.FirstOrDefault(arg => !arg.StartsWith("--", StringComparison.Ordinal)) ?? DefaultPackage;
+        var path = args.FirstOrDefault(static arg => !arg.StartsWith("--", StringComparison.Ordinal)) ?? DefaultPackage;
         path = Path.GetFullPath(path);
-        Tree = PackageTree.Load(path, wake);
+
+        Tabs.Add(new Tab("Console", "Log", isExtensionIcon: false));
+        Tabs.Add(new Tab(Path.GetFileName(path), "vpk", isExtensionIcon: true) { Package = PackageTree.Load(path, wake) });
+        SelectedTab = 1;
     }
 
     public override void Initialize(Ui ui, Font font)
     {
         Font = font;
         Icons = new IconSet(font.Atlas);
+        Icons.Register("CaptionMinimize", MinimizeSvg);
+        Icons.Register("CaptionMaximize", MaximizeSvg);
+        Icons.Register("CaptionRestore", RestoreSvg);
+        Icons.Register("CaptionClose", CloseSvg);
     }
 
     public override void Build(Ui ui)
@@ -40,42 +87,217 @@ internal sealed class ViewerApp : UiApp
         ui.SetTextColor(Theme.Contrast);
         ui.CurrentNode.FlowDir(Axis.Y);
 
+        BuildTitleBar(ui);
+        BuildTabStrip(ui);
+
         using (ui.Node().Expand().Enter())
         {
-            BuildBody(ui);
+            ui.DrawBackground(Theme.AppMiddle);
+            BuildTabContent(ui, Tabs[SelectedTab]);
         }
 
-        using (ui.Node().ExpandWidth().Height(30).PaddingX(12).Gap(24).AlignContentY(0.5f).Enter())
+        BuildStatusBar(ui);
+    }
+
+    private AtlasImage Icon(Ui ui, string name, float size) => Icons.Get(name, (int)ui.Px(size));
+
+    private void BuildTitleBar(Ui ui)
+    {
+        var bar = ui.Node().ExpandWidth().Height(TitleBarHeight).AlignContentY(0.5f);
+
+        if (bar.OnDoubleClick())
         {
-            ui.DrawBackground(Theme.AppMiddle);
-            ui.SetTextColor(Theme.ContrastSoft);
-            ui.Text(StatusText).ExpandWidth();
-            ui.Text(HostStatus);
+            ui.Window.ToggleMaximize();
+        }
+        else if (bar.OnPress())
+        {
+            ui.Window.BeginMove();
+        }
+
+        using var scope = bar.Enter();
+        ui.Node(TitleBarHeight + 4, TitleBarHeight).Image(Icon(ui, "Logo", 24));
+
+        foreach (var (icon, label) in MenuItems)
+        {
+            var item = ui.Node().Height(28).PaddingX(8).Gap(6).AlignContentY(0.5f);
+
+            if (item.OnHover())
+            {
+                item.Background(Theme.AppSoft, 4);
+            }
+
+            using var itemScope = item.Enter();
+            ui.Node(MenuIconSize, MenuIconSize).Image(Icon(ui, icon, MenuIconSize));
+            ui.Text(label);
+        }
+
+        ui.Node().ExpandWidth().Height(1);
+
+        CaptionButton(ui, "Discord", 16, Theme.ControlBoxHighlight);
+
+        if (CaptionButton(ui, "CaptionMinimize", 10, Theme.ControlBoxHighlight))
+        {
+            ui.Window.Minimize();
+        }
+
+        if (CaptionButton(ui, ui.Window.IsMaximized ? "CaptionRestore" : "CaptionMaximize", 10, Theme.ControlBoxHighlight))
+        {
+            ui.Window.ToggleMaximize();
+        }
+
+        if (CaptionButton(ui, "CaptionClose", 10, Theme.ControlBoxHighlightClose))
+        {
+            ui.Window.Close();
         }
     }
 
-    private void BuildBody(Ui ui)
+    private bool CaptionButton(Ui ui, string icon, float iconSize, uint hoverColor)
     {
-        if (!Tree.Done)
+        var button = ui.Node(CaptionButtonWidth, TitleBarHeight).Image(Icon(ui, icon, iconSize));
+
+        if (button.OnHover())
         {
-            ui.CurrentNode.AlignContent(0.5f);
-            ui.Text("Loading " + Path.GetFileName(Tree.Path)).TextColor(Theme.ContrastSoft);
+            button.Background(hoverColor);
+        }
+
+        return button.OnClick();
+    }
+
+    private void BuildTabStrip(Ui ui)
+    {
+        using var strip = ui.Node().ExpandWidth().Height(TabStripHeight).PaddingX(4).AlignContentY(1).Enter();
+
+        for (var i = 0; i < Tabs.Count; i++)
+        {
+            var tab = Tabs[i];
+            var selected = i == SelectedTab;
+            var node = ui.Node().Height(TabStripHeight).PaddingLeft(10).PaddingRight(i == 0 ? 14 : 6).Gap(8).AlignContentY(0.5f);
+
+            if (selected)
+            {
+                node.Background(Theme.AppMiddle, 4);
+            }
+            else if (node.OnHover())
+            {
+                node.Background(Theme.HoverAccent, 4);
+            }
+
+            if (node.OnPress())
+            {
+                SelectedTab = i;
+            }
+
+            using var scope = node.Enter();
+            var iconPixels = (int)ui.Px(MenuIconSize);
+            var icon = tab.IsExtensionIcon ? Icons.ForExtension(tab.Icon, iconPixels) : Icons.Get(tab.Icon, iconPixels);
+            ui.Node(MenuIconSize, MenuIconSize).Image(icon);
+            ui.Text(tab.Title).TextColor(selected ? Theme.Contrast : Theme.ContrastSoft);
+
+            // The console tab can never be closed
+            if (i == 0)
+            {
+                continue;
+            }
+
+            var close = ui.Node(18, 18).Image(Icon(ui, "CaptionClose", 8), selected ? Theme.Contrast : Theme.ContrastSoft);
+
+            if (close.OnHover())
+            {
+                close.Background(Theme.Border, 9);
+            }
+
+            if (close.OnClick())
+            {
+                CloseTab(i);
+                return;
+            }
+        }
+    }
+
+    private void CloseTab(int index)
+    {
+        Tabs.RemoveAt(index);
+
+        if (SelectedTab >= index)
+        {
+            SelectedTab = Math.Max(0, SelectedTab - 1);
+        }
+    }
+
+    private void BuildTabContent(Ui ui, Tab tab)
+    {
+        if (tab.Package == null)
+        {
+            BuildConsole(ui);
             return;
         }
 
-        if (Tree.Error != null)
+        var package = tab.Package;
+
+        if (!package.Done)
         {
             ui.CurrentNode.AlignContent(0.5f);
-            ui.Text(Tree.Error).TextColor(Theme.ContrastSoft);
+            ui.Text("Loading " + tab.Title).TextColor(Theme.ContrastSoft);
             return;
         }
 
-        if (View == null)
+        if (package.Error != null)
         {
-            View = new PackageView(Tree, Icons) { GridMode = StartInGrid };
-            StatusText = string.Create(CultureInfo.InvariantCulture, $"{Tree.EntryCount} entries, loaded in {Tree.LoadMilliseconds:0} ms");
+            ui.CurrentNode.AlignContent(0.5f);
+            ui.Text(package.Error).TextColor(Theme.ContrastSoft);
+            return;
         }
 
-        View.Build(ui);
+        if (tab.View == null)
+        {
+            tab.View = new PackageView(package, Icons) { GridMode = StartInGrid };
+            StatusText = "Source 2 Viewer - " + package.Path;
+        }
+
+        tab.View.Build(ui);
+    }
+
+    private void BuildConsole(Ui ui)
+    {
+        ReportPackageLoads();
+
+        using var scroll = ui.Node().Expand().FlowDir(Axis.Y).Padding(8).Gap(2).ScrollY().Enter();
+        ui.SetTextColor(Theme.ContrastSoft);
+
+        foreach (var line in ConsoleLines)
+        {
+            ui.Text(line);
+        }
+    }
+
+    private void ReportPackageLoads()
+    {
+        if (ReportedLoad || !IsReady)
+        {
+            return;
+        }
+
+        ReportedLoad = true;
+        ConsoleLines.Add(HostStatus);
+
+        foreach (var tab in Tabs)
+        {
+            if (tab.Package is { Error: null } package)
+            {
+                ConsoleLines.Add(string.Create(CultureInfo.InvariantCulture, $"Opened {package.Path}: {package.EntryCount} entries in {package.LoadMilliseconds:0} ms"));
+            }
+        }
+    }
+
+    private void BuildStatusBar(Ui ui)
+    {
+        using var bar = ui.Node().ExpandWidth().Height(30).PaddingX(12).Gap(6).AlignContentY(0.5f).Enter();
+        ui.Text(StatusText).ExpandWidth();
+
+        foreach (var (keys, action) in KeyHints)
+        {
+            ui.Text(keys).Padding(5, 1).Border(Theme.Border, 1, 3).Background(Theme.AppSoft, 3);
+            ui.Text(action).MarginLeft(2).TextColor(Theme.ContrastSoft);
+        }
     }
 }

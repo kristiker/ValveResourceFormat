@@ -23,7 +23,32 @@ internal static unsafe class AppHost
     private static DrawList PreviousList = null!;
     private static GlyphAtlas Atlas = null!;
     private static Cursor* HandCursor;
-    private static bool HandCursorShown;
+    private static Cursor* ResizeEWCursor;
+    private static Cursor* ResizeNSCursor;
+    private static Cursor* ResizeNWSECursor;
+    private static Cursor* ResizeNESWCursor;
+    private static Cursor* ShownCursor;
+
+    /// <summary>Distance from a borderless window's edge that resizes it, in logical pixels.</summary>
+    private const float ResizeBorder = 6;
+
+    [Flags]
+    private enum Edges
+    {
+        None = 0,
+        Left = 1,
+        Right = 2,
+        Top = 4,
+        Bottom = 8,
+    }
+
+    private static Edges HoveredEdges;
+    private static Edges ResizingEdges;
+    private static bool Moving;
+    private static double CursorX;
+    private static double CursorY;
+    private static (double X, double Y) DragStartCursor;
+    private static (int X, int Y, int Width, int Height) DragStartRect;
     private static double LastFrameTime;
     private static double LastPressTime;
     private static int PresentedWidth;
@@ -122,6 +147,11 @@ internal static unsafe class AppHost
         PreviousList = new DrawList(Atlas);
         App.Initialize(Ui, font!);
         HandCursor = GLFW.CreateStandardCursor(CursorShape.PointingHand);
+        ResizeEWCursor = GLFW.CreateStandardCursor(CursorShape.ResizeEW);
+        ResizeNSCursor = GLFW.CreateStandardCursor(CursorShape.ResizeNS);
+        ResizeNWSECursor = GLFW.CreateStandardCursor(CursorShape.ResizeNWSE);
+        ResizeNESWCursor = GLFW.CreateStandardCursor(CursorShape.ResizeNESW);
+        Ui.Window = new GlfwHostWindow();
         InstallCallbacks();
 
         // A present made while the window is hidden is discarded, so show first and then draw
@@ -129,6 +159,9 @@ internal static unsafe class AppHost
         Mark("window shown");
         RunFrame(force: true);
         Mark("first frame presented");
+
+        // A borderless window can drop the present made right after showing it, so present once more
+        RunFrame(force: true);
 
         var sinceProcessStart = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
         PrintTimeline(sinceProcessStart);
@@ -256,12 +289,18 @@ internal static unsafe class AppHost
         GLFW.WindowHint(WindowHintInt.StencilBits, 0);
         GLFW.WindowHint(WindowHintBool.Visible, false);
         GLFW.WindowHint(WindowHintBool.ScaleToMonitor, true);
+        GLFW.WindowHint(WindowHintBool.Decorated, !App.CustomTitleBar);
 
         MainWindow = GLFW.CreateWindow(1100, 700, App.Title, null, null);
         if (MainWindow == null)
         {
             throw new InvalidOperationException("Failed to create an OpenGL 4.6 core window");
         }
+
+        // A borderless window opens at the work area origin, so center it like a decorated one
+        GLFW.GetMonitorWorkarea(GLFW.GetPrimaryMonitor(), out var areaX, out var areaY, out var areaWidth, out var areaHeight);
+        GLFW.GetWindowSize(MainWindow, out var width, out var height);
+        GLFW.SetWindowPos(MainWindow, areaX + ((areaWidth - width) / 2), areaY + ((areaHeight - height) / 2));
 
         GLFW.MakeContextCurrent(MainWindow);
         GLFW.SwapInterval(1);
@@ -271,6 +310,18 @@ internal static unsafe class AppHost
     {
         CursorPosCallback = (_, x, y) =>
         {
+            CursorX = x;
+            CursorY = y;
+
+            if (Moving || ResizingEdges != Edges.None)
+            {
+                DragWindow();
+                return;
+            }
+
+            HoveredEdges = HitEdges(x, y);
+            UpdateCursor();
+
             var (scaleX, scaleY) = FramebufferScale();
             Ui.Input.MouseX = (float)x * scaleX;
             Ui.Input.MouseY = (float)y * scaleY;
@@ -280,6 +331,10 @@ internal static unsafe class AppHost
         {
             switch (button)
             {
+                case MouseButton.Left when action == InputAction.Press && HoveredEdges != Edges.None:
+                    ResizingEdges = HoveredEdges;
+                    StartDrag();
+                    break;
                 case MouseButton.Left when action == InputAction.Press:
                     var now = GLFW.GetTime();
                     Ui.Input.MouseDown = true;
@@ -288,6 +343,8 @@ internal static unsafe class AppHost
                     LastPressTime = Ui.Input.DoubleClick ? 0 : now;
                     break;
                 case MouseButton.Left when action == InputAction.Release:
+                    Moving = false;
+                    ResizingEdges = Edges.None;
                     Ui.Input.MouseDown = false;
                     Ui.Input.MouseReleased = true;
                     break;
@@ -394,13 +451,154 @@ internal static unsafe class AppHost
             (CurrentList, PreviousList) = (PreviousList, CurrentList);
         }
 
-        if (Ui.WantsHandCursor != HandCursorShown)
+        UpdateCursor();
+        return Ui.WantsAnotherFrame;
+    }
+
+    private static void UpdateCursor()
+    {
+        var cursor = (HoveredEdges | ResizingEdges) switch
         {
-            HandCursorShown = Ui.WantsHandCursor;
-            GLFW.SetCursor(MainWindow, HandCursorShown ? HandCursor : null);
+            Edges.Left or Edges.Right => ResizeEWCursor,
+            Edges.Top or Edges.Bottom => ResizeNSCursor,
+            Edges.Left | Edges.Top or Edges.Right | Edges.Bottom => ResizeNWSECursor,
+            Edges.Right | Edges.Top or Edges.Left | Edges.Bottom => ResizeNESWCursor,
+            _ => null,
+        };
+
+        if (cursor == null && Ui.WantsHandCursor)
+        {
+            cursor = HandCursor;
         }
 
-        return Ui.WantsAnotherFrame;
+        if (cursor != ShownCursor)
+        {
+            ShownCursor = cursor;
+            GLFW.SetCursor(MainWindow, cursor);
+        }
+    }
+
+    /// <summary>Edges of a borderless, restored window under the cursor, in window coordinates.</summary>
+    private static Edges HitEdges(double x, double y)
+    {
+        if (!App.CustomTitleBar || GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Maximized))
+        {
+            return Edges.None;
+        }
+
+        GLFW.GetWindowSize(MainWindow, out var width, out var height);
+        var border = ResizeBorder * Ui.Scale;
+        var edges = Edges.None;
+
+        if (x < border)
+        {
+            edges |= Edges.Left;
+        }
+        else if (x >= width - border)
+        {
+            edges |= Edges.Right;
+        }
+
+        if (y < border)
+        {
+            edges |= Edges.Top;
+        }
+        else if (y >= height - border)
+        {
+            edges |= Edges.Bottom;
+        }
+
+        return edges;
+    }
+
+    private static void StartDrag()
+    {
+        GLFW.GetWindowPos(MainWindow, out var x, out var y);
+        GLFW.GetWindowSize(MainWindow, out var width, out var height);
+        DragStartRect = (x, y, width, height);
+        DragStartCursor = (x + CursorX, y + CursorY);
+    }
+
+    /// <summary>Moves or resizes the window by the cursor travel in screen coordinates since the drag started.</summary>
+    private static void DragWindow()
+    {
+        const int MinimumSize = 320;
+
+        GLFW.GetWindowPos(MainWindow, out var windowX, out var windowY);
+        var deltaX = (int)(windowX + CursorX - DragStartCursor.X);
+        var deltaY = (int)(windowY + CursorY - DragStartCursor.Y);
+        var (x, y, width, height) = DragStartRect;
+
+        if (Moving)
+        {
+            GLFW.SetWindowPos(MainWindow, x + deltaX, y + deltaY);
+            return;
+        }
+
+        if ((ResizingEdges & Edges.Left) != 0)
+        {
+            deltaX = Math.Min(deltaX, width - MinimumSize);
+            x += deltaX;
+            width -= deltaX;
+        }
+        else if ((ResizingEdges & Edges.Right) != 0)
+        {
+            width = Math.Max(MinimumSize, width + deltaX);
+        }
+
+        if ((ResizingEdges & Edges.Top) != 0)
+        {
+            deltaY = Math.Min(deltaY, height - MinimumSize);
+            y += deltaY;
+            height -= deltaY;
+        }
+        else if ((ResizingEdges & Edges.Bottom) != 0)
+        {
+            height = Math.Max(MinimumSize, height + deltaY);
+        }
+
+        GLFW.SetWindowPos(MainWindow, x, y);
+        GLFW.SetWindowSize(MainWindow, width, height);
+    }
+
+    private sealed class GlfwHostWindow : IHostWindow
+    {
+        public bool IsMaximized => GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Maximized);
+
+        public void Minimize() => GLFW.IconifyWindow(MainWindow);
+
+        public void Close() => GLFW.SetWindowShouldClose(MainWindow, true);
+
+        public void ToggleMaximize()
+        {
+            if (IsMaximized)
+            {
+                GLFW.RestoreWindow(MainWindow);
+            }
+            else
+            {
+                GLFW.MaximizeWindow(MainWindow);
+            }
+        }
+
+        public void BeginMove()
+        {
+            if (IsMaximized)
+            {
+                // Restore under the cursor, keeping its relative position along the title bar
+                GLFW.GetWindowSize(MainWindow, out var maximizedWidth, out _);
+                GLFW.GetWindowPos(MainWindow, out var maximizedX, out var maximizedY);
+                var fraction = CursorX / maximizedWidth;
+                GLFW.RestoreWindow(MainWindow);
+                GLFW.GetWindowSize(MainWindow, out var width, out _);
+                var restoredX = (int)(maximizedX + CursorX - (fraction * width));
+                GLFW.SetWindowPos(MainWindow, restoredX, maximizedY);
+                CursorX = fraction * width;
+            }
+
+            Moving = true;
+            StartDrag();
+        }
     }
 
     private static void Mark(string stage)

@@ -503,6 +503,9 @@ internal sealed class Ui
 
     public InputState Input { get; } = new();
     public float Scale { get; set; } = 1f;
+
+    /// <summary>Window actions, set by the host.</summary>
+    public IHostWindow Window { get; set; } = null!;
     public float DeltaTime { get; private set; }
     public bool WantsAnotherFrame { get; private set; }
     public bool WantsHandCursor => HotKey != 0 && HotIsClickable;
