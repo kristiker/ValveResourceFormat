@@ -1,0 +1,93 @@
+using SkiaSharp;
+
+namespace FastUi;
+
+/// <summary>
+/// The GUI's SVG icons, recorded on first use and rasterized into the atlas once per pixel size.
+/// Asset type icons are looked up by extension like the GUI does, with the aliases file and a fallback to File.
+/// </summary>
+internal sealed class IconSet
+{
+    private const string Prefix = "Icons/";
+    private const string AssetTypesPrefix = "Icons/AssetTypes/";
+
+    private readonly GlyphAtlas Atlas;
+    private readonly Dictionary<string, string> Resources = [];
+    private readonly Dictionary<string, string> ExtensionAliases = [];
+    private readonly Dictionary<string, SKPicture?> Pictures = [];
+    private readonly Dictionary<(string Name, int Size), AtlasImage> Images = [];
+
+    public IconSet(GlyphAtlas atlas)
+    {
+        Atlas = atlas;
+
+        foreach (var resource in typeof(IconSet).Assembly.GetManifestResourceNames())
+        {
+            var name = resource.Replace('\\', '/');
+            if (!name.EndsWith(".svg", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            Resources[name[..^".svg".Length]] = resource;
+        }
+
+        using var aliases = typeof(IconSet).Assembly.GetManifestResourceStream(AssetTypesPrefix + "aliases.txt")!;
+        using var reader = new StreamReader(aliases);
+
+        while (reader.ReadLine() is { } line)
+        {
+            var space = line.IndexOf(' ', StringComparison.Ordinal);
+            ExtensionAliases[line[..space]] = line[(space + 1)..];
+        }
+    }
+
+    /// <summary>A general icon such as Folder or File.</summary>
+    public AtlasImage Get(string name, int size) => GetResource(Prefix + name, size);
+
+    /// <summary>The asset type icon for a file extension, with or without the compiled suffix.</summary>
+    public AtlasImage ForExtension(string extension, int size)
+    {
+        if (extension.EndsWith("_c", StringComparison.Ordinal))
+        {
+            extension = extension[..^2];
+        }
+
+        if (ResolveExtension(extension) is { } name)
+        {
+            return GetResource(AssetTypesPrefix + name, size);
+        }
+
+        if (extension.Length > 1 && extension[0] == 'v' && ResolveExtension(extension[1..]) is { } unprefixed)
+        {
+            return GetResource(AssetTypesPrefix + unprefixed, size);
+        }
+
+        return Get("File", size);
+    }
+
+    private string? ResolveExtension(string extension)
+    {
+        var name = ExtensionAliases.GetValueOrDefault(extension, extension);
+        return Resources.ContainsKey(AssetTypesPrefix + name) ? name : null;
+    }
+
+    private AtlasImage GetResource(string name, int size)
+    {
+        if (Images.TryGetValue((name, size), out var image))
+        {
+            return image;
+        }
+
+        if (!Pictures.TryGetValue(name, out var picture))
+        {
+            using var stream = typeof(IconSet).Assembly.GetManifestResourceStream(Resources[name])!;
+            picture = SvgRasterizer.Record(stream);
+            Pictures.Add(name, picture);
+        }
+
+        image = Atlas.AddImage(size, size, SvgRasterizer.Rasterize(picture!, size));
+        Images.Add((name, size), image);
+        return image;
+    }
+}

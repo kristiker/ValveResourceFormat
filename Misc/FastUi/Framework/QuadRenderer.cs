@@ -147,6 +147,17 @@ internal sealed class DrawList
         instance.ColorBottom = color;
     }
 
+    /// <summary>Draws an atlas image at its pixel size, multiplied by <paramref name="tint"/>.</summary>
+    public void Image(float x, float y, in AtlasImage image, uint tint = 0xFFFFFFFF)
+    {
+        ref var instance = ref Next();
+        instance.Rect = new Vector4(x, y, x + image.Width, y + image.Height);
+        instance.Uv = image.Uv;
+        instance.Shape = new Vector4(0, 0, 0, image.Layer);
+        instance.ColorTop = tint;
+        instance.ColorBottom = tint;
+    }
+
     /// <summary>Draws one line of text with its top at <paramref name="y"/>, cut with an ellipsis past <paramref name="maxWidth"/>.</summary>
     public void Text(Font font, ReadOnlySpan<char> text, float x, float y, uint color, float maxWidth = float.MaxValue)
     {
@@ -283,7 +294,9 @@ internal sealed unsafe class QuadRenderer
 
         void main()
         {
-            float coverage = texture(uAtlas, vec3(vUv, vShape.w)).r;
+            // Premultiplied texel: white for shapes, white coverage for glyphs, colour for images
+            vec4 texel = texture(uAtlas, vec3(vUv, vShape.w));
+            float coverage = 1.0;
 
             float radius = vShape.x;
             float border = vShape.y;
@@ -305,7 +318,7 @@ internal sealed unsafe class QuadRenderer
                 coverage *= shape;
             }
 
-            outColor = vColor * coverage;
+            outColor = vColor * texel * coverage;
         }
         """;
 

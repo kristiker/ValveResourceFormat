@@ -24,7 +24,9 @@ internal static unsafe class Gl
     public const uint LINK_STATUS = 0x8B82;
     public const uint TEXTURE_2D_ARRAY = 0x8C1A;
     public const uint R8 = 0x8229;
+    public const uint RGBA8 = 0x8058;
     public const uint RED = 0x1903;
+    public const uint RGBA = 0x1908;
     public const uint TEXTURE_MIN_FILTER = 0x2801;
     public const uint TEXTURE_MAG_FILTER = 0x2800;
     public const uint TEXTURE_WRAP_S = 0x2802;

@@ -29,7 +29,7 @@ internal sealed unsafe class Font
     private static FT_LibraryRec_* Library;
 
     private readonly FT_FaceRec_* Face;
-    private readonly GlyphAtlas Atlas;
+    public GlyphAtlas Atlas { get; }
     private readonly Dictionary<int, Glyph> Glyphs = [];
     private Glyph Missing;
 
@@ -124,10 +124,17 @@ internal sealed unsafe class Font
             return glyph;
         }
 
-        var pixels = new byte[bitmap.width * bitmap.rows];
+        // Premultiplied white: coverage goes into every channel
+        var pixels = new byte[bitmap.width * bitmap.rows * 4];
         for (var row = 0; row < bitmap.rows; row++)
         {
-            new ReadOnlySpan<byte>(bitmap.buffer + row * bitmap.pitch, (int)bitmap.width).CopyTo(pixels.AsSpan(row * (int)bitmap.width));
+            var source = new ReadOnlySpan<byte>(bitmap.buffer + row * bitmap.pitch, (int)bitmap.width);
+            var target = pixels.AsSpan(row * (int)bitmap.width * 4);
+
+            for (var column = 0; column < source.Length; column++)
+            {
+                target.Slice(column * 4, 4).Fill(source[column]);
+            }
         }
 
         (glyph.AtlasX, glyph.AtlasY, glyph.Layer) = Atlas.Add((int)bitmap.width, (int)bitmap.rows, pixels);

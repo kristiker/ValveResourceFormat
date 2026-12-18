@@ -111,6 +111,7 @@ internal enum DrawKind : byte
     Stroke,
     Shadow,
     Text,
+    Image,
     Custom,
 }
 
@@ -131,6 +132,7 @@ internal struct DrawCommand
     public Font? Font;
     public float AlignX;
     public float AlignY;
+    public AtlasImage Image;
     public Action<RectI, DrawList>? Custom;
 }
 
@@ -396,6 +398,10 @@ internal readonly struct Node(Ui ui, Box box)
 
     public Node FillGradient(float x, float y, float width, float height, uint top, uint bottom, float radius = 0)
         => Add(new DrawCommand { Kind = DrawKind.Fill, Color = top, Color2 = bottom, Radius = radius, X = x, Y = y, Width = width, Height = height });
+
+    /// <summary>Draws an atlas image centered in the node at its pixel size.</summary>
+    public Node Image(in AtlasImage image, uint tint = 0xFFFFFFFF)
+        => Add(new DrawCommand { Kind = DrawKind.Image, Image = image, Color = tint, WholeNode = true });
 
     public Node StrokeRect(float x, float y, float width, float height, uint color, float thickness = 1, float radius = 0)
         => Add(new DrawCommand { Kind = DrawKind.Stroke, Color = color, Thickness = thickness, Radius = radius, X = x, Y = y, Width = width, Height = height });
@@ -1043,6 +1049,10 @@ internal sealed class Ui
                 break;
             case DrawKind.Text:
                 DrawAlignedText(box, command.Font!, command.Text!, command.Color, command.AlignX, command.AlignY, list);
+                break;
+            case DrawKind.Image:
+                var image = command.Image;
+                list.Image(r.X + ((r.Width - image.Width) / 2), r.Y + ((r.Height - image.Height) / 2), image, command.Color);
                 break;
             case DrawKind.Custom:
                 command.Custom!(r, list);

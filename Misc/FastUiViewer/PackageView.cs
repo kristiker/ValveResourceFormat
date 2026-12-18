@@ -3,14 +3,15 @@ namespace FastUi;
 /// <summary>
 /// Package browser: folder tree on the left and the selected folder's contents on the right, both virtualized.
 /// </summary>
-internal sealed class PackageView(PackageTree tree)
+internal sealed class PackageView(PackageTree tree, IconSet icons)
 {
     private const float TreeRowHeight = 22;
     private const float ListRowHeight = 22;
     private const float IndentWidth = 14;
     private const float GridCellWidth = 104;
     private const float GridCellHeight = 96;
-    private const float GridIconScale = 3;
+    private const float IconSize = 16;
+    private const float GridIconSize = 48;
 
     private enum ContentMode
     {
@@ -92,7 +93,7 @@ internal sealed class PackageView(PackageTree tree)
         }
         else if (row.OnHover())
         {
-            row.Background(Theme.Hover, 3);
+            row.Background(Theme.Border, 3);
         }
 
         if (row.OnPress())
@@ -118,7 +119,7 @@ internal sealed class PackageView(PackageTree tree)
             }
         }
 
-        Theme.FolderIcon(ui.Node(16, 14));
+        ItemIcon(ui, null, IconSize);
         ui.Text(folder.Name).ExpandWidth().TextColor(selected ? Theme.Contrast : Theme.ContrastSoft);
     }
 
@@ -157,6 +158,7 @@ internal sealed class PackageView(PackageTree tree)
         var items = folder.Items;
 
         using var pane = ui.Node().Expand().FlowDir(Axis.Y).Enter();
+        ui.DrawBackground(Theme.AppSoft);
 
         using (ui.Node().ExpandWidth().Height(36).PaddingX(12).Gap(4).AlignContentY(0.5f).Enter())
         {
@@ -218,7 +220,7 @@ internal sealed class PackageView(PackageTree tree)
         }
         else if (button.OnHover())
         {
-            button.Background(Theme.Hover, 4);
+            button.Background(Theme.Border, 4);
         }
 
         if (button.OnClick() && !active)
@@ -258,19 +260,18 @@ internal sealed class PackageView(PackageTree tree)
         HandleItemInput(cell, item, index);
 
         using var scope = cell.Enter();
-        var icon = ui.Node(16 * GridIconScale, 14 * GridIconScale);
-
-        if (item.Folder != null)
-        {
-            Theme.FolderIcon(icon, GridIconScale);
-        }
-        else
-        {
-            Theme.FileIcon(icon, GridIconScale);
-        }
+        ItemIcon(ui, item.Entry, GridIconSize);
 
         ui.Text(item.Name).ExpandWidth().TextAlign(0.5f);
         ui.Text(item.SizeText).ExpandWidth().TextAlign(0.5f).TextColor(Theme.ContrastSoft);
+    }
+
+    /// <summary>Folder icon for null, otherwise the asset type icon of the entry.</summary>
+    private void ItemIcon(Ui ui, ValvePak.PackageEntry? entry, float size)
+    {
+        var pixels = (int)ui.Px(size);
+        var image = entry == null ? icons.Get("Folder", pixels) : icons.ForExtension(entry.TypeName, pixels);
+        ui.Node(size, size).Image(image);
     }
 
     private void HandleItemInput(Node node, FolderItem item, int index)
@@ -281,7 +282,7 @@ internal sealed class PackageView(PackageTree tree)
         }
         else if (node.OnHover())
         {
-            node.Background(Theme.Hover, 4);
+            node.Background(Theme.Border, 4);
         }
 
         if (node.OnPress())
@@ -302,14 +303,7 @@ internal sealed class PackageView(PackageTree tree)
 
         using var scope = row.Enter();
 
-        if (item.Folder != null)
-        {
-            Theme.FolderIcon(ui.Node(16, 14));
-        }
-        else
-        {
-            Theme.FileIcon(ui.Node(16, 14));
-        }
+        ItemIcon(ui, item.Entry, IconSize);
 
         ui.Text(item.Name).ExpandWidth();
         ui.SetTextColor(Theme.ContrastSoft);

@@ -1,7 +1,11 @@
 namespace FastUi;
 
+/// <summary>A premultiplied RGBA bitmap placed in the atlas, drawn at its pixel size.</summary>
+internal readonly record struct AtlasImage(Vector4 Uv, ushort Layer, int Width, int Height);
+
 /// <summary>
-/// R8 texture array filled with shelf-packed glyph bitmaps. Packing is CPU only, uploads wait for <see cref="Flush"/> on the GL thread.
+/// Premultiplied RGBA8 texture array filled with shelf-packed glyphs and images. Packing is CPU only,
+/// uploads wait for <see cref="Flush"/> on the GL thread.
 /// </summary>
 internal sealed unsafe class GlyphAtlas
 {
@@ -23,7 +27,7 @@ internal sealed unsafe class GlyphAtlas
 
     public GlyphAtlas()
     {
-        var white = new byte[WhiteSize * WhiteSize];
+        var white = new byte[WhiteSize * WhiteSize * 4];
         Array.Fill(white, (byte)255);
         PendingUploads.Add((0, 0, 0, WhiteSize, WhiteSize, white));
     }
@@ -34,7 +38,15 @@ internal sealed unsafe class GlyphAtlas
         return new Vector4(glyph.AtlasX * InvSize, glyph.AtlasY * InvSize, (glyph.AtlasX + glyph.Width) * InvSize, (glyph.AtlasY + glyph.Height) * InvSize);
     }
 
-    /// <summary>Reserves space for a bitmap and queues its upload.</summary>
+    /// <summary>Places a premultiplied RGBA bitmap, see <see cref="Add"/>.</summary>
+    public AtlasImage AddImage(int width, int height, byte[] pixels)
+    {
+        const float InvSize = 1f / Size;
+        var (x, y, layer) = Add(width, height, pixels);
+        return new AtlasImage(new Vector4(x * InvSize, y * InvSize, (x + width) * InvSize, (y + height) * InvSize), layer, width, height);
+    }
+
+    /// <summary>Reserves space for a premultiplied RGBA bitmap and queues its upload.</summary>
     public (ushort X, ushort Y, ushort Layer) Add(int width, int height, byte[] pixels)
     {
         if (ShelfX + width + Padding > Size)
@@ -80,7 +92,7 @@ internal sealed unsafe class GlyphAtlas
         {
             fixed (byte* data = pixels)
             {
-                Gl.TextureSubImage3D(Texture, 0, x, y, layer, width, height, 1, Gl.RED, Gl.UNSIGNED_BYTE, data);
+                Gl.TextureSubImage3D(Texture, 0, x, y, layer, width, height, 1, Gl.RGBA, Gl.UNSIGNED_BYTE, data);
             }
         }
 
@@ -91,7 +103,7 @@ internal sealed unsafe class GlyphAtlas
     {
         uint texture;
         Gl.CreateTextures(Gl.TEXTURE_2D_ARRAY, 1, &texture);
-        Gl.TextureStorage3D(texture, 1, Gl.R8, Size, Size, layers);
+        Gl.TextureStorage3D(texture, 1, Gl.RGBA8, Size, Size, layers);
         Gl.TextureParameteri(texture, Gl.TEXTURE_MIN_FILTER, Gl.NEAREST);
         Gl.TextureParameteri(texture, Gl.TEXTURE_MAG_FILTER, Gl.NEAREST);
         Gl.TextureParameteri(texture, Gl.TEXTURE_WRAP_S, Gl.CLAMP_TO_EDGE);

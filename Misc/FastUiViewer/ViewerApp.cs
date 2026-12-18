@@ -10,6 +10,7 @@ internal sealed class ViewerApp : UiApp
     private const string DefaultPackage = @"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\pak01_dir.vpk";
 
     private Font Font = null!;
+    private IconSet Icons = null!;
     private PackageTree Tree = null!;
     private PackageView? View;
     private string StatusText = string.Empty;
@@ -30,6 +31,7 @@ internal sealed class ViewerApp : UiApp
     public override void Initialize(Ui ui, Font font)
     {
         Font = font;
+        Icons = new IconSet(font.Atlas);
     }
 
     public override void Build(Ui ui)
@@ -70,7 +72,7 @@ internal sealed class ViewerApp : UiApp
 
         if (View == null)
         {
-            View = new PackageView(Tree) { GridMode = StartInGrid };
+            View = new PackageView(Tree, Icons) { GridMode = StartInGrid };
             StatusText = string.Create(CultureInfo.InvariantCulture, $"{Tree.EntryCount} entries, loaded in {Tree.LoadMilliseconds:0} ms");
         }
 

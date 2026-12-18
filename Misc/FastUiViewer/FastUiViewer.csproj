@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <Compile Include="../FastUi/Framework/**/*.cs" LinkBase="Framework" />
+    <EmbeddedResource Include="../../GUI/Icons/**/*.svg" Exclude="../../GUI/Icons/**/*_light.svg" LogicalName="Icons/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../GUI/Icons/AssetTypes/aliases.txt" LogicalName="Icons/AssetTypes/aliases.txt" />
   </ItemGroup>
 
   <ItemGroup>
