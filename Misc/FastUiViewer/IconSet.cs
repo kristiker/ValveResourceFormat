@@ -16,6 +16,8 @@ internal sealed class IconSet
     private readonly Dictionary<string, string> ExtensionAliases = [];
     private readonly Dictionary<string, SKPicture?> Pictures = [];
     private readonly Dictionary<(string Name, int Size), AtlasImage> Images = [];
+    private readonly Dictionary<(string Name, int Size), AtlasImage> NamedImages = [];
+    private readonly Dictionary<(string Extension, int Size), AtlasImage> ExtensionImages = [];
 
     public IconSet(GlyphAtlas atlas)
     {
@@ -43,10 +45,30 @@ internal sealed class IconSet
     }
 
     /// <summary>A general icon such as Folder or File.</summary>
-    public AtlasImage Get(string name, int size) => GetResource(Prefix + name, size);
+    public AtlasImage Get(string name, int size)
+    {
+        if (!NamedImages.TryGetValue((name, size), out var image))
+        {
+            image = GetResource(Prefix + name, size);
+            NamedImages.Add((name, size), image);
+        }
+
+        return image;
+    }
 
     /// <summary>The asset type icon for a file extension, with or without the compiled suffix.</summary>
     public AtlasImage ForExtension(string extension, int size)
+    {
+        if (!ExtensionImages.TryGetValue((extension, size), out var image))
+        {
+            image = ResolveExtensionImage(extension, size);
+            ExtensionImages.Add((extension, size), image);
+        }
+
+        return image;
+    }
+
+    private AtlasImage ResolveExtensionImage(string extension, int size)
     {
         if (extension.EndsWith("_c", StringComparison.Ordinal))
         {

@@ -64,17 +64,18 @@ internal sealed class PackageFolder
     }
 
     /// <summary>Path inside the package, empty for the root.</summary>
-    public string FullPath
-    {
-        get
-        {
-            if (Parent == null)
-            {
-                return string.Empty;
-            }
+    public string FullPath => fullPath ??= CreateFullPath();
 
-            return Parent.Parent == null ? Name : $"{Parent.FullPath}/{Name}";
+    private string? fullPath;
+
+    private string CreateFullPath()
+    {
+        if (Parent == null)
+        {
+            return string.Empty;
         }
+
+        return Parent.Parent == null ? Name : $"{Parent.FullPath}/{Name}";
     }
 
     public FolderItem[] Items => items ??= CreateItems();
