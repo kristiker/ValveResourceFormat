@@ -56,6 +56,8 @@ internal sealed class ViewerApp : UiApp
     private readonly List<Tab> Tabs = [];
     private readonly List<string> ConsoleLines = [];
     private Font Font = null!;
+    private Font SmallFont = null!;
+    private string? StartFolder;
     private IconSet Icons = null!;
     private int SelectedTab;
     private string StatusText = "Source 2 Viewer";
@@ -69,9 +71,25 @@ internal sealed class ViewerApp : UiApp
 
     public override void Prepare(IReadOnlyList<string> args, Action wake)
     {
-        StartInGrid = args.Contains("--grid");
-        var path = args.FirstOrDefault(static arg => !arg.StartsWith("--", StringComparison.Ordinal)) ?? DefaultPackage;
-        path = Path.GetFullPath(path);
+        string? path = null;
+
+        for (var i = 0; i < args.Count; i++)
+        {
+            if (args[i] == "--grid")
+            {
+                StartInGrid = true;
+            }
+            else if (args[i] == "--folder" && i + 1 < args.Count)
+            {
+                StartFolder = args[++i];
+            }
+            else
+            {
+                path = args[i];
+            }
+        }
+
+        path = Path.GetFullPath(path ?? DefaultPackage);
 
         Tabs.Add(new Tab("Console", "Log", isExtensionIcon: false));
         Tabs.Add(new Tab(Path.GetFileName(path), "vpk", isExtensionIcon: true) { Package = PackageTree.Load(path, wake) });
@@ -81,6 +99,8 @@ internal sealed class ViewerApp : UiApp
     public override void Initialize(Ui ui, Font font)
     {
         Font = font;
+        SmallFont = new Font(Font.FindSystemFont(), font.PixelSize - (int)MathF.Round(ui.Scale), font.Atlas);
+        SmallFont.Prewarm();
         Icons = new IconSet(font.Atlas);
         Icons.Register("CaptionMinimize", MinimizeSvg);
         Icons.Register("CaptionMaximize", MaximizeSvg);
@@ -275,7 +295,13 @@ internal sealed class ViewerApp : UiApp
 
         if (tab.View == null)
         {
-            tab.View = new PackageView(package, Icons) { GridMode = StartInGrid };
+            tab.View = new PackageView(package, Icons, SmallFont) { GridMode = StartInGrid };
+
+            if (StartFolder != null)
+            {
+                tab.View.OpenFolder(StartFolder);
+            }
+
             StatusText = "Source 2 Viewer - " + package.Path;
         }
 

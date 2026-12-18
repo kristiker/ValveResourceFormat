@@ -24,6 +24,7 @@ internal sealed class PackageView
 
     private readonly PackageTree Tree;
     private readonly IconSet Icons;
+    private readonly Font SmallFont;
     private readonly string RootLabel;
     private readonly List<PackageFolder> VisibleFolders = [];
     private readonly Stack<PackageFolder> BackHistory = [];
@@ -36,15 +37,35 @@ internal sealed class PackageView
     private bool DraggingSlider;
     private bool ResetListScroll;
 
-    public PackageView(PackageTree tree, IconSet icons)
+    public PackageView(PackageTree tree, IconSet icons, Font smallFont)
     {
         Tree = tree;
         Icons = icons;
+        SmallFont = smallFont;
         SelectedFolder = tree.Root;
 
         // Same as the GUI: the package file name with its parent folder
         var parent = Path.GetFileName(Path.GetDirectoryName(tree.Path));
         RootLabel = string.IsNullOrEmpty(parent) ? tree.Root.Name : $"{parent}/{tree.Root.Name}";
+    }
+
+    /// <summary>Selects the folder at a path inside the package, if it exists.</summary>
+    public void OpenFolder(string path)
+    {
+        var folder = Tree.Root;
+
+        foreach (var part in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var child = folder.Folders.Find(candidate => candidate.Name.Equals(part, StringComparison.OrdinalIgnoreCase));
+            if (child == null)
+            {
+                return;
+            }
+
+            folder = child;
+        }
+
+        SelectFolder(folder);
     }
 
     public bool GridMode
@@ -353,7 +374,7 @@ internal sealed class PackageView
     {
         var iconSize = GridIconSizes[GridSizeIndex];
         var cellWidth = iconSize + 64;
-        var cellHeight = iconSize + 54;
+        var cellHeight = iconSize + 46;
 
         var width = list.Rect.Width > 0 ? list.Rect.Width : ui.WindowWidth - ui.Px(TreeWidth);
         var columns = Math.Max(1, (int)((width - ui.Px(16)) / ui.Px(cellWidth)));
@@ -383,21 +404,20 @@ internal sealed class PackageView
         HandleItemInput(cell, item, index);
 
         using var scope = cell.Enter();
-        var icon = ItemIcon(ui, item.Entry, iconSize);
+        ItemIcon(ui, item.Entry, iconSize);
 
-        // Pull the name up past the transparent rows under the icon shape, so every icon sits the same distance above it
-        var emptyBelow = Icons.EmptyRowsBelow(icon) / ui.Scale;
-        ui.Text(item.Name).ExpandWidth().TextAlign(0.5f).MarginTop(2 - emptyBelow);
+        // The GUI icons leave a few transparent rows under their shapes, so pull the name up into them
+        ui.Text(item.Name).ExpandWidth().TextAlign(0.5f).MarginTop(-4);
+        ui.SetFont(SmallFont);
         ui.Text(item.SizeText).ExpandWidth().TextAlign(0.5f).TextColor(Theme.ContrastSoft);
     }
 
     /// <summary>Folder icon for null, otherwise the asset type icon of the entry.</summary>
-    private AtlasImage ItemIcon(Ui ui, ValvePak.PackageEntry? entry, float size)
+    private void ItemIcon(Ui ui, ValvePak.PackageEntry? entry, float size)
     {
         var pixels = (int)ui.Px(size);
         var image = entry == null ? Icons.Get("Folder", pixels) : Icons.ForExtension(entry.TypeName, pixels);
         ui.Node(size, size).Image(image);
-        return image;
     }
 
     private void HandleItemInput(Node node, FolderItem item, int index)

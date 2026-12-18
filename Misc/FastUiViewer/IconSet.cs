@@ -18,7 +18,6 @@ internal sealed class IconSet
     private readonly Dictionary<(string Name, int Size), AtlasImage> Images = [];
     private readonly Dictionary<(string Name, int Size), AtlasImage> NamedImages = [];
     private readonly Dictionary<(string Name, int Size), AtlasImage> GrayscaleImages = [];
-    private readonly Dictionary<AtlasImage, int> EmptyRows = [];
     private readonly Dictionary<(string Extension, int Size), AtlasImage> ExtensionImages = [];
 
     public IconSet(GlyphAtlas atlas)
@@ -79,29 +78,6 @@ internal sealed class IconSet
         return image;
     }
 
-    /// <summary>Transparent pixel rows under the drawn shape of an icon, to place a label right below it.</summary>
-    public int EmptyRowsBelow(AtlasImage image) => EmptyRows.GetValueOrDefault(image);
-
-    private static int CountEmptyRowsBelow(ReadOnlySpan<byte> pixels, int size)
-    {
-        var rowBytes = size * 4;
-
-        for (var row = size - 1; row >= 0; row--)
-        {
-            var line = pixels.Slice(row * rowBytes, rowBytes);
-
-            for (var x = 3; x < rowBytes; x += 4)
-            {
-                if (line[x] != 0)
-                {
-                    return size - 1 - row;
-                }
-            }
-        }
-
-        return size;
-    }
-
     /// <summary>Replaces each premultiplied colour with its Rec. 709 luminance, which stays within alpha.</summary>
     private static void ToGrayscale(Span<byte> pixels)
     {
@@ -159,10 +135,8 @@ internal sealed class IconSet
             return image;
         }
 
-        var pixels = SvgRasterizer.Rasterize(GetPicture(name), size);
-        image = Atlas.AddImage(size, size, pixels);
+        image = Atlas.AddImage(size, size, SvgRasterizer.Rasterize(GetPicture(name), size));
         Images.Add((name, size), image);
-        EmptyRows.Add(image, CountEmptyRowsBelow(pixels, size));
         return image;
     }
 
