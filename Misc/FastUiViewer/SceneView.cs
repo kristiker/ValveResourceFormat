@@ -977,35 +977,40 @@ internal abstract partial class SceneView : RenderView
             Timestep = simulationTime,
         };
 
-        UpdateScene(simulationTime);
-        Renderer.Update(updateContext);
-        UpdateSound(camera);
-
-        input.LateUpdate(camera);
-
-        if (!OverlayShapes.IsEmpty)
-        {
-            OverlayShapes.Clear();
-        }
-
-        OverlayContext.Reset();
-
-        if (ShowPhysicsTracesFlag && !Renderer.EntitySystem.PhysicsWorld.IsEmpty)
-        {
-            PhysicsTraceDebugRenderer.Draw(OverlayContext, Renderer.EntitySystem.PhysicsWorld, PlayerInput, Renderer.Camera);
-        }
-
-        UpdateOverlayShapes(OverlayContext);
-
         var toolsPass = ToolsPass!;
-        Renderer.ForceResolveSceneDepth = toolsPass.ShowGrid || !Selection.IsEmpty;
-        SelectionVisuals!.Update(new Scene.RenderContext
+
+        // A timing region of its own, so the frame CPU time includes the update, as in Source 2 Viewer
+        using (new GLDebugGroup("Update Loop"))
         {
-            Camera = camera,
-            Framebuffer = SceneFramebuffer!,
-            Textures = Renderer.Textures,
-            Scene = Scene,
-        }, updateContext);
+            UpdateScene(simulationTime);
+            Renderer.Update(updateContext);
+            UpdateSound(camera);
+
+            input.LateUpdate(camera);
+
+            if (!OverlayShapes.IsEmpty)
+            {
+                OverlayShapes.Clear();
+            }
+
+            OverlayContext.Reset();
+
+            if (ShowPhysicsTracesFlag && !Renderer.EntitySystem.PhysicsWorld.IsEmpty)
+            {
+                PhysicsTraceDebugRenderer.Draw(OverlayContext, Renderer.EntitySystem.PhysicsWorld, PlayerInput, Renderer.Camera);
+            }
+
+            UpdateOverlayShapes(OverlayContext);
+
+            Renderer.ForceResolveSceneDepth = toolsPass.ShowGrid || !Selection.IsEmpty;
+            SelectionVisuals!.Update(new Scene.RenderContext
+            {
+                Camera = camera,
+                Framebuffer = SceneFramebuffer!,
+                Textures = Renderer.Textures,
+                Scene = Scene,
+            }, updateContext);
+        }
 
         var renderContext = new Scene.RenderContext
         {
