@@ -29,10 +29,16 @@ internal sealed class PackageView : IDisposable
     private readonly IconSet Icons;
     private readonly Font SmallFont;
     private readonly string RootLabel;
-    private readonly List<PackageFolder> VisibleFolders = [];
+    /// <summary>A tree row: a folder, or a file of the folder above it.</summary>
+    private readonly record struct TreeRow(PackageFolder Folder, FolderItem? File);
+
+    private readonly List<TreeRow> VisibleRows = [];
     private readonly Stack<PackageFolder> BackHistory = [];
     private readonly Stack<PackageFolder> ForwardHistory = [];
-    private bool VisibleFoldersDirty = true;
+    private bool VisibleRowsDirty = true;
+
+    /// <summary>Scrolls the tree to the selected row on the next build, after a selection made from outside the tree.</summary>
+    private bool RevealSelection;
     private PackageFolder SelectedFolder;
     private int SelectedItem = -1;
     private ContentMode Mode = ContentMode.List;
@@ -58,19 +64,32 @@ internal sealed class PackageView : IDisposable
     }
 
     /// <summary>Selects the folder at a path inside the package, if it exists.</summary>
+    /// <summary>Shows a folder, or the folder of a file with the file selected.</summary>
     public void OpenFolder(string path)
     {
+        RevealSelection = true;
         var folder = Tree.Root;
 
         foreach (var part in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
         {
             var child = folder.Folders.Find(candidate => candidate.Name.Equals(part, StringComparison.OrdinalIgnoreCase));
-            if (child == null)
+
+            if (child != null)
             {
-                return;
+                folder = child;
+                continue;
             }
 
-            folder = child;
+            var file = folder.Files.Find(candidate => candidate.GetFileName().Equals(part, StringComparison.OrdinalIgnoreCase));
+
+            if (file != null)
+            {
+                folder.Expanded = true;
+                VisibleRowsDirty = true;
+                SelectFile(folder, file);
+            }
+
+            return;
         }
 
         SelectFolder(folder);
@@ -82,10 +101,15 @@ internal sealed class PackageView : IDisposable
         set => Mode = value ? ContentMode.Grid : ContentMode.List;
     }
 
-    /// <summary>Starts a render thread for previews, which are made the first time the grid shows.</summary>
+    /// <summary>Starts a render thread, for grid previews and for files selected in the tree.</summary>
     public Func<RenderThread>? StartRenderThread { get; init; }
 
+    /// <summary>Opens a file selected in the tree for the contents pane, rendering on the given thread.</summary>
+    public Func<PackageEntry, RenderThread, FileView>? CreatePreview { get; init; }
+
     private Thumbnails? Previews;
+    private FileView? Preview;
+    private RenderThread? PreviewThread;
 
     public void Build(Ui ui)
     {
@@ -104,11 +128,11 @@ internal sealed class PackageView : IDisposable
 
     private void BuildTree(Ui ui)
     {
-        if (VisibleFoldersDirty)
+        if (VisibleRowsDirty)
         {
-            VisibleFolders.Clear();
+            VisibleRows.Clear();
             AddVisible(Tree.Root);
-            VisibleFoldersDirty = false;
+            VisibleRowsDirty = false;
         }
 
         using var pane = ui.Node().Width(TreeWidth).ExpandHeight().FlowDir(Axis.Y).Enter();
@@ -120,17 +144,57 @@ internal sealed class PackageView : IDisposable
         }
 
         var scroll = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(2).ScrollY();
-        var (first, last) = ui.VisibleRows(scroll, VisibleFolders.Count, TreeRowHeight);
+        var (first, last) = ui.VisibleRows(scroll, VisibleRows.Count, TreeRowHeight);
+
+        if (RevealSelection && scroll.Rect.Height > 0)
+        {
+            RevealSelection = false;
+            var index = FindSelectedRow();
+
+            if (index >= 0)
+            {
+                scroll.ScrollIntoView(ui.Px(index * TreeRowHeight), ui.Px(TreeRowHeight));
+            }
+        }
 
         using var scope = scroll.Enter();
         ui.Node(1, first * TreeRowHeight);
 
         for (var i = first; i < last; i++)
         {
-            BuildTreeRow(ui, VisibleFolders[i]);
+            var row = VisibleRows[i];
+
+            if (row.File != null)
+            {
+                BuildTreeFileRow(ui, row.Folder, row.File);
+            }
+            else
+            {
+                BuildTreeRow(ui, row.Folder);
+            }
         }
 
-        ui.Node(1, (VisibleFolders.Count - last) * TreeRowHeight);
+        ui.Node(1, (VisibleRows.Count - last) * TreeRowHeight);
+    }
+
+    private int FindSelectedRow()
+    {
+        for (var i = 0; i < VisibleRows.Count; i++)
+        {
+            var row = VisibleRows[i];
+
+            if (Preview != null && row.File?.Entry == Preview.Entry)
+            {
+                return i;
+            }
+
+            if (Preview == null && row.File == null && row.Folder == SelectedFolder)
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>Divider between tree and contents that resizes the tree when dragged.</summary>
@@ -157,7 +221,7 @@ internal sealed class PackageView : IDisposable
 
     private void AddVisible(PackageFolder folder)
     {
-        VisibleFolders.Add(folder);
+        VisibleRows.Add(new TreeRow(folder, null));
 
         if (!folder.Expanded)
         {
@@ -168,6 +232,14 @@ internal sealed class PackageView : IDisposable
         {
             AddVisible(child);
         }
+
+        foreach (var item in folder.Items)
+        {
+            if (item.Entry != null)
+            {
+                VisibleRows.Add(new TreeRow(folder, item));
+            }
+        }
     }
 
     private void BuildTreeRow(Ui ui, PackageFolder folder)
@@ -176,7 +248,7 @@ internal sealed class PackageView : IDisposable
         var indent = isRoot ? 4 : 4 + ((folder.Depth - 1) * IndentWidth);
         var row = ui.Node().ExpandWidth().Height(TreeRowHeight).MarginX(2).PaddingLeft(indent).Gap(4).AlignContentY(0.5f);
 
-        if (folder == SelectedFolder)
+        if (folder == SelectedFolder && Preview == null)
         {
             row.Background(Theme.Border, 2);
         }
@@ -206,7 +278,7 @@ internal sealed class PackageView : IDisposable
 
         var expander = ui.Node(IndentWidth, IndentWidth);
 
-        if (folder.Folders.Count > 0)
+        if (folder.Folders.Count > 0 || folder.Files.Count > 0)
         {
             var chevron = folder.Expanded ? "ChevronDown" : "ChevronRight";
             expander.Image(Icons.Get(chevron, (int)ui.Px(10)), Theme.ContrastSoft);
@@ -221,16 +293,77 @@ internal sealed class PackageView : IDisposable
         ui.Text(folder.Name).ExpandWidth();
     }
 
+    private void BuildTreeFileRow(Ui ui, PackageFolder folder, FolderItem file)
+    {
+        var indent = 4 + (folder.Depth * IndentWidth);
+        var row = ui.Node().ExpandWidth().Height(TreeRowHeight).MarginX(2).PaddingLeft(indent).Gap(4).AlignContentY(0.5f);
+
+        if (Preview?.Entry == file.Entry)
+        {
+            row.Background(Theme.Border, 2);
+        }
+        else if (row.OnHover())
+        {
+            row.Background(Theme.AppSoft, 2);
+        }
+
+        if (row.OnPress())
+        {
+            SelectFile(folder, file.Entry!);
+        }
+
+        if (row.OnDoubleClick())
+        {
+            OpenEntry?.Invoke(file.Entry!);
+        }
+
+        using var scope = row.Enter();
+        ui.Node(IndentWidth, IndentWidth);
+        ui.Node(TreeIconSize, TreeIconSize).Image(Icons.ForExtension(file.Entry!.TypeName, (int)ui.Px(TreeIconSize)));
+        ui.Text(file.Name).ExpandWidth();
+    }
+
+    /// <summary>Shows a file in the contents pane through its viewer, in place of the folder listing.</summary>
+    private void SelectFile(PackageFolder folder, PackageEntry entry)
+    {
+        if (Preview?.Entry == entry || CreatePreview == null)
+        {
+            return;
+        }
+
+        if (SelectedFolder != folder)
+        {
+            SelectFolder(folder);
+        }
+
+        ClosePreview();
+
+        if (PreviewThread == null)
+        {
+            PreviewThread = StartRenderThread!();
+            PreviewThread.KeepAlive();
+        }
+
+        Preview = CreatePreview(entry, PreviewThread);
+    }
+
+    private void ClosePreview()
+    {
+        Preview?.Dispose();
+        Preview = null;
+    }
+
     private void Toggle(PackageFolder folder)
     {
         folder.Expanded = !folder.Expanded;
-        VisibleFoldersDirty = true;
+        VisibleRowsDirty = true;
     }
 
     private void SelectFolder(PackageFolder folder)
     {
         if (SelectedFolder == folder)
         {
+            ClosePreview();
             return;
         }
 
@@ -241,6 +374,7 @@ internal sealed class PackageView : IDisposable
 
     private void ShowFolder(PackageFolder folder)
     {
+        ClosePreview();
         SelectedFolder = folder;
         SelectedItem = -1;
         ResetListScroll = true;
@@ -250,7 +384,7 @@ internal sealed class PackageView : IDisposable
             if (!parent.Expanded)
             {
                 parent.Expanded = true;
-                VisibleFoldersDirty = true;
+                VisibleRowsDirty = true;
             }
         }
     }
@@ -261,6 +395,14 @@ internal sealed class PackageView : IDisposable
 
         using var pane = ui.Node().Expand().FlowDir(Axis.Y).Enter();
         ui.DrawBackground(Theme.AppSoft);
+
+        // A selected file fills the pane with its viewer; the toolbar only serves the folder listing
+        if (Preview != null)
+        {
+            Preview.Build(ui);
+            return;
+        }
+
         BuildToolbar(ui);
 
         if (Mode == ContentMode.List)
@@ -466,9 +608,14 @@ internal sealed class PackageView : IDisposable
         ItemIcon(ui, entry, size);
     }
 
-    public void Dispose() => Previews?.Dispose();
+    public void Dispose()
+    {
+        Previews?.Dispose();
+        ClosePreview();
+        PreviewThread?.Stop();
+    }
 
-    public bool IsReady => Previews == null || !Previews.Busy;
+    public bool IsReady => (Previews == null || !Previews.Busy) && (Preview == null || Preview.IsReady);
 
     /// <summary>Folder icon for null, otherwise the asset type icon of the entry.</summary>
     private void ItemIcon(Ui ui, PackageEntry? entry, float size)

@@ -329,14 +329,17 @@ internal sealed class ViewerApp : UiApp
     }
 
     /// <summary>Viewer for a parsed resource, each on its own render thread, or null to list its blocks.</summary>
-    private TextureView? CreateViewer(Resource resource)
+    private TextureView? CreateViewer(Resource resource) => CreateViewer(resource, null);
+
+    /// <summary>Viewer for a parsed resource, on the given render thread or a thread of its own.</summary>
+    private TextureView? CreateViewer(Resource resource, RenderThread? thread)
     {
         if (resource.ResourceType != ResourceType.Texture)
         {
             return null;
         }
 
-        return new TextureView(TakeRenderThread(), resource);
+        return new TextureView(thread ?? TakeRenderThread(), resource);
     }
 
     private void CloseTab(int index)
@@ -393,6 +396,7 @@ internal sealed class ViewerApp : UiApp
             GridMode = StartInGrid,
             OpenEntry = entry => OpenEntry(package, entry),
             StartRenderThread = TakeRenderThread,
+            CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, thread)),
         };
 
         if (StartFolder != null)

@@ -21,6 +21,8 @@ internal sealed unsafe class RenderThread : IDisposable
     private readonly List<RenderClient> Views = [];
     private readonly List<RenderClient> Pending = [];
     private volatile bool finished;
+    private volatile bool keepAlive;
+    private volatile bool stopping;
 
     private static readonly Lock BindingsLock = new();
     private static bool BindingsLoaded;
@@ -50,6 +52,16 @@ internal sealed unsafe class RenderThread : IDisposable
             Pending.Add(view);
         }
 
+        Signal();
+    }
+
+    /// <summary>Keeps the thread running while it has no clients, for a pane that swaps one view for the next.</summary>
+    public void KeepAlive() => keepAlive = true;
+
+    /// <summary>Ends the thread once its clients closed, also when kept alive.</summary>
+    public void Stop()
+    {
+        stopping = true;
         Signal();
     }
 
@@ -97,7 +109,7 @@ internal sealed unsafe class RenderThread : IDisposable
     {
         var hadViews = false;
 
-        while (!hadViews || Views.Count > 0)
+        while (Views.Count > 0 || !(stopping || (hadViews && !keepAlive)))
         {
             Work.WaitOne();
 

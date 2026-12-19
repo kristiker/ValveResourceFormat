@@ -15,6 +15,9 @@ internal sealed class FileView : IDisposable
     private string[] InfoLines = [];
 
     public PackageEntry Entry { get; }
+
+    /// <summary>Full path of the entry in its package.</summary>
+    public string Path { get; }
     public Resource? Resource { get; private set; }
     public string? Error { get; private set; }
     public double LoadMilliseconds { get; private set; }
@@ -32,6 +35,7 @@ internal sealed class FileView : IDisposable
     public FileView(Package package, PackageEntry entry, Action wake, Func<Resource, IResourceViewer?> createViewer)
     {
         Entry = entry;
+        Path = entry.GetFullPath();
         CreateViewer = createViewer;
         var thread = new Thread(() => Load(package, wake))
         {
@@ -48,7 +52,7 @@ internal sealed class FileView : IDisposable
         try
         {
             package.ReadEntry(Entry, out byte[] bytes);
-            var resource = new Resource { FileName = Entry.GetFullPath() };
+            var resource = new Resource { FileName = Path };
             resource.Read(new MemoryStream(bytes));
             Resource = resource;
             InfoLines = CreateInfoLines(resource);
