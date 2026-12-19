@@ -124,7 +124,22 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
                 });
             }
         }
+    }
 
+    protected override bool HasWireframeControl => false;
+
+    protected override void BuildDisplayExtra(Ui ui)
+    {
+        if (Sidebar.Checkbox(ui, "Show Render Bounds", ref ShowBounds))
+        {
+            var show = ShowBounds;
+            Post(() => Selection.Select(show ? Node : null));
+        }
+    }
+
+    // Under the display section, as in Source 2 Viewer
+    protected override void BuildSceneSidebarMiddle(Ui ui)
+    {
         using (Sidebar.Section(ui, "Playback"))
         {
             if (Sidebar.Dropdown(ui, "Mode", PlaybackModes, ref PlaybackMode, ref PlaybackModeOpen))
@@ -181,12 +196,6 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
             {
                 var speed = Speed;
                 Post(() => Node!.FrametimeMultiplier = speed);
-            }
-
-            if (Sidebar.Checkbox(ui, "Show Render Bounds", ref ShowBounds))
-            {
-                var show = ShowBounds;
-                Post(() => Selection.Select(show ? Node : null));
             }
 
             if (ConstantScreenSize && Sidebar.SliderContinuous(ui, "Point Size", string.Empty, ref PointSizeSlider))

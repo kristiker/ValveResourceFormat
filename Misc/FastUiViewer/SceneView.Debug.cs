@@ -69,8 +69,9 @@ internal abstract partial class SceneView
     protected void ListToolsVisibility()
     {
         var labels = ToolsVisibility.GetCollisionLabels(Scene.AllNodes);
-        // Collision is hidden until checked and folded until opened
-        var collision = labels.Length > 0 ? new CheckTree(labels, static _ => false, foldGroups: true) : null;
+        // Collision starts as shown, which is hidden unless the view drew it, and folded until opened
+        var shown = Tools.ShownCollision.Count > 0;
+        var collision = labels.Length > 0 ? new CheckTree(labels, _ => shown, foldGroups: true) : null;
         var hasToolsShapes = Scene.AllNodes.Any(static node => node is ShapeSceneNode { ToolsMaterial: not null });
 
         DebugInfo = CreateDebugChoices(collision, hasToolsShapes);
@@ -192,8 +193,11 @@ internal abstract partial class SceneView
             changed = collision.Build(ui);
         }
 
-        // Outside the box, as in Source 2 Viewer
-        changed |= Sidebar.Checkbox(ui, "Opaque Collision", ref OpaqueCollision);
+        // Outside the box, and only for maps, as in Source 2 Viewer
+        if (HasMapTools)
+        {
+            changed |= Sidebar.Checkbox(ui, "Opaque Collision", ref OpaqueCollision);
+        }
 
         if (changed)
         {

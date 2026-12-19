@@ -245,6 +245,8 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
             Particles.Count > 0,
             [.. controller.PoseParameters.Select(parameter => new RangeControl(parameter.Name, parameter.Min, parameter.Max, controller.GetPoseParameter(parameter.Name)))],
             [.. model.FlexControllers.Select(static flex => new RangeControl(flex.Name, flex.Min, flex.Max, Math.Clamp(0f, flex.Min, flex.Max)))]);
+
+        ListToolsVisibility();
     }
 
     private static int FindActiveChoice(BodyGroup group, ICollection<string> active)
@@ -580,7 +582,13 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
         var cycleFrames = CycleFrames;
 
-        if (cycleFrames > 0)
+        // Shown disabled while nothing plays, so the controls below keep their place as in Source 2 Viewer
+        if (cycleFrames == 0)
+        {
+            var none = 0f;
+            Sidebar.SliderContinuous(ui, "Animation Frame", string.Empty, ref none, enabled: false);
+        }
+        else
         {
             if (FrameTexts.Length != cycleFrames + 1)
             {
@@ -610,7 +618,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
         BuildRootMotion(ui);
 
-        if (AdditiveAvailable && Sidebar.Checkbox(ui, "Additive (over bind pose)", ref Additive))
+        if (Sidebar.Checkbox(ui, "Additive (over bind pose)", ref Additive, AdditiveAvailable))
         {
             var additive = Additive;
             Post(() => Node!.AnimationController.ApplyAdditive = additive);

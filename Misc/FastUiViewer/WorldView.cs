@@ -635,6 +635,8 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
 
     protected override bool HasDisplayControls => false;
 
+    protected override bool HasMapTools => true;
+
     protected override bool HasToolsToggle => Loaded != null;
 
     protected override void BuildLayerSections(Ui ui) => BuildLayers(ui, "World Layers");

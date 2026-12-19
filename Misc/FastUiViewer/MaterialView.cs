@@ -316,7 +316,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
 
     private static string FormatValue(float value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 
-    private static string FormatHeading(string heading) => heading.Length == 0 ? "Parameters" : heading;
+    private static string FormatHeading(string heading) => heading.ToUpperInvariant();
 
     private static string NormalizeParameterName(string name)
     {
@@ -435,19 +435,39 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
             }
 
             BuildRenderColor(ui);
+
+            // Parameters without a group follow the render mesh, as in Source 2 Viewer
+            for (var i = 0; i < loaded.Groups.Length; i++)
+            {
+                if (loaded.Groups[i].Heading.Length == 0)
+                {
+                    using var id = ui.PushId(i);
+                    BuildParameters(ui, loaded.Groups[i]);
+                }
+            }
         }
 
         for (var i = 0; i < loaded.Groups.Length; i++)
         {
-            using var id = ui.PushId(i);
             var group = loaded.Groups[i];
-            using var section = Sidebar.Section(ui, group.Heading);
 
-            for (var j = 0; j < group.Rows.Length; j++)
+            if (group.Heading.Length == 0)
             {
-                using var rowId = ui.PushId(j);
-                BuildParameter(ui, group.Rows[j]);
+                continue;
             }
+
+            using var id = ui.PushId(i);
+            using var section = Sidebar.Section(ui, group.Heading);
+            BuildParameters(ui, group);
+        }
+    }
+
+    private void BuildParameters(Ui ui, ParamGroup group)
+    {
+        for (var j = 0; j < group.Rows.Length; j++)
+        {
+            using var rowId = ui.PushId(j);
+            BuildParameter(ui, group.Rows[j]);
         }
     }
 

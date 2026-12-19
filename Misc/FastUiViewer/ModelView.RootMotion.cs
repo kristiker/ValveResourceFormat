@@ -27,7 +27,7 @@ internal sealed partial class ModelView
             ShowRootMotion = RootMotionAvailable;
         }
 
-        if (RootMotionAvailable && Sidebar.Checkbox(ui, "Show Root Motion", ref ShowRootMotion))
+        if (Sidebar.Checkbox(ui, "Show Root Motion", ref ShowRootMotion, RootMotionAvailable))
         {
             var show = ShowRootMotion;
             Post(() =>

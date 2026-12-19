@@ -316,10 +316,10 @@ internal static class Sidebar
     }
 
     /// <summary>A checkbox with its label to the right, toggled by a click or by Enter or Space while focused; returns true when it was toggled.</summary>
-    public static bool Checkbox(Ui ui, string label, ref bool value)
+    public static bool Checkbox(Ui ui, string label, ref bool value, bool enabled = true)
     {
         var row = ui.Node().ExpandWidth().Height(22).Gap(8).AlignContentY(0.5f);
-        var changed = row.OnActivate();
+        var changed = enabled && row.OnActivate();
 
         if (changed)
         {
@@ -337,11 +337,11 @@ internal static class Sidebar
         }
         else
         {
-            box.Background(Theme.AppSoft, 3).Border(row.OnHover() ? Theme.ContrastSoft : Theme.Border, 1, 3);
+            box.Background(Theme.AppSoft, 3).Border(enabled && row.OnHover() ? Theme.ContrastSoft : Theme.Border, 1, 3);
         }
 
         ui.SetFont(BodyFont);
-        ui.Text(label).TextColor(Theme.Contrast);
+        ui.Text(label).TextColor(enabled ? Theme.Contrast : Theme.ContrastSoft);
         return changed;
     }
 
@@ -389,12 +389,21 @@ internal static class Sidebar
     /// A label, a slider over 0 to 1 without ticks and the current value's text on one line; returns true while
     /// dragged, with <paramref name="value"/> following the cursor.
     /// </summary>
-    public static bool SliderContinuous(Ui ui, string label, string valueText, ref float value)
+    public static bool SliderContinuous(Ui ui, string label, string valueText, ref float value, bool enabled = true)
     {
         using var row = LabeledRow(ui, label);
-        var dragged = SliderBar(ui, ui.Node().ExpandWidth().Height(18), ref value);
+        var slider = ui.Node().ExpandWidth().Height(18);
+        var dragged = enabled ? SliderBar(ui, slider, ref value) : DisabledSliderBar(ui, slider);
         ValueText(ui, valueText);
         return dragged;
+    }
+
+    /// <summary>The track of a slider that cannot be moved, without a thumb.</summary>
+    private static bool DisabledSliderBar(Ui ui, Node slider)
+    {
+        var width = slider.Rect.Width > 0 ? slider.Rect.Width / ui.Scale : Width / 2;
+        slider.FillRect(SliderInset, 8, width - (2 * SliderInset), 3, Theme.Border, 1.5f);
+        return false;
     }
 
     /// <summary>A slider's value at the end of its line, in a fixed width so the track does not move.</summary>

@@ -291,8 +291,22 @@ internal abstract partial class SceneView : RenderView
     {
     }
 
+    /// <summary>Whether the sidebar has the render section with Show Wireframe, which particle views leave out as Source 2 Viewer does.</summary>
+    protected virtual bool HasWireframeControl => ShowsSceneControls;
+
+    /// <summary>Adds the view's own checkboxes at the end of the display section.</summary>
+    protected virtual void BuildDisplayExtra(Ui ui)
+    {
+    }
+
     /// <summary>Whether the sidebar has the background and grid section, which map views leave out as Source 2 Viewer does.</summary>
     protected virtual bool HasDisplayControls => true;
+
+    /// <summary>
+    /// Whether the collision and Auto Vis Groups trees are a map's: under the render section and with Opaque Collision,
+    /// rather than above it after the view's own sections.
+    /// </summary>
+    protected virtual bool HasMapTools => false;
 
     /// <summary>Whether Show Tools is a toolbar toggle rather than a debug checkbox.</summary>
     protected virtual bool HasToolsToggle => false;
@@ -320,7 +334,12 @@ internal abstract partial class SceneView : RenderView
 #endif
         BuildSceneSidebar(ui);
 
-        if (ShowsSceneControls)
+        if (!HasMapTools && DebugInfo is { } ownDebug)
+        {
+            BuildToolsVisibility(ui, ownDebug);
+        }
+
+        if (HasWireframeControl)
         {
             using (Sidebar.Section(ui, "Render"))
             {
@@ -334,7 +353,7 @@ internal abstract partial class SceneView : RenderView
 
         BuildLayerSections(ui);
 
-        if (DebugInfo is { } debug)
+        if (HasMapTools && DebugInfo is { } debug)
         {
             BuildToolsVisibility(ui, debug);
         }
@@ -375,6 +394,8 @@ internal abstract partial class SceneView : RenderView
                 var grid = ShowGrid;
                 Post(() => ToolsPass!.ShowGrid = grid);
             }
+
+            BuildDisplayExtra(ui);
         }
     }
 
