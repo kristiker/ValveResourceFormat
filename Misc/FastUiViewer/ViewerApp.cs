@@ -77,7 +77,18 @@ internal sealed class ViewerApp : UiApp
     public override string Title => "Source 2 Viewer";
     public override uint ClearColor => Theme.App;
     public override bool CustomTitleBar => true;
-    public override bool IsReady => Tabs.TrueForAll(static tab => (tab.Package == null || tab.Package.Done) && (tab.File == null || tab.File.IsReady) && (tab.View == null || tab.View.IsReady));
+    public override bool IsReady => Tabs.TrueForAll(static tab => IsTabReady(tab));
+
+    private static bool IsTabReady(Tab tab)
+    {
+        // A loaded package gets its view, and with it the start selection, on the next build
+        if (tab.Package != null && (!tab.Package.Done || (tab.Package.Error == null && tab.View == null)))
+        {
+            return false;
+        }
+
+        return (tab.File == null || tab.File.IsReady) && (tab.View == null || tab.View.IsReady);
+    }
 
     public override void Prepare(IReadOnlyList<string> args, Action wake)
     {
@@ -120,6 +131,7 @@ internal sealed class ViewerApp : UiApp
         Sidebar.SmallFont = SmallFont;
         Sidebar.BodyFont = font;
         Icons = new IconSet(font.Atlas);
+        Sidebar.Icons = Icons;
         Icons.Register("CaptionMinimize", MinimizeSvg);
         Icons.Register("CaptionMaximize", MaximizeSvg);
         Icons.Register("CaptionRestore", RestoreSvg);

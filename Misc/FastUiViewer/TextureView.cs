@@ -17,8 +17,37 @@ internal sealed class TextureView : RenderView
     private const float MaxScale = 64;
     private const float ZoomStep = 1.2f;
 
-    private static readonly string[] ChannelNames = ["RGB", "RGBA", "R", "G", "B", "A"];
-    private static readonly ChannelMapping[] ChannelOptions = [ChannelMapping.RGB, ChannelMapping.RGBA, ChannelMapping.R, ChannelMapping.G, ChannelMapping.B, ChannelMapping.A];
+    /// <summary>Channel split modes of texture_decode: none, RGB beside alpha, and each channel apart.</summary>
+    private enum ChannelSplitting
+    {
+        None,
+        Alpha,
+        FourChannels,
+    }
+
+    private static readonly (ChannelMapping Channels, ChannelSplitting Split)[] ChannelOptions =
+    [
+        (ChannelMapping.R, ChannelSplitting.None),
+        (ChannelMapping.G, ChannelSplitting.None),
+        (ChannelMapping.B, ChannelSplitting.None),
+        (ChannelMapping.RGB, ChannelSplitting.None),
+        (ChannelMapping.RGBA, ChannelSplitting.None),
+        (ChannelMapping.A, ChannelSplitting.None),
+        (ChannelMapping.RGBA, ChannelSplitting.Alpha),
+        (ChannelMapping.RGBA, ChannelSplitting.FourChannels),
+    ];
+
+    private static readonly string[] ChannelNames =
+    [
+        "Red",
+        "Green",
+        "Blue",
+        "RGB (Opaque)",
+        "RGBA (Transparent)",
+        "Alpha",
+        "RGB | A (Separate channels)",
+        "R | G | B | A (Separate channels)",
+    ];
     private static readonly string[] FilteringNames = ["Point", "Linear"];
 
     private readonly Resource Resource;
@@ -29,6 +58,7 @@ internal sealed class TextureView : RenderView
 
     // Sidebar state on the UI thread
     private int ChannelIndex;
+    private bool ChannelsOpen;
     private int Mip;
     private int FilteringIndex;
 
@@ -44,6 +74,7 @@ internal sealed class TextureView : RenderView
     private Vector2 RenderPosition;
     private float RenderScale;
     private ChannelMapping RenderChannels = ChannelMapping.RGB;
+    private ChannelSplitting RenderSplit;
     private int RenderMip;
     private bool RenderLinear;
     private bool? AppliedLinear;
@@ -69,7 +100,7 @@ internal sealed class TextureView : RenderView
             MipNames[i] = string.Create(CultureInfo.InvariantCulture, $"{width} x {height}");
         }
 
-        ChannelIndex = Math.Max(0, Array.IndexOf(ChannelOptions, GetDefaultChannels(resource, data, preview: false)));
+        ChannelIndex = Array.IndexOf(ChannelOptions, (GetDefaultChannels(resource, data, preview: false), ChannelSplitting.None));
         var info = new List<(string, string)>
         {
             ("Size", MipNames[0]),
@@ -102,7 +133,14 @@ internal sealed class TextureView : RenderView
 
         using (Sidebar.Section(ui, "VIEW"))
         {
-            var changed = Sidebar.Segmented(ui, "Channels", ChannelNames, ref ChannelIndex);
+            var changed = Sidebar.Dropdown(ui, "Channels", ChannelNames, ref ChannelIndex, ref ChannelsOpen);
+
+            if (changed)
+            {
+                // Split modes change the size of the laid out image
+                Fit();
+            }
+
             changed |= Sidebar.Segmented(ui, "Filtering", FilteringNames, ref FilteringIndex);
 
             if (MipCount > 1)
@@ -115,6 +153,36 @@ internal sealed class TextureView : RenderView
                 Invalidate();
             }
         }
+    }
+
+    /// <summary>Size of the image laid out for display, with split channels side by side along its shorter axis.</summary>
+    private Vector2 LayoutSize
+    {
+        get
+        {
+            var count = 1 << (int)ChannelOptions[ChannelIndex].Split;
+
+            if (ImageSize.X > ImageSize.Y)
+            {
+                return ImageSize * new Vector2(1, count);
+            }
+
+            return ImageSize * new Vector2(count, 1);
+        }
+    }
+
+    /// <summary>Centres the image at no more than its size while the view is fitted.</summary>
+    private void Fit()
+    {
+        if (!Fitted || ViewSize.X <= 0)
+        {
+            return;
+        }
+
+        var size = LayoutSize;
+        var fit = MathF.Min(ViewSize.X / size.X, ViewSize.Y / size.Y);
+        Scale = MathF.Min(1, fit);
+        Position = Vector2.Round(((size * Scale) - ViewSize) / 2);
     }
 
     protected override void HandleInput(Ui ui, Node node)
@@ -165,12 +233,7 @@ internal sealed class TextureView : RenderView
             changed = true;
         }
 
-        if (Fitted && ViewSize.X > 0)
-        {
-            var fit = MathF.Min(ViewSize.X / ImageSize.X, ViewSize.Y / ImageSize.Y);
-            Scale = MathF.Min(1, fit);
-            Position = Vector2.Round(((ImageSize * Scale) - ViewSize) / 2);
-        }
+        Fit();
 
         if (changed)
         {
@@ -224,7 +287,7 @@ internal sealed class TextureView : RenderView
     {
         RenderPosition = Position;
         RenderScale = Scale;
-        RenderChannels = ChannelOptions[ChannelIndex];
+        (RenderChannels, RenderSplit) = ChannelOptions[ChannelIndex];
         RenderMip = Mip;
         RenderLinear = FilteringIndex == 1;
     }
@@ -270,7 +333,7 @@ internal sealed class TextureView : RenderView
         shader.SetUniform("g_nSelectedCubeFace", 0);
         shader.SetUniform("g_nSelectedChannels", RenderChannels.PackedValue);
         shader.SetUniform("g_bVisualizeTiling", false);
-        shader.SetUniform("g_nChannelSplitMode", 0);
+        shader.SetUniform("g_nChannelSplitMode", (int)RenderSplit);
         shader.SetUniform("g_nCubemapProjectionType", 0);
         shader.SetUniform("g_nDecodeFlags", (int)DecodeFlags);
 

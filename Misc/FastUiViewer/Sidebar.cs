@@ -11,6 +11,8 @@ internal static class Sidebar
     public static Font SmallFont { get; set; } = null!;
     public static Font BodyFont { get; set; } = null!;
 
+    public static IconSet Icons { get; set; } = null!;
+
     /// <summary>Starts the sidebar column; build an optional <see cref="FileHeader"/> and then <see cref="BeginControls"/> inside it.</summary>
     public static NodeScope Begin(Ui ui)
         => ui.Node().Width(Width).ExpandHeight().FlowDir(Axis.Y).Background(Theme.AppMiddle).Enter();
@@ -87,6 +89,75 @@ internal static class Sidebar
 
             using var scope = segment.Enter();
             ui.Text(options[i]).TextColor(active ? Theme.Contrast : Theme.ContrastSoft);
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// A label above a box showing the selected option, which opens the options in a list over the view; returns true
+    /// when the selection changed. The caller keeps <paramref name="open"/> between frames.
+    /// </summary>
+    public static bool Dropdown(Ui ui, string label, ReadOnlySpan<string> options, ref int selected, ref bool open)
+    {
+        Label(ui, label);
+        ui.SetFont(BodyFont);
+
+        var field = ui.Node().ExpandWidth().Height(ControlHeight).PaddingX(8).AlignContentY(0.5f).Background(Theme.AppSoft, 4);
+        field.Border(open ? Theme.Accent : Theme.Border, 1, 4);
+
+        if (field.OnClick())
+        {
+            open = !open;
+        }
+
+        using (field.Enter())
+        {
+            ui.Text(options[selected]).ExpandWidth().TextColor(Theme.Contrast);
+            ui.Node(10, 10).Image(Icons.Get("ChevronDown", (int)ui.Px(10)), Theme.ContrastSoft);
+        }
+
+        if (!open || field.Rect.Width == 0)
+        {
+            return false;
+        }
+
+        var rect = field.Rect;
+        var list = ui.Overlay(new Vector2(rect.X, rect.Bottom + ui.Px(2))).Width(rect.Width / ui.Scale).FlowDir(Axis.Y).Padding(3)
+            .Background(Theme.AppMiddle, 4).Border(Theme.Border, 1, 4).Shadow(0x80000000, 12, 4, 4);
+        var changed = false;
+
+        using (list.Enter())
+        {
+            for (var i = 0; i < options.Length; i++)
+            {
+                var option = ui.Node().ExpandWidth().Height(ControlHeight).PaddingX(6).AlignContentY(0.5f);
+
+                if (i == selected)
+                {
+                    option.Background(Theme.HoverAccent, 3);
+                }
+                else if (option.OnHover())
+                {
+                    option.Background(Theme.Border, 3);
+                }
+
+                if (option.OnClick())
+                {
+                    changed = i != selected;
+                    selected = i;
+                    open = false;
+                }
+
+                using var scope = option.Enter();
+                ui.Text(options[i]).TextColor(Theme.Contrast);
+            }
+        }
+
+        // A press anywhere else dismisses the list, as it does in a native combo box
+        if (ui.Input.MousePressed && !list.Rect.Contains(ui.Input.MouseX, ui.Input.MouseY) && !rect.Contains(ui.Input.MouseX, ui.Input.MouseY))
+        {
+            open = false;
         }
 
         return changed;
