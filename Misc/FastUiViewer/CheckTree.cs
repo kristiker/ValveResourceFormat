@@ -13,7 +13,7 @@ namespace FastUi;
 /// </summary>
 internal sealed class CheckTree
 {
-    private const float Indent = 16;
+    private const float Indent = 14;
     private const float ArrowSize = 10;
 
     /// <summary>Every node in display order, a parent before its children.</summary>
@@ -233,6 +233,8 @@ internal sealed class CheckTree
         }
 #endif
 
+        // Rows sit closer than the section's other controls
+        using var rows = ui.Node().ExpandWidth().FlowDir(Axis.Y).Gap(1).Enter();
         var i = 0;
 
         while (i < Paths.Length)
@@ -252,7 +254,7 @@ internal sealed class CheckTree
             {
                 if (hasArrowColumn)
                 {
-                    var arrow = ui.Node(Indent, 22).AlignContent(0.5f);
+                    var arrow = ui.Node(Indent, 18).AlignContent(0.5f);
 
                     if (hasChildren)
                     {
@@ -268,7 +270,7 @@ internal sealed class CheckTree
 
                 var value = Checked[i];
 
-                if (Sidebar.Checkbox(ui, Labels[i], ref value))
+                if (Sidebar.Checkbox(ui, Labels[i], ref value, compact: true))
                 {
                     SetChecked(i, value);
                     changed = true;

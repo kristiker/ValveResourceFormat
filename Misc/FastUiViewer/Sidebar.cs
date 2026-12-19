@@ -7,8 +7,8 @@ namespace FastUi;
 /// <summary>Controls for the sidebar of a viewer: titled sections of small labels, pill segmented choices and tick sliders.</summary>
 internal static class Sidebar
 {
-    public const float Width = 300;
-    public const float ControlHeight = 26;
+    public const float Width = 240;
+    public const float ControlHeight = 24;
     private const float SliderInset = 6;
 
     /// <summary>Fonts for captions and labels, and for values, set once at startup.</summary>
@@ -23,7 +23,7 @@ internal static class Sidebar
 
     /// <summary>Starts the scrolling list of sections under the header.</summary>
     public static NodeScope BeginControls(Ui ui)
-        => ui.Node().ExpandWidth().ExpandHeight().FlowDir(Axis.Y).Padding(14, 12).Gap(18).ScrollY().Enter();
+        => ui.Node().ExpandWidth().ExpandHeight().FlowDir(Axis.Y).Padding(10, 8).Gap(12).ScrollY().Enter();
 
     /// <summary>
     /// The previewed file's icon and name pinned above the controls with an accent underline, for previews that have
@@ -50,7 +50,7 @@ internal static class Sidebar
         // A rounded box with the title set into its top border, as group boxes are drawn in Source 2 Viewer
         // The border colour is close to the lighter page background, so boxes on pages get a stronger one
         var border = background == null ? Theme.Border : Rgba.WithAlpha(Theme.ContrastSoft, 0.4f);
-        var section = ui.Node().ExpandWidth().FlowDir(Axis.Y).Gap(6).Padding(10, 8).PaddingTop(16).Border(border, 1, 6);
+        var section = ui.Node().ExpandWidth().FlowDir(Axis.Y).Gap(4).Padding(8, 6).PaddingTop(14).Border(border, 1, 6);
         var scope = section.Enter();
 #if DEBUG
         ControlProbe.EnterSection(title);
@@ -357,9 +357,11 @@ internal static class Sidebar
     }
 
     /// <summary>A checkbox with its label to the right, toggled by a click or by Enter or Space while focused; returns true when it was toggled.</summary>
-    public static bool Checkbox(Ui ui, string label, ref bool value, bool enabled = true)
+    /// <param name="compact">Whether to draw a smaller row, for long lists such as layer trees.</param>
+    public static bool Checkbox(Ui ui, string label, ref bool value, bool enabled = true, bool compact = false)
     {
-        var row = ui.Node().ExpandWidth().Height(22).Gap(8).AlignContentY(0.5f);
+        var (rowHeight, boxSize, gap) = compact ? (18, 14, 6) : (20, 16, 8);
+        var row = ui.Node().ExpandWidth().Height(rowHeight).Gap(gap).AlignContentY(0.5f);
         var changed = enabled && row.OnActivate();
 
         if (changed)
@@ -375,13 +377,14 @@ internal static class Sidebar
 #endif
 
         using var scope = row.Enter();
-        var box = ui.Node(16, 16).AlignContent(0.5f);
+        var box = ui.Node(boxSize, boxSize).AlignContent(0.5f);
 
         if (value)
         {
             box.Background(enabled ? Theme.Accent : Theme.Disabled, 3);
             using var check = box.Enter();
-            ui.Node(12, 12).Image(Icons.Get("Check", (int)ui.Px(12)), enabled ? Theme.Contrast : Theme.AppMiddle);
+            var checkSize = boxSize - 4;
+            ui.Node(checkSize, checkSize).Image(Icons.Get("Check", (int)ui.Px(checkSize)), enabled ? Theme.Contrast : Theme.AppMiddle);
         }
         else
         {
