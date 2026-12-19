@@ -6,6 +6,7 @@ using FastUi.Automation;
 using ValveResourceFormat.Renderer.Entities;
 using ValveResourceFormat.Renderer.World;
 using ValveResourceFormat.ResourceTypes;
+using ValveResourceFormat.Utils;
 using ValveKeyValue;
 
 namespace FastUi;
@@ -353,6 +354,21 @@ internal sealed partial class WorldView
 
         return instance;
     }
+
+    /// <summary>Moves the camera at once to frame an entity: its node, or a small box at its origin.</summary>
+    public Task<JsonObject> AutomationFrameEntity(int id) => AutomationOnRender(() =>
+    {
+        var row = RowById(id);
+
+        if (Renderer.FindNode(row.Data) is { } node)
+        {
+            return FrameCamera(node.BoundingBox.Transform(node.Scene.ToViewerWorld));
+        }
+
+        // Point entities without a model, framed as a box of a player's size
+        var extent = new Vector3(32f);
+        return FrameCamera(new AABB(row.Position - extent, row.Position + extent));
+    });
 
     /// <summary>Plays, pauses or stops the world, as the toolbar does.</summary>
     public Task<JsonObject> AutomationSetSimulation(string state) => AutomationOnRender(() =>

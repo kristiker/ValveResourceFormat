@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FastUi.Automation;
 using SkiaSharp;
+using ValveResourceFormat.Utils;
 using ValvePak;
 using ValveResourceFormat.IO;
 
@@ -125,6 +126,10 @@ internal sealed partial class ViewerApp
             Schema([TabArgument, ("id", "integer", "Entity id.", true), ("output", "string", "Output name from get_entity, such as OnTrigger.", true), ("value", "string", "Value for connections without their own parameter.", false)]),
             async (arguments, cancellation) => Reply(await (await WaitForWorld(arguments, cancellation).ConfigureAwait(false))
                 .AutomationFireOutput(RequiredInt(arguments, "id"), RequiredString(arguments, "output"), (string?)arguments["value"]).ConfigureAwait(false))),
+        new("frame", "Move the camera of a 3D tab at once to frame an entity of a map or a box, or the whole scene with neither.",
+            Schema([TabArgument, ("entity", "integer", "Entity id.", false), ("min", "array", "One corner of a world box, with 'max'.", false), ("max", "array", "Opposite corner of the box.", false)]), Frame),
+        new("set_viewport", "Render a tab at an exact pixel size, capped to its viewport, so screenshots of two builds compare. Pass no size to follow the window again.",
+            Schema([TabArgument, ("width", "integer", "Render width in pixels.", false), ("height", "integer", "Render height in pixels.", false)]), SetViewport),
         new("reload_shaders", "Recompile the shaders of a 3D tab from the source tree. Saving a shader file already reloads them.", Schema([TabArgument]), ReloadShaders),
     ];
 
@@ -642,6 +647,58 @@ internal sealed partial class ViewerApp
         }
 
         return Reply(new JsonObject { ["time"] = Math.Round(await view.AutomationUptime().ConfigureAwait(false), 4) });
+    }
+
+    private async Task<JsonObject> Frame(JsonObject arguments, CancellationToken cancellation)
+    {
+        var min = ReadVector(arguments, "min");
+        var max = ReadVector(arguments, "max");
+
+        if ((min == null) != (max == null))
+        {
+            throw new ToolException("Pass both 'min' and 'max'.");
+        }
+
+        if ((int?)arguments["entity"] is { } id)
+        {
+            if (min != null)
+            {
+                throw new ToolException("Pass 'entity' or a box, not both.");
+            }
+
+            return Reply(await (await WaitForWorld(arguments, cancellation).ConfigureAwait(false)).AutomationFrameEntity(id).ConfigureAwait(false));
+        }
+
+        AABB? box = null;
+
+        if (min is { } low && max is { } high)
+        {
+            box = new AABB(Vector3.Min(low, high), Vector3.Max(low, high));
+        }
+
+        var view = await WaitForScene(arguments, cancellation).ConfigureAwait(false);
+        return Reply(await view.AutomationFrame(box).ConfigureAwait(false));
+    }
+
+    private async Task<JsonObject> SetViewport(JsonObject arguments, CancellationToken cancellation)
+    {
+        var width = (int?)arguments["width"];
+        var height = (int?)arguments["height"];
+
+        if ((width == null) != (height == null) || width < 1 || height < 1)
+        {
+            throw new ToolException("Pass a positive 'width' and 'height', or neither to follow the window.");
+        }
+
+        var view = await OnUi(() => ViewerOf(FindTab(arguments)) as RenderView).ConfigureAwait(false) ?? throw new ToolException("The tab renders no view.");
+        view.AutomationSetViewport(width ?? 0, height ?? 0);
+
+        // The new size applies at the next layout, and the frame after it renders at that size
+        await view.AutomationNextFrame().WaitAsync(FrameTimeout, cancellation).ConfigureAwait(false);
+        await view.AutomationNextFrame().WaitAsync(FrameTimeout, cancellation).ConfigureAwait(false);
+
+        var (renderWidth, renderHeight) = view.AutomationViewport;
+        return Reply(new JsonObject { ["width"] = renderWidth, ["height"] = renderHeight });
     }
 
     private async Task<JsonObject> Pick(JsonObject arguments, CancellationToken cancellation)

@@ -99,6 +99,9 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         var viewRow = ui.Node().Expand().Enter();
         var node = ui.Node().Expand().Clip();
         var rect = node.Rect;
+#if DEBUG
+        rect = FixViewportSize(ui, ref node, rect);
+#endif
         HandleInput(ui, node);
         HandleViewKeys(ui, node, fullscreen);
 

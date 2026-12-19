@@ -68,6 +68,25 @@ internal abstract partial class SceneView
         return (camera.Location, camera.GetQAngle(), picker.Width, picker.Height);
     });
 
+    /// <summary>Moves the camera at once to frame a box, or the whole scene without one.</summary>
+    public Task<JsonObject> AutomationFrame(AABB? box) => AutomationOnRender(() => FrameCamera(box ?? SceneBounds()));
+
+    protected JsonObject FrameCamera(AABB bounds)
+    {
+        var camera = Input!.Camera;
+        var size = bounds.Size * 1.5f;
+        camera.FrameObject(bounds.Center, size.X, size.Z, size.Y);
+        Renderer.Camera.CopyFrom(camera);
+
+        return new JsonObject
+        {
+            ["position"] = AutomationVector(camera.Location),
+            ["angles"] = AutomationVector(camera.GetQAngle()),
+            ["center"] = AutomationVector(bounds.Center),
+            ["size"] = AutomationVector(bounds.Size),
+        };
+    }
+
     /// <summary>Draws frames until the automation clock finished its step, then settles the result.</summary>
     public async Task AutomationRunStep(CancellationToken cancellation)
     {

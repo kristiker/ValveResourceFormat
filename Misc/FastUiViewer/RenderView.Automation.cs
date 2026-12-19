@@ -8,6 +8,39 @@ internal abstract partial class RenderView
 {
     private readonly ConcurrentQueue<TaskCompletionSource> FrameWaiters = new();
 
+    // Render size automation asked for, in pixels; zero follows the window
+    private volatile int FixedWidth;
+    private volatile int FixedHeight;
+
+    /// <summary>Renders at an exact size, capped to the viewport, or follows the window again with zeros.</summary>
+    public void AutomationSetViewport(int width, int height)
+    {
+        FixedWidth = width;
+        FixedHeight = height;
+    }
+
+    /// <summary>The render size of the last layout, which a fixed size caps to the viewport.</summary>
+    public (int Width, int Height) AutomationViewport => (RequestedWidth, RequestedHeight);
+
+    /// <summary>Shrinks the viewport node to the fixed render size, at its top left.</summary>
+    private RectI FixViewportSize(Ui ui, ref Node node, RectI rect)
+    {
+        if (FixedWidth == 0 || rect.Width == 0)
+        {
+            return rect;
+        }
+
+        var width = Math.Min(FixedWidth, rect.Width);
+        var height = Math.Min(FixedHeight, rect.Height);
+
+        using (node.Enter())
+        {
+            node = ui.Node().Absolute(left: 0, top: 0).Width(width).Height(height).Clip();
+        }
+
+        return node.Rect;
+    }
+
     // Waiters of the frame the render thread draws now
     private readonly List<TaskCompletionSource> RenderingWaiters = [];
 
