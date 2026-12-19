@@ -24,6 +24,11 @@ internal static unsafe partial class AppHost
     /// <summary>Builds every child window, removes closed ones, and returns true when one wants another frame.</summary>
     private static bool RunChildFrames()
     {
+        if (Children.Count == 0)
+        {
+            return false;
+        }
+
         var wantsFrame = false;
 
         for (var i = Children.Count - 1; i >= 0; i--)
