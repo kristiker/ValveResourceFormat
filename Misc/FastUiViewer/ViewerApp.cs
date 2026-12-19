@@ -333,6 +333,17 @@ internal sealed class ViewerApp : UiApp
         ui.Text(title).Width(textWidth).MarginLeft(8).TextColor(Rgba.WithAlpha(Theme.Contrast, t));
     }
 
+    /// <summary>Opens the compiled file of a path named in a resource, if the package has it.</summary>
+    private void OpenPath(PackageTree package, string path)
+    {
+        var compiled = path.EndsWith("_c", StringComparison.Ordinal) ? path : path + "_c";
+
+        if (package.Package!.FindEntry(compiled) is { } entry)
+        {
+            OpenEntry(package, entry);
+        }
+    }
+
     private void OpenEntry(PackageTree package, PackageEntry entry)
     {
         var index = Tabs.FindIndex(tab => tab.File?.Entry == entry);
@@ -366,6 +377,11 @@ internal sealed class ViewerApp : UiApp
         if (resource.ResourceType == ResourceType.Texture)
         {
             return new TextureView(previewThread ?? TakeRenderThread(), resource) { SidebarOnLeft = inTab, HeaderName = headerName, HeaderIcon = headerIcon };
+        }
+
+        if (resource.ResourceType == ResourceType.EntityLump && resource.DataBlock is EntityLump lump)
+        {
+            return new EntityListView(lump, resource.FileName) { OpenFile = file => OpenPath(package, file) };
         }
 
         var vpk = package.Package!;
