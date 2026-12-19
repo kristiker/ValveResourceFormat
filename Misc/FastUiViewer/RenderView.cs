@@ -43,6 +43,11 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
 
     public bool IsReady => (DisplayedTexture != 0 || Error != null) && !IsBusy;
 
+    /// <summary>View shown alone over the whole screen, toggled with F11.</summary>
+    public static RenderView? FullscreenView { get; set; }
+
+    private volatile bool CopyRequested;
+
     /// <summary>Work still running that a screenshot waits for, such as writing a file.</summary>
     protected virtual bool IsBusy => false;
 
@@ -59,8 +64,9 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
         }
 
         using var row = ui.Node().Expand().Enter();
+        var fullscreen = FullscreenView == this;
 
-        if (SidebarOnLeft)
+        if (SidebarOnLeft && !fullscreen)
         {
             BuildSidebarColumn(ui);
         }
@@ -69,19 +75,24 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
         var node = ui.Node().Expand().Clip();
         var rect = node.Rect;
         HandleInput(ui, node);
+        HandleViewKeys(ui, node, fullscreen);
 
         // The toolbar floats over the top of the viewport, which takes the cursor everywhere but on its controls
-        if (HasToolbar)
+        if (HasToolbar && !fullscreen)
         {
             using var viewport = node.Enter();
             using var toolbar = ui.Node().Absolute(left: 8, top: 8, right: 8).Height(28).Gap(6).AlignContentY(0.5f).Enter();
             BuildToolbar(ui);
         }
 
-        BuildBesideViewport(ui);
+        if (!fullscreen)
+        {
+            BuildBesideViewport(ui);
+        }
+
         viewRow.Dispose();
 
-        if (!SidebarOnLeft)
+        if (!SidebarOnLeft && !fullscreen)
         {
             BuildSidebarColumn(ui);
         }
@@ -169,6 +180,51 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
 
     /// <summary>Renders a new frame each time the UI takes the last one, for scenes that move on their own.</summary>
     protected virtual bool Continuous => false;
+
+    /// <summary>Ctrl+C copies the rendered image, F11 shows the view alone over the screen and Escape leaves that.</summary>
+    private void HandleViewKeys(Ui ui, Node node, bool fullscreen)
+    {
+        var input = ui.Input;
+
+        if (ui.TextFocused || !node.OnHover())
+        {
+            return;
+        }
+
+        if (input.CtrlPressed(UiKey.C) && OperatingSystem.IsWindows())
+        {
+            CopyRequested = true;
+            Invalidate();
+        }
+
+        if (input.Keys.Contains(UiKey.F11) || (fullscreen && input.Keys.Contains(UiKey.Escape)))
+        {
+            FullscreenView = fullscreen ? null : this;
+            ui.Window.SetFullscreen(!fullscreen);
+        }
+    }
+
+    /// <summary>Puts the frame just rendered on the clipboard. Call on the render thread.</summary>
+    private static void CopyToClipboard(Framebuffer buffer)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var pixels = new byte[buffer.Width * buffer.Height * 4];
+        GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, buffer.FboHandle);
+        GL.ReadPixels(0, 0, buffer.Width, buffer.Height, PixelFormat.Bgra, PixelType.UnsignedByte, pixels);
+        GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, 0);
+
+        // Some apps read the alpha of a 32 bit bitmap, so make it opaque
+        for (var i = 3; i < pixels.Length; i += 4)
+        {
+            pixels[i] = 255;
+        }
+
+        ClipboardImage.Set(pixels, buffer.Width, buffer.Height);
+    }
 
     /// <summary>Marks the view as needing a new frame, after the state <see cref="Render"/> reads changed.</summary>
     protected void Invalidate()
@@ -324,6 +380,12 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
         }
 
         Render(context, buffer);
+
+        if (CopyRequested)
+        {
+            CopyRequested = false;
+            CopyToClipboard(buffer);
+        }
 
         var fence = GL.FenceSync(SyncCondition.SyncGpuCommandsComplete, WaitSyncFlags.None);
         GL.Flush();

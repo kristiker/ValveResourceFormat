@@ -4,7 +4,7 @@ namespace FastUi;
 
 /// <summary>
 /// Plays input from a text file, one command per line, for recording demos:
-/// <c>wait ms</c>, <c>ready</c>, <c>move x y [ms]</c>, <c>click x y</c>, <c>dclick x y</c>, <c>rclick x y</c>,
+/// <c>wait ms</c>, <c>ready</c>, <c>move x y [ms]</c>, <c>click x y</c>, <c>dclick x y</c>, <c>rclick x y</c>, <c>mclick x y</c>,
 /// <c>drag x1 y1 x2 y2 ms [HeldKey]</c>, <c>rdrag x1 y1 x2 y2 ms [HeldKey]</c>, <c>wheel n [x y]</c>, <c>type text</c>,
 /// <c>key Name [ctrl]</c> and <c>hold Name ms</c>. Coordinates are in logical pixels.
 /// </summary>
@@ -94,7 +94,7 @@ internal sealed class InputScript
             case "move":
                 return Glide(Number(command, 1), Number(command, 2), elapsed, command.Length > 3 ? Number(command, 3) / 1000 : GlideSeconds);
 
-            case "click" or "dclick" or "rclick":
+            case "click" or "dclick" or "rclick" or "mclick":
                 if (!Glide(Number(command, 1), Number(command, 2), elapsed, GlideSeconds))
                 {
                     return false;
@@ -153,6 +153,11 @@ internal sealed class InputScript
                 input.RightDown = true;
                 input.RightPressed = true;
             }
+            else if (kind == "mclick")
+            {
+                input.MiddleDown = true;
+                input.MiddlePressed = true;
+            }
             else
             {
                 input.MouseDown = true;
@@ -169,6 +174,10 @@ internal sealed class InputScript
         {
             input.RightDown = false;
             input.RightReleased = true;
+        }
+        else if (kind == "mclick")
+        {
+            input.MiddleDown = false;
         }
         else
         {

@@ -426,6 +426,7 @@ internal static unsafe class AppHost
                     break;
                 case MouseButton.Middle:
                     Ui.Input.MiddleDown = action == InputAction.Press;
+                    Ui.Input.MiddlePressed |= action == InputAction.Press;
                     break;
                 case MouseButton.Button4 when action == InputAction.Press:
                     Ui.Input.Keys.Add(UiKey.Back);
@@ -496,6 +497,14 @@ internal static unsafe class AppHost
                 Keys.Tab => UiKey.Tab,
                 Keys.Delete => UiKey.Delete,
                 Keys.F5 => UiKey.F5,
+                Keys.F11 => UiKey.F11,
+                Keys.H => UiKey.H,
+                Keys.L => UiKey.L,
+                Keys.R => UiKey.R,
+                Keys.U => UiKey.U,
+                Keys.D0 or Keys.KeyPad0 => UiKey.Zero,
+                Keys.Equal or Keys.KeyPadAdd => UiKey.Plus,
+                Keys.Minus or Keys.KeyPadSubtract => UiKey.Minus,
                 _ => held,
             };
 
@@ -732,6 +741,33 @@ internal static unsafe class AppHost
     private sealed class GlfwHostWindow : IHostWindow
     {
         public bool IsMaximized => GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Maximized);
+
+        private (int X, int Y, int Width, int Height)? Windowed;
+
+        public bool IsFullscreen => Windowed != null;
+
+        public void SetFullscreen(bool fullscreen)
+        {
+            if (fullscreen == IsFullscreen)
+            {
+                return;
+            }
+
+            if (Windowed is { } windowed)
+            {
+                Windowed = null;
+                GLFW.SetWindowMonitor(MainWindow, null, windowed.X, windowed.Y, windowed.Width, windowed.Height, 0);
+                return;
+            }
+
+            GLFW.GetWindowPos(MainWindow, out var x, out var y);
+            GLFW.GetWindowSize(MainWindow, out var width, out var height);
+            Windowed = (x, y, width, height);
+
+            var monitor = GLFW.GetPrimaryMonitor();
+            var mode = GLFW.GetVideoMode(monitor);
+            GLFW.SetWindowMonitor(MainWindow, monitor, 0, 0, mode->Width, mode->Height, mode->RefreshRate);
+        }
 
         public void Minimize() => GLFW.IconifyWindow(MainWindow);
 

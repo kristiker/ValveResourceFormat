@@ -17,6 +17,7 @@ internal sealed class InputState
     public bool RightPressed;
     public bool RightReleased;
     public bool MiddleDown;
+    public bool MiddlePressed;
     public float WheelY;
     public bool Ctrl;
     public bool Shift;
@@ -47,6 +48,7 @@ internal sealed class InputState
         RightPressed = false;
         RightReleased = false;
         DoubleClick = false;
+        MiddlePressed = false;
         WheelY = 0;
         Keys.Clear();
         Typed.Clear();
@@ -92,14 +94,22 @@ internal enum UiKey
     D,
     E,
     F,
+    H,
+    L,
     O,
     Q,
+    R,
     S,
+    U,
     V,
     W,
     X,
     Z,
     F5,
+    F11,
+    Zero,
+    Plus,
+    Minus,
 
     /// <summary>Number of keys, not a key.</summary>
     Count,

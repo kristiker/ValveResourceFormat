@@ -287,6 +287,64 @@ internal abstract partial class SceneView : RenderView
         }
     }
 
+    /// <summary>H or Delete hides the selection or shows it again, U shows all it hid, Escape clears it, Tab cycles performance displays.</summary>
+    private void HandleSceneKeys(InputState input)
+    {
+        var keys = input.Keys;
+
+        if (keys.Contains(UiKey.U) || keys.Contains(UiKey.Delete))
+        {
+            var delete = keys.Contains(UiKey.Delete);
+            Post(() => ToggleHidden(unhideAll: !delete || Selection.IsEmpty));
+        }
+        else if (keys.Contains(UiKey.H))
+        {
+            Post(() => ToggleHidden(unhideAll: false));
+        }
+        else if (keys.Contains(UiKey.Escape) && !Walking)
+        {
+            Post(Selection.Clear);
+        }
+
+        if (keys.Contains(UiKey.Tab))
+        {
+            PerfDisplayIndex = (PerfDisplayIndex + 1) % PerfDisplayNames.Length;
+            ShownPerf = (PerfDisplay)PerfDisplayIndex;
+            Invalidate();
+        }
+    }
+
+    /// <summary>Nodes hidden with H or Delete, which can no longer be picked to show them again. Render thread only.</summary>
+    private readonly HashSet<SceneNode> HiddenByKey = [];
+
+    private void ToggleHidden(bool unhideAll)
+    {
+        if (unhideAll)
+        {
+            foreach (var hidden in HiddenByKey)
+            {
+                hidden.Visible = true;
+            }
+
+            HiddenByKey.Clear();
+            return;
+        }
+
+        foreach (var selected in Selection.Nodes)
+        {
+            selected.Visible = !selected.Visible;
+
+            if (selected.Visible)
+            {
+                HiddenByKey.Remove(selected);
+            }
+            else
+            {
+                HiddenByKey.Add(selected);
+            }
+        }
+    }
+
     /// <summary>Runs <paramref name="action"/> on the render thread before its next frame, for changes from the sidebar.</summary>
     protected void Post(Action action)
     {
@@ -413,6 +471,11 @@ internal abstract partial class SceneView : RenderView
         if (node.OnHover() && input.WheelY != 0)
         {
             Wheel += input.WheelY;
+        }
+
+        if (node.OnHover() && !ui.TextFocused)
+        {
+            HandleSceneKeys(input);
         }
 
         if (!ui.TextFocused)

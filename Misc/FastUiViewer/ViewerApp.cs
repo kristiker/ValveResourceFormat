@@ -319,6 +319,18 @@ internal sealed class ViewerApp : UiApp
         ui.SetTextColor(Theme.Contrast);
         ui.CurrentNode.FlowDir(Axis.Y);
 
+        if (RenderView.FullscreenView is { } fullscreen)
+        {
+            using (ui.Node().Expand().Enter())
+            {
+                fullscreen.Build(ui);
+            }
+
+            HandleShortcuts(ui);
+            DrainRenderThreads();
+            return;
+        }
+
         BuildTitleBar(ui);
         BuildTabStrip(ui);
 
@@ -487,6 +499,42 @@ internal sealed class ViewerApp : UiApp
         {
             CloseTabs(SelectedTab + 1, Tabs.Count);
         }
+        else if (input.CtrlPressed(UiKey.R) || (!ui.TextFocused && input.Keys.Contains(UiKey.F5)))
+        {
+            ReopenTab(SelectedTab);
+        }
+        else if (input.CtrlPressed(UiKey.S) && Tabs[SelectedTab].Package is { IsEditing: true } edited && (edited.HasUnsavedChanges || edited.FileOnDisk == null))
+        {
+            SavePackage(edited, saveAs: false, closeAfter: false);
+        }
+    }
+
+    /// <summary>Closes a file tab and opens its file again in the same place, to pick up changes on disk.</summary>
+    private void ReopenTab(int index)
+    {
+        var tab = Tabs[index];
+
+        if (tab.File is not { } file)
+        {
+            return;
+        }
+
+        CloseTab(index);
+
+        if (tab.Owner is { } owner && file.Entry is { } entry)
+        {
+            OpenEntry(owner, entry);
+        }
+        else
+        {
+            OpenFromDisk(file.Path);
+        }
+
+        // Opening adds the tab at the end, so move it back
+        var reopened = Tabs[^1];
+        Tabs.RemoveAt(Tabs.Count - 1);
+        Tabs.Insert(index, reopened);
+        SelectedTab = index;
     }
 
     /// <summary>Opens Find in the selected package, or in the first one when a file tab is selected.</summary>
@@ -937,6 +985,12 @@ internal sealed class ViewerApp : UiApp
                 SelectedTab = i;
             }
 
+            if (i > 0 && node.OnHover() && ui.Input.MiddlePressed)
+            {
+                RequestCloseTab(i);
+                break;
+            }
+
             if (i > 0 && node.OnRightClick())
             {
                 TabMenuIndex = i;
@@ -1179,6 +1233,12 @@ internal sealed class ViewerApp : UiApp
 
     private void CloseTab(int index)
     {
+        if (RenderView.FullscreenView != null)
+        {
+            RenderView.FullscreenView = null;
+            Ui!.Window.SetFullscreen(false);
+        }
+
         Tabs[index].File?.Dispose();
         Tabs[index].View?.Dispose();
         Tabs[index].Export?.Dispose();

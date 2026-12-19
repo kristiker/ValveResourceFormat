@@ -9,6 +9,11 @@ internal interface IHostWindow
 
     void ToggleMaximize();
 
+    bool IsFullscreen { get; }
+
+    /// <summary>Covers the primary monitor with the window, or puts it back where it was.</summary>
+    void SetFullscreen(bool fullscreen);
+
     void Close();
 
     /// <summary>Moves the window with the cursor until the mouse button is released. Call from a press handler.</summary>
