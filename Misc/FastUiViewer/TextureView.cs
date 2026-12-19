@@ -49,18 +49,35 @@ internal sealed class TextureView : RenderView
         "R | G | B | A (Separate channels)",
     ];
     private static readonly string[] FilteringNames = ["Point", "Linear"];
+    private static readonly string[] ProjectionNames = ["None", "Equirectangular", "Cubic"];
+    private static readonly string[] CubeFaceNames = ["PositiveX", "NegativeX", "PositiveY", "NegativeY", "PositiveZ", "NegativeZ"];
+
+    private enum CubemapProjection
+    {
+        None,
+        Equirectangular,
+        Cubic,
+    }
 
     private readonly Resource Resource;
     private readonly Vector2 ImageSize;
     private readonly int MipCount;
     private readonly string[] MipNames;
     private readonly (string Label, string Value)[] InfoRows;
+    private readonly int Depth;
+    private readonly string[] DepthNames = [];
+    private readonly bool IsCube;
 
     // Sidebar state on the UI thread
     private int ChannelIndex;
     private bool ChannelsOpen;
     private int Mip;
     private int FilteringIndex;
+    private int DepthIndex;
+    private int Projection;
+    private bool ProjectionOpen;
+    private int CubeFace;
+    private bool CubeFaceOpen;
 
     // UI thread state, in framebuffer pixels: the image pixel at view pixel p is (p + Position) / Scale
     private Vector2 Position;
@@ -76,6 +93,9 @@ internal sealed class TextureView : RenderView
     private ChannelMapping RenderChannels = ChannelMapping.RGB;
     private ChannelSplitting RenderSplit;
     private int RenderMip;
+    private int RenderDepth;
+    private int RenderCubeFace;
+    private CubemapProjection RenderProjection;
     private bool RenderLinear;
     private bool? AppliedLinear;
 
@@ -88,6 +108,25 @@ internal sealed class TextureView : RenderView
     public TextureView(RenderThread thread, Resource resource) : base(thread)
     {
         Resource = resource;
+
+        // A color correction lookup table shows as a 3D texture of its slices
+        if (resource.DataBlock is PostProcessing postProcessing)
+        {
+            var resolution = postProcessing.GetColorCorrectionLUTDimension();
+            ImageSize = new Vector2(resolution);
+            MipCount = 1;
+            MipNames = [];
+            Depth = resolution;
+            DepthNames = CreateDepthNames(resolution);
+            ChannelIndex = Array.IndexOf(ChannelOptions, (ChannelMapping.RGB, ChannelSplitting.None));
+            InfoRows =
+            [
+                ("Color correction", postProcessing.HasColorCorrection() ? "Yes" : "No"),
+                ("Resolution", resolution.ToString(CultureInfo.InvariantCulture)),
+            ];
+            return;
+        }
+
         var data = (Texture)resource.DataBlock!;
         ImageSize = new Vector2(data.ActualWidth, data.ActualHeight);
         MipCount = data.NumMipLevels;
@@ -111,6 +150,16 @@ internal sealed class TextureView : RenderView
         if (data.Depth > 1)
         {
             info.Add(("Depth", data.Depth.ToString(CultureInfo.InvariantCulture)));
+            Depth = data.Depth;
+            DepthNames = CreateDepthNames(data.Depth);
+        }
+
+        // Cubemaps start unwrapped and filtered, as in Source 2 Viewer
+        if ((data.Flags & VTexFlags.CUBE_TEXTURE) != 0)
+        {
+            IsCube = true;
+            Projection = (int)CubemapProjection.Equirectangular;
+            FilteringIndex = 1;
         }
 
         if (data.Flags != 0)
@@ -121,7 +170,19 @@ internal sealed class TextureView : RenderView
         InfoRows = [.. info];
     }
 
-    public override string TabName => "TEXTURE";
+    public override string TabName => Resource.ResourceType == ResourceType.PostProcessing ? "LUT" : "TEXTURE";
+
+    private static string[] CreateDepthNames(int depth)
+    {
+        var names = new string[depth];
+
+        for (var i = 0; i < depth; i++)
+        {
+            names[i] = string.Create(CultureInfo.InvariantCulture, $"#{i}");
+        }
+
+        return names;
+    }
 
     protected override void BuildSidebar(Ui ui)
     {
@@ -150,6 +211,26 @@ internal sealed class TextureView : RenderView
                 changed |= Sidebar.Slider(ui, "Mip level", MipNames[Mip], ref Mip, MipCount);
             }
 
+            if (Depth > 1)
+            {
+                changed |= Sidebar.Slider(ui, "Depth", DepthNames[DepthIndex], ref DepthIndex, Depth);
+            }
+
+            if (IsCube)
+            {
+                if (Sidebar.Dropdown(ui, "Projection type", ProjectionNames, ref Projection, ref ProjectionOpen))
+                {
+                    // Projections lay the faces out at a different size
+                    Fit();
+                    changed = true;
+                }
+
+                if (Projection == (int)CubemapProjection.None)
+                {
+                    changed |= Sidebar.Dropdown(ui, "Cube face", CubeFaceNames, ref CubeFace, ref CubeFaceOpen);
+                }
+            }
+
             if (changed)
             {
                 Invalidate();
@@ -163,13 +244,23 @@ internal sealed class TextureView : RenderView
         get
         {
             var count = 1 << (int)ChannelOptions[ChannelIndex].Split;
+            var size = ImageSize;
 
-            if (ImageSize.X > ImageSize.Y)
+            if (Projection == (int)CubemapProjection.Equirectangular)
             {
-                return ImageSize * new Vector2(1, count);
+                size *= new Vector2(4, 2);
+            }
+            else if (Projection == (int)CubemapProjection.Cubic)
+            {
+                size *= new Vector2(4, 3);
             }
 
-            return ImageSize * new Vector2(count, 1);
+            if (size.X > size.Y)
+            {
+                return size * new Vector2(1, count);
+            }
+
+            return size * new Vector2(count, 1);
         }
     }
 
@@ -246,6 +337,16 @@ internal sealed class TextureView : RenderView
     protected override void Load(RendererContext context)
     {
         var start = Stopwatch.GetTimestamp();
+
+        if (Resource.DataBlock is PostProcessing postProcessing)
+        {
+            var resolution = postProcessing.GetColorCorrectionLUTDimension();
+            Texture = RenderTexture.Create3D(TextureTarget.Texture3D, resolution, resolution, resolution, ImageFormat.RGBA8888, 1, "ColorCorrectionLUT");
+            GL.TextureSubImage3D(Texture.Handle, 0, 0, 0, 0, resolution, resolution, resolution, PixelFormat.Rgba, PixelType.UnsignedByte, postProcessing.GetColorCorrectionLUT());
+            Shader = context.ShaderLoader.LoadShader("texture_decode", (GetTextureTypeDefine(Texture.Target), 1));
+            return;
+        }
+
         var data = (Texture)Resource.DataBlock!;
         Texture = context.MaterialLoader.LoadTexture(Resource);
 
@@ -291,6 +392,9 @@ internal sealed class TextureView : RenderView
         RenderScale = Scale;
         (RenderChannels, RenderSplit) = ChannelOptions[ChannelIndex];
         RenderMip = Mip;
+        RenderDepth = DepthIndex;
+        RenderCubeFace = CubeFace;
+        RenderProjection = (CubemapProjection)Projection;
         RenderLinear = FilteringIndex == 1;
     }
 
@@ -331,12 +435,12 @@ internal sealed class TextureView : RenderView
         shader.SetUniform("g_vInputTextureSize", new Vector4(ImageSize.X, ImageSize.Y, texture.Depth, texture.NumMipLevels));
         shader.SetUniform("g_vTextureUvScale", UvScale);
         shader.SetUniform("g_nSelectedMip", RenderMip);
-        shader.SetUniform("g_nSelectedDepth", 0);
-        shader.SetUniform("g_nSelectedCubeFace", 0);
+        shader.SetUniform("g_nSelectedDepth", RenderDepth);
+        shader.SetUniform("g_nSelectedCubeFace", RenderCubeFace);
         shader.SetUniform("g_nSelectedChannels", RenderChannels.PackedValue);
         shader.SetUniform("g_bVisualizeTiling", false);
         shader.SetUniform("g_nChannelSplitMode", (int)RenderSplit);
-        shader.SetUniform("g_nCubemapProjectionType", 0);
+        shader.SetUniform("g_nCubemapProjectionType", (int)RenderProjection);
         shader.SetUniform("g_nDecodeFlags", (int)DecodeFlags);
 
         GL.BindVertexArray(context.MeshBufferCache.EmptyVAO);

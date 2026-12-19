@@ -665,7 +665,9 @@ internal sealed class ViewerApp : UiApp
             headerIcon = Icons.ForExtension(previewEntry.TypeName, (int)Ui!.Px(16));
         }
 
-        if (resource.ResourceType == ResourceType.Texture)
+        var isLut = resource.DataBlock is PostProcessing postProcessing && postProcessing.Data.ContainsKey("m_colorCorrectionVolumeData");
+
+        if (resource.ResourceType == ResourceType.Texture || isLut)
         {
             return new TextureView(previewThread ?? TakeRenderThread(), resource) { SidebarOnLeft = inTab, HeaderName = headerName, HeaderIcon = headerIcon };
         }
