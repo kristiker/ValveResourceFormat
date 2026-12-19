@@ -338,7 +338,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         }
     }
 
-    /// <summary>The line between the sidebar and the view, which resizes the sidebar when dragged.</summary>
+    /// <summary>The edge between the sidebar and the view, which resizes the sidebar when dragged and shows a line only then or on hover.</summary>
     private void BuildSidebarDivider(Ui ui)
     {
         var divider = ui.Node().Width(5).ExpandHeight().AlignContentX(SidebarOnLeft ? 0 : 1).Background(Theme.AppMiddle).Cursor(UiCursor.ResizeHorizontal);
@@ -360,8 +360,11 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             DragStartSidebarWidth = null;
         }
 
-        using var scope = divider.Enter();
-        ui.Node(Size.Pixels(1), Size.Expand()).Background(active ? Theme.Accent : Theme.Border);
+        if (active)
+        {
+            using var scope = divider.Enter();
+            ui.Node(Size.Pixels(1), Size.Expand()).Background(Theme.Accent);
+        }
     }
 
     public abstract string TabName { get; }
