@@ -312,7 +312,7 @@ internal sealed partial class FileView
         return SKBitmap.Decode(codec, info) ?? throw new InvalidDataException("Failed to decode image");
     }
 
-    private static SKBitmap RasterizeSvg(byte[] bytes)
+    internal static SKBitmap RasterizeSvg(byte[] bytes)
     {
         SKPicture picture;
 

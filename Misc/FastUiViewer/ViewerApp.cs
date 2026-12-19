@@ -656,8 +656,8 @@ internal sealed class ViewerApp : UiApp
     }
 
     /// <summary>Viewer of a decoded image file, on the preview's render thread for a package preview.</summary>
-    private TextureView CreateImageViewer(SKBitmap bitmap, RenderThread? previewThread)
-        => new(previewThread ?? TakeRenderThread(), bitmap, "IMAGE") { SidebarOnLeft = previewThread == null };
+    private TextureView CreateImageViewer(SKBitmap bitmap, RenderThread? previewThread, string tabName = "IMAGE")
+        => new(previewThread ?? TakeRenderThread(), bitmap, tabName) { SidebarOnLeft = previewThread == null };
 
     /// <summary>3D view of a navigation mesh or space, on a render thread of its own.</summary>
     private SceneView CreateNavViewer(object nav, Package? vpk, string path, bool inTab)
@@ -698,6 +698,15 @@ internal sealed class ViewerApp : UiApp
         if (resource.ResourceType == ResourceType.Texture || isLut)
         {
             return new TextureView(previewThread ?? TakeRenderThread(), resource) { SidebarOnLeft = inTab, HeaderName = headerName, HeaderIcon = headerIcon };
+        }
+
+        // Vector graphics are rasterized once and shown as an image, which is fast for the icon sized files
+        if (resource.ResourceType == ResourceType.PanoramaVectorGraphic && resource.DataBlock is Panorama panorama)
+        {
+            var image = CreateImageViewer(FileView.RasterizeSvg(panorama.Data), previewThread, "TEXTURE");
+            image.HeaderName = headerName;
+            image.HeaderIcon = headerIcon;
+            return image;
         }
 
         if (resource.ResourceType == ResourceType.Sound && resource.DataBlock is Sound { StreamingDataSize: > 0 })
