@@ -26,8 +26,8 @@ internal static class AboutView
         return reader.ReadToEnd();
     }
 
-    /// <summary>Builds the page; returns true when Licenses was clicked.</summary>
-    public static bool Build(Ui ui)
+    /// <summary>Builds the page; returns true when Licenses was clicked. <paramref name="wake"/> is called when an update check finishes.</summary>
+    public static bool Build(Ui ui, Action wake)
     {
         var licenses = false;
 
@@ -58,6 +58,28 @@ internal static class AboutView
             }
 
             licenses = Sidebar.Button(ui, "Licenses");
+        }
+
+        using (ui.Node().Width(360).FlowDir(Axis.Y).Gap(6).AlignContentX(0.5f).Enter())
+        {
+            if (UpdateCheck.Checking)
+            {
+                ui.Text("Checking for updates\u2026").TextColor(Theme.ContrastSoft);
+            }
+            else if (Sidebar.Button(ui, "Check for updates"))
+            {
+                UpdateCheck.Start(wake);
+            }
+
+            if (UpdateCheck.Last is { } result)
+            {
+                ui.Text(result.Text).TextColor(Theme.ContrastSoft);
+
+                if (result.ReleaseNotesUrl is { } notes && Sidebar.Button(ui, "View release notes"))
+                {
+                    OpenUrl(notes);
+                }
+            }
         }
 
         ui.SetFont(Sidebar.SmallFont);

@@ -1561,7 +1561,7 @@ internal sealed class ViewerApp : UiApp
 
         if (tab.IsAbout)
         {
-            if (AboutView.Build(ui))
+            if (AboutView.Build(ui, Wake))
             {
                 ShowText("Third-party licenses", "About", AboutView.ReadLicenses);
             }
