@@ -477,15 +477,19 @@ internal sealed class CodeView
             input.WheelY = 0;
         }
 
+        var inGutter = scroll.OnHover() && input.MouseX < ViewRect.X + GutterWidth;
+        var inFoldColumn = FoldEnd != null && inGutter && input.MouseX >= ViewRect.X + GutterWidth - FoldColumnPixels - GutterPaddingPixels;
+        var hoveredFold = inFoldColumn ? PositionAt(input.MouseX, input.MouseY, scroll.ScrollOffset).Line : -1;
+        var onFoldMarker = hoveredFold >= 0 && FoldEnd![hoveredFold] >= 0;
+
         // A press on a fold marker toggles the block and does not start a selection
-        if (FoldEnd != null && scroll.OnPress() && input.MouseX < ViewRect.X + GutterWidth && input.MouseX >= ViewRect.X + GutterWidth - FoldColumnPixels - GutterPaddingPixels)
+        if (inFoldColumn && scroll.OnPress())
         {
-            var line = PositionAt(input.MouseX, input.MouseY, scroll.ScrollOffset).Line;
             PressedFold = true;
 
-            if (FoldEnd[line] >= 0)
+            if (onFoldMarker)
             {
-                ToggleFold(line);
+                ToggleFold(hoveredFold);
             }
         }
 
@@ -512,7 +516,18 @@ internal sealed class CodeView
             Selecting = false;
         }
 
-        scroll.Cursor(UiCursor.Text);
+        if (onFoldMarker)
+        {
+            scroll.Cursor(UiCursor.Hand);
+        }
+        else if (inGutter)
+        {
+            scroll.Cursor(UiCursor.Default);
+        }
+        else
+        {
+            scroll.Cursor(UiCursor.Text);
+        }
 
         // The app's Ctrl+F finds in packages, so the key is taken here while the text is hovered
         if (input.CtrlPressed(UiKey.F) && (scroll.OnHover() || FindOpen))
