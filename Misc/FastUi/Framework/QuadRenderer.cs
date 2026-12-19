@@ -112,6 +112,7 @@ internal sealed class DrawList
         BatchStart = Count;
     }
 
+    /// <summary>Binds an external texture for the current batch; atlas quads keep any binding, so a batch only breaks between two different external textures.</summary>
     private void SetTexture(uint texture)
     {
         if (texture == CurrentTexture)
@@ -119,7 +120,11 @@ internal sealed class DrawList
             return;
         }
 
-        CloseBatch();
+        if (CurrentTexture != 0)
+        {
+            CloseBatch();
+        }
+
         CurrentTexture = texture;
     }
 
@@ -136,7 +141,6 @@ internal sealed class DrawList
         instance.Shape = new Vector4(0, 0, opaque ? 1 : 0, ExternalTextureLayer);
         instance.ColorTop = tint;
         instance.ColorBottom = tint;
-        SetTexture(0);
     }
 
     /// <summary>Layer value that makes the shader sample the batch's external texture instead of the atlas.</summary>
