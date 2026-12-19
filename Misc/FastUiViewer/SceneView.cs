@@ -633,6 +633,15 @@ internal abstract partial class SceneView : RenderView
         if ((node.OnHover() || capture || !ui.HasFocus) && !ui.KeysTaken)
         {
             HandleSceneKeys(input);
+
+            // Crouching while moving holds Ctrl, so these must not reach the tab shortcuts
+            if (input.Ctrl)
+            {
+                input.Take(UiKey.W);
+                input.Take(UiKey.S);
+                input.Take(UiKey.Q);
+                input.Take(UiKey.E);
+            }
         }
 
         if (!ui.TextFocused)
@@ -650,6 +659,20 @@ internal abstract partial class SceneView : RenderView
             keys |= Held(input, UiKey.X, TrackedKeys.X);
             keys |= Held(input, UiKey.Z, TrackedKeys.Z);
             keys |= Held(input, UiKey.Escape, TrackedKeys.Escape);
+            keys |= Held(input, UiKey.F, TrackedKeys.F);
+            keys |= Held(input, UiKey.One, TrackedKeys.Slot1);
+            keys |= Held(input, UiKey.Two, TrackedKeys.Slot2);
+            keys |= Held(input, UiKey.Three, TrackedKeys.Slot3);
+            keys |= Held(input, UiKey.Four, TrackedKeys.Slot4);
+        }
+
+        // Lists and other focused controls read the arrows
+        if (!ui.KeysTaken)
+        {
+            keys |= Held(input, UiKey.Up, TrackedKeys.W);
+            keys |= Held(input, UiKey.Left, TrackedKeys.A);
+            keys |= Held(input, UiKey.Down, TrackedKeys.S);
+            keys |= Held(input, UiKey.Right, TrackedKeys.D);
         }
 
         Keys = keys;

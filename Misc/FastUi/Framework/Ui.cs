@@ -138,6 +138,10 @@ internal enum UiKey
     Zero,
     Plus,
     Minus,
+    One,
+    Two,
+    Three,
+    Four,
 
     /// <summary>Number of keys, not a key.</summary>
     Count,
