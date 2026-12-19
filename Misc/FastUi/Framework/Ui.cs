@@ -607,6 +607,12 @@ internal sealed class Ui
 
     /// <summary>Builds another frame right after this one, for state that changes without input.</summary>
     public void RequestFrame() => WantsAnotherFrame = true;
+
+    /// <summary>Seconds until the earliest frame asked for with <see cref="RequestFrameIn"/>, or infinity.</summary>
+    public double NextTimedFrame { get; private set; } = double.PositiveInfinity;
+
+    /// <summary>Builds a frame after a delay without building any before it, for state that changes with time alone.</summary>
+    public void RequestFrameIn(double seconds) => NextTimedFrame = Math.Min(NextTimedFrame, seconds);
     /// <summary>Cursor for the dragged node, else the hovered one, with a hand over clickable nodes that ask for nothing else.</summary>
     public UiCursor WantedCursor
     {
@@ -642,6 +648,7 @@ internal sealed class Ui
         Frame++;
         DeltaTime = Math.Min(deltaTime, 0.1f);
         WantsAnotherFrame = false;
+        NextTimedFrame = double.PositiveInfinity;
         BuiltThisFrame.Clear();
         Occurrences.Clear();
         Scopes.Clear();

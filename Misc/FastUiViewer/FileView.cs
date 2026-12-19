@@ -18,6 +18,9 @@ internal sealed class FileView : IDisposable
 
     /// <summary>Full path of the entry in its package.</summary>
     public string Path { get; }
+
+    private readonly long StartedAt = Stopwatch.GetTimestamp();
+    private readonly string LoadingLabel;
     public Resource? Resource { get; private set; }
     public string? Error { get; private set; }
     public double LoadMilliseconds { get; private set; }
@@ -36,6 +39,7 @@ internal sealed class FileView : IDisposable
     {
         Entry = entry;
         Path = entry.GetFullPath();
+        LoadingLabel = "Loading " + entry.GetFileName();
         CreateViewer = createViewer;
         var thread = new Thread(() => Load(package, wake))
         {
@@ -86,8 +90,7 @@ internal sealed class FileView : IDisposable
     {
         if (!Done)
         {
-            ui.CurrentNode.AlignContent(0.5f);
-            ui.Text("Loading " + Entry.GetFileName()).TextColor(Theme.ContrastSoft);
+            LoadingText.Build(ui, StartedAt, LoadingLabel);
             return;
         }
 

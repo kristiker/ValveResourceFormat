@@ -378,8 +378,7 @@ internal sealed class ViewerApp : UiApp
 
         if (!package.Done)
         {
-            ui.CurrentNode.AlignContent(0.5f);
-            ui.Text("Loading " + tab.Title).TextColor(Theme.ContrastSoft);
+            LoadingText.Build(ui, package.StartedAt, package.LoadingLabel);
             return;
         }
 

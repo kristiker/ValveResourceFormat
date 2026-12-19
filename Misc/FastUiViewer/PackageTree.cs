@@ -128,9 +128,16 @@ internal sealed class PackageTree
     public string? Error { get; private set; }
     public bool Done => done;
 
+    /// <summary>When loading started, from <see cref="Stopwatch.GetTimestamp"/>.</summary>
+    public long StartedAt { get; } = Stopwatch.GetTimestamp();
+
+    /// <summary>Message shown while loading takes long.</summary>
+    public string LoadingLabel { get; }
+
     private PackageTree(string path)
     {
         Path = path;
+        LoadingLabel = "Loading " + System.IO.Path.GetFileName(path);
         Root = new PackageFolder(System.IO.Path.GetFileName(path), null) { Expanded = true };
     }
 

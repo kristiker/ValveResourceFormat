@@ -198,6 +198,10 @@ internal static unsafe class AppHost
             {
                 GLFW.PollEvents();
             }
+            else if (double.IsFinite(Ui.NextTimedFrame))
+            {
+                GLFW.WaitEventsTimeout(Ui.NextTimedFrame);
+            }
             else
             {
                 GLFW.WaitEvents();
