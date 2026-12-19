@@ -90,6 +90,7 @@ internal enum BoxFlags : byte
     Clickable = 1 << 1,
     Clip = 1 << 2,
     Scroll = 1 << 3,
+    Overlay = 1 << 4,
 }
 
 /// <summary>Layout settings recorded by the <see cref="Node"/> setters and applied to the layout tree at the end of the frame.</summary>
@@ -112,6 +113,9 @@ internal struct NodeSpec
     public float AlignX;
     public float AlignY;
     public bool SpaceBetween;
+
+    /// <summary>Top left corner of an overlay node, in framebuffer pixels.</summary>
+    public Vector2 OverlayPosition;
 }
 
 internal enum DrawKind : byte
@@ -669,6 +673,21 @@ internal sealed class Ui
     public Node Node(Size width, Size height, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
         => new Node(this, Create(SiteHash(file, line))).Size(width, height);
 
+    /// <summary>
+    /// A node over everything else at a window position in framebuffer pixels, for popups. It is drawn last, unclipped,
+    /// and takes the cursor from the nodes under it; its identity still follows the current node.
+    /// </summary>
+    public Node Overlay(Vector2 position, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        var parent = Current;
+        Current = Root;
+        var box = Create(Mix(SiteHash(file, line), parent.Key));
+        Current = parent;
+        box.Flags |= BoxFlags.Overlay;
+        box.Spec.OverlayPosition = position;
+        return new Node(this, box);
+    }
+
     /// <summary>A node sized to its text, drawn with the current font and text color.</summary>
     public Node Text(string text, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
@@ -889,6 +908,14 @@ internal sealed class Ui
         PruneAnimations();
         Draw(Root, drawList);
 
+        foreach (var child in Root.Children)
+        {
+            if ((child.Flags & BoxFlags.Overlay) != 0)
+            {
+                Draw(child, drawList);
+            }
+        }
+
         if (Input.MouseReleased)
         {
             ActiveKey = 0;
@@ -926,6 +953,17 @@ internal sealed class Ui
         style.AlignItems = ToAlign(crossAlign);
 
         box.Text = box.PendingText;
+
+        if ((box.Flags & BoxFlags.Overlay) != 0)
+        {
+            style.PositionType = PositionType.Absolute;
+            style.SetPosition(Edge.Left, StyleLength.Points(spec.OverlayPosition.X));
+            style.SetPosition(Edge.Top, StyleLength.Points(spec.OverlayPosition.Y));
+        }
+        else
+        {
+            style.PositionType = PositionType.Relative;
+        }
 
         foreach (var child in box.Children)
         {
@@ -1087,7 +1125,22 @@ internal sealed class Ui
         HotIsClickable = false;
         ScrollKey = 0;
         ScrollbarKey = 0;
-        FindHot(Root, new RectI(0, 0, RootWidth, RootHeight));
+        var window = new RectI(0, 0, RootWidth, RootHeight);
+        FindHot(Root, window);
+
+        foreach (var child in Root.Children)
+        {
+            if ((child.Flags & BoxFlags.Overlay) == 0 || !child.Rect.Contains(Input.MouseX, Input.MouseY))
+            {
+                continue;
+            }
+
+            HotKey = 0;
+            HotIsClickable = false;
+            ScrollKey = 0;
+            ScrollbarKey = 0;
+            FindHotIn(child, window);
+        }
 
         // While a drag holds the mouse, nothing else hovers
         if (DragKey != 0 || DraggedScrollbarKey != 0)
@@ -1101,6 +1154,16 @@ internal sealed class Ui
     }
 
     private void FindHot(Box box, RectI clip)
+    {
+        if ((box.Flags & BoxFlags.Overlay) != 0)
+        {
+            return;
+        }
+
+        FindHotIn(box, clip);
+    }
+
+    private void FindHotIn(Box box, RectI clip)
     {
         if (!clip.Contains(Input.MouseX, Input.MouseY) || !box.Rect.Contains(Input.MouseX, Input.MouseY))
         {
@@ -1244,7 +1307,10 @@ internal sealed class Ui
 
         foreach (var child in box.Children)
         {
-            Draw(child, list);
+            if ((child.Flags & BoxFlags.Overlay) == 0)
+            {
+                Draw(child, list);
+            }
         }
 
         if ((box.Flags & BoxFlags.Scroll) != 0 && box.ContentHeight > r.Height)
