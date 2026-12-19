@@ -273,6 +273,9 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
 
     public abstract string TabName { get; }
 
+    /// <inheritdoc cref="IResourceViewer.TakeLateTabs"/>
+    public virtual List<ContentTab>? TakeLateTabs() => null;
+
     /// <summary>Width of the sidebar in logical pixels; views with long parameter rows widen it.</summary>
     protected virtual float SidebarWidth => Sidebar.Width;
 

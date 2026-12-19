@@ -28,8 +28,8 @@ namespace FastUi;
 internal abstract partial class SceneView : RenderView
 {
 
-    private readonly Package? Package;
-    private readonly string PackagePath;
+    protected readonly Package? Package;
+    protected readonly string PackagePath;
 
     // UI thread input, handed to the render thread in Snapshot
     private TrackedKeys Keys;

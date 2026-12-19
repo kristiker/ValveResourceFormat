@@ -72,6 +72,63 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
     private EntityDetails? Details;
     private bool DetailsOpen;
 
+    // Tabs of the loaded world, built on the render thread and taken once by the file view
+    private volatile List<ContentTab>? LateTabs;
+
+    public override List<ContentTab>? TakeLateTabs() => Interlocked.Exchange(ref LateTabs, null);
+
+    /// <summary>
+    /// Source 2 Viewer's tabs of a loaded world: the world and its main node as text, all of its entities, their I/O
+    /// graph when any entity has connections, and the pulse graphs that point_pulse entities run.
+    /// </summary>
+    private List<ContentTab> CreateLoadedTabs(WorldLoader world, GameFileLoader fileLoader)
+    {
+        var tabs = new List<ContentTab>();
+        var worldData = world.World;
+
+        if (resource.ResourceType == ResourceType.Map)
+        {
+            tabs.Add(new ContentTab("World Data", () => new TextLines(worldData.ToString() ?? string.Empty)));
+        }
+
+        if (world.MainWorldNode is { } node)
+        {
+            tabs.Add(new ContentTab("Node Data", () => new TextLines(node.ToString() ?? string.Empty)));
+        }
+
+        var entities = world.Entities;
+        tabs.Add(new ContentTab("Entity List", null) { Viewer = new EntityListView(entities, resource.FileName) { OpenFile = OpenFile } });
+
+        if (entities.Any(static entity => entity.Connections is { Count: > 0 }))
+        {
+            var graph = new EntityIOGraphView(null, Package, PackagePath, Thread.WakeUi) { Entities = entities, SidebarOnLeft = true, OpenFile = OpenFile };
+            tabs.Add(new ContentTab(graph.TabName, null) { Viewer = graph });
+        }
+
+        var scripts = new List<string>();
+
+        foreach (var entity in entities)
+        {
+            if (entity.GetStringProperty("classname") == "point_pulse" && entity.GetNonEmptyStringProperty("graph_def") is { } graphDef && !scripts.Contains(graphDef))
+            {
+                scripts.Add(graphDef);
+            }
+        }
+
+        foreach (var script in scripts)
+        {
+            if (fileLoader.LoadFileCompiled(script)?.DataBlock is not BinaryKV3 pulse)
+            {
+                continue;
+            }
+
+            var name = scripts.Count > 1 ? $"PULSE GRAPH ({Path.GetFileNameWithoutExtension(script)})" : "PULSE GRAPH";
+            tabs.Add(new ContentTab(name, null) { Viewer = new PulseGraphView(pulse.Data, Thread.WakeUi) });
+        }
+
+        return tabs;
+    }
+
     /// <summary>Opens a file a picked node or a details row names.</summary>
     public Action<string>? OpenFile { get; init; }
 
@@ -116,6 +173,7 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
         };
         World.Load(references);
         SpawnPlayer(fileLoader);
+        LateTabs = CreateLoadedTabs(World, fileLoader);
 
         // Showing helpers also decides what a selected entity shows, so it is listed even while nothing needs it
         ListLayers((layer, _) => World.DefaultEnabledLayers.Contains(layer), HammerEntityVisuals.HelpersLayer);
