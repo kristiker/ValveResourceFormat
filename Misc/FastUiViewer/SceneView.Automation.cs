@@ -35,6 +35,13 @@ internal abstract partial class SceneView
         return done.Task;
     }
 
+    /// <summary>Runs <paramref name="work"/> on the render thread with the view's GL context, for scripts.</summary>
+    public Task<T> AutomationRun<T>(Func<T> work) => AutomationOnRender(work);
+
+    public Renderer AutomationRenderer => Renderer;
+
+    public Scene AutomationScene => Scene;
+
     protected static JsonArray AutomationVector(Vector3 value) => new(MathF.Round(value.X, 2), MathF.Round(value.Y, 2), MathF.Round(value.Z, 2));
 
     /// <summary>A map entity as find_entities describes it, or null when the view has no entity table.</summary>

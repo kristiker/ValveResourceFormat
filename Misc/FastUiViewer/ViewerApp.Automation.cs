@@ -50,7 +50,7 @@ internal sealed partial class ViewerApp
     {
         if (AutomationPort != 0)
         {
-            Automation = new McpServer(AutomationPort, CreateTools());
+            Automation = new McpServer(AutomationPort, [.. CreateTools(), CreateEvalTool()]);
             AutomationClock.IsEnabled = true;
         }
     }
