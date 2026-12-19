@@ -58,6 +58,9 @@ internal abstract partial class SceneView : RenderView
     private readonly ConcurrentQueue<Action> Pending = new();
     /// <summary>Nodes outlined in the view, as the render bounds checkbox of particles selects.</summary>
     protected SelectionSet Selection { get; } = new();
+
+    /// <summary>Camera and player input, created on the render thread when the scene loads.</summary>
+    protected UserInput PlayerInput => Input!;
     private readonly ToolsVisibility Tools = new();
     private readonly ToolGeometry OverlayShapes = new();
     private HammerEntityVisuals? EntityVisuals;
@@ -152,6 +155,7 @@ internal abstract partial class SceneView : RenderView
 
     protected override void BuildToolbar(Ui ui)
     {
+        BuildToolbarActions(ui);
         ui.Node().ExpandWidth();
 
         if (AvailableRenderModes is not { } modes)
@@ -164,6 +168,28 @@ internal abstract partial class SceneView : RenderView
             var name = modes.Names[RenderModeIndex];
             Post(() => SetRenderMode(name));
         }
+    }
+
+    /// <summary>Adds the view's own buttons at the start of the toolbar.</summary>
+    protected virtual void BuildToolbarActions(Ui ui)
+    {
+    }
+
+    /// <summary>A toolbar button showing an icon; returns whether it was clicked.</summary>
+    protected static bool ToolbarIcon(Ui ui, string icon)
+    {
+        var button = ui.Node(26, 26).AlignContent(0.5f);
+
+        if (button.OnHover())
+        {
+            button.Background(Theme.Border, 4);
+        }
+
+        var clicked = button.OnClick();
+
+        using var scope = button.Enter();
+        ui.Node(16, 16).Image(Sidebar.Icons.Get(icon, (int)ui.Px(16)), Theme.Contrast);
+        return clicked;
     }
 
     /// <summary>Adds the sections of the view's own controls above the render and display ones.</summary>

@@ -5,6 +5,7 @@ using ValveResourceFormat.Blocks;
 using ValveResourceFormat.IO;
 using ValveResourceFormat.Renderer;
 using ValveResourceFormat.Renderer.Editor.Entities;
+using ValveResourceFormat.Renderer.Input;
 using ValveResourceFormat.Renderer.World;
 using ValveResourceFormat.ResourceTypes;
 
@@ -42,6 +43,18 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
     private volatile Choices? Loaded;
     private int Camera;
     private bool CameraOpen;
+    private enum SimulationState
+    {
+        Stopped,
+        Playing,
+        Paused,
+    }
+
+    private static readonly string[] KzMapPrefixes = ["bhop", "surf", "kz", "dr"];
+
+    // Written on the render thread, read by the toolbar
+    private volatile SimulationState Simulation;
+    private bool ShowToolsBeforePlay;
     private float Exposure;
     private volatile string ExposureText = string.Empty;
 
@@ -72,6 +85,7 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
             DefaultEnabledLayers = { HammerEntityVisuals.MarkerLayer },
         };
         World.Load(references);
+        SpawnPlayer(fileLoader);
 
         // Showing helpers also decides what a selected entity shows, so it is listed even while nothing needs it
         ListLayers((layer, _) => World.DefaultEnabledLayers.Contains(layer), HammerEntityVisuals.HelpersLayer);
@@ -85,6 +99,113 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
             shown,
             [.. shown.Select(toggle => toggle.Get(Renderer))],
             ["Set view to camera\u2026", .. World.CameraNames]);
+    }
+
+    private void SpawnPlayer(GameFileLoader fileLoader)
+    {
+        var mapName = Path.GetFileName(World!.MapName);
+        var isKzMap = KzMapPrefixes.Any(prefix => mapName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        var movement = PlayerInput.PlayerMovement;
+
+        movement.AutoBunnyHop = isKzMap;
+        movement.CompactHull = fileLoader.GameInfo.Game is Game.Hlvr or Game.Steamtours or Game.Vr;
+        movement.AirAccelerate = isKzMap ? PlayerMovement.AirAccelerateMovementMaps : PlayerMovement.AirAccelerateCompetitive;
+
+        PlayerInput.EntitySystem = Renderer.EntitySystem;
+        Renderer.EntitySystem.SpawnPlayer(movement, Scene);
+    }
+
+    protected override void BuildToolbarActions(Ui ui)
+    {
+        if (Loaded == null)
+        {
+            return;
+        }
+
+        var playing = Simulation == SimulationState.Playing;
+        var icon = playing ? "RendererPause" : "RendererPlay";
+
+        if (ToolbarIcon(ui, icon))
+        {
+            var request = playing ? SimulationState.Paused : SimulationState.Playing;
+            Post(() => ApplySimulation(request));
+        }
+
+        if (Simulation != SimulationState.Stopped && ToolbarIcon(ui, "RendererStop"))
+        {
+            Post(() => ApplySimulation(SimulationState.Stopped));
+        }
+
+        if (Simulation != SimulationState.Stopped)
+        {
+            ui.Text(playing ? "PLAY MODE" : "PLAY MODE (PAUSED)").TextColor(PlayModeColor);
+        }
+    }
+
+    private static readonly uint PlayModeColor = Rgba.Hex(0x5ADC5A);
+
+    // On the render thread, which owns the entity world and the scene
+    private void ApplySimulation(SimulationState request)
+    {
+        var entitySystem = Renderer.EntitySystem;
+
+        switch (request, Simulation)
+        {
+            case (SimulationState.Playing, SimulationState.Stopped):
+                // Before the respawn, so entities spawn hidden as the game has them
+                entitySystem.Enabled = true;
+                ResetScene();
+                entitySystem.StartRound();
+
+                ShowToolsBeforePlay = ToolsShown;
+                SetToolsShown(false);
+                break;
+
+            case (SimulationState.Playing, SimulationState.Paused):
+                entitySystem.Enabled = true;
+                break;
+
+            case (SimulationState.Paused, SimulationState.Playing):
+                entitySystem.Enabled = false;
+                break;
+
+            case (SimulationState.Stopped, SimulationState.Playing or SimulationState.Paused):
+                entitySystem.Enabled = false;
+                ResetScene();
+                SetToolsShown(ShowToolsBeforePlay);
+                break;
+
+            default:
+                return;
+        }
+
+        Simulation = request;
+        Thread.WakeUi();
+    }
+
+    /// <summary>Removes every entity and what they left in the scene, and spawns them again from the entity lumps.</summary>
+    private void ResetScene()
+    {
+        // The nodes of the selection are about to be removed
+        Selection.Clear();
+
+        Renderer.RemoveEntities();
+
+        World!.LoadingProgress = null;
+        World.LoadEntities();
+
+        // Spawning again loaded the spawn groups with scenes of their own again
+        foreach (var scene in Renderer.Scenes)
+        {
+            if (scene != Scene)
+            {
+                scene.Initialize();
+            }
+        }
+
+        Scene.RebindLighting();
+        Renderer.EntitySystem.SpawnPlayer(PlayerInput.PlayerMovement, Scene);
+        ReapplyVisibility();
     }
 
     protected override void PlaceCamera(Camera camera)

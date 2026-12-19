@@ -132,7 +132,7 @@ internal abstract partial class SceneView
         Tools.HiddenToolBrushGroups = hidden.ToFrozenSet();
     }
 
-    private void ApplyCollision(FrozenSet<string> shown, bool opaque)
+    private void ApplyCollision(IReadOnlySet<string> shown, bool opaque)
     {
         Tools.ShownCollision = shown;
         Tools.OpaqueCollision = opaque;
@@ -246,6 +246,24 @@ internal abstract partial class SceneView
             var parallel = !DisableThreadedSimulation;
             Post(() => Renderer.ParallelSimulation = parallel);
         }
+    }
+
+    /// <summary>Shows or hides tools and the layers only tools use, on the render thread.</summary>
+    protected void SetToolsShown(bool show)
+    {
+        Tools.ShowTools = show;
+        ShowTools = show;
+        ReapplyLayers();
+    }
+
+    /// <summary>Whether tools are shown, on the render thread.</summary>
+    protected bool ToolsShown => Tools.ShowTools;
+
+    /// <summary>Applies the chosen layers and collision again, after entities were spawned anew.</summary>
+    protected void ReapplyVisibility()
+    {
+        ReapplyLayers();
+        ApplyCollision(Tools.ShownCollision, Tools.OpaqueCollision);
     }
 
     private void SetLightProbeGrid(LightProbeDebugGridMode mode)
