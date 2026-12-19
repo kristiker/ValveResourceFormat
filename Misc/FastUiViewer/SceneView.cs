@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using Microsoft.Extensions.Logging.Abstractions;
 using OpenTK.Graphics.OpenGL;
 using ValvePak;
 using ValveResourceFormat;
@@ -84,6 +83,11 @@ internal abstract class SceneView : RenderView
 
     /// <summary>Adds the resource's nodes to <see cref="Scene"/>, on the render thread.</summary>
     protected abstract void LoadScene(GameFileLoader fileLoader);
+
+    /// <summary>Publishes per frame state to the sidebar, on the render thread after each frame.</summary>
+    protected virtual void OnFrameRendered()
+    {
+    }
 
     /// <summary>Places the camera once the scene is loaded; frames all nodes unless overridden.</summary>
     protected virtual void PlaceCamera(Camera camera)
@@ -275,8 +279,8 @@ internal abstract class SceneView : RenderView
     {
         var start = Stopwatch.GetTimestamp();
 
-        FileLoader = new GameFileLoader(Package, PackagePath);
-        Context = new RendererContext(FileLoader, NullLogger.Instance)
+        FileLoader = new GameFileLoader(Package, PackagePath, new ConsoleLogger(nameof(GameFileLoader)));
+        Context = new RendererContext(FileLoader, new ConsoleLogger(nameof(RendererContext)))
         {
             FieldOfView = 75,
         };
@@ -288,7 +292,7 @@ internal abstract class SceneView : RenderView
 
         Renderer = new Renderer(Context);
         Input = new UserInput(Renderer);
-        EntityVisuals = new HammerEntityVisuals(FileLoader, NullLogger.Instance);
+        EntityVisuals = new HammerEntityVisuals(FileLoader, Context.Logger);
         Renderer.EntitySystem.ToolVisuals = EntityVisuals;
         Renderer.Settings.DrawFilter = Tools;
         Text = new TextRenderer(Context, Renderer.Camera);
@@ -406,6 +410,7 @@ internal abstract class SceneView : RenderView
         toolsPass.Render(Renderer, SelectionVisuals, OverlayShapes, Text!);
         toolsPass.Present(target);
         Text!.Render(camera);
+        OnFrameRendered();
 
         // The UI context composites the target next, with its own state
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);

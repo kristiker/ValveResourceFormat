@@ -268,6 +268,36 @@ internal static class Sidebar
         return changed;
     }
 
+    /// <summary>
+    /// A label with the current value's text above a slider over 0 to 1 without ticks; returns true while dragged,
+    /// with <paramref name="value"/> following the cursor.
+    /// </summary>
+    public static bool SliderContinuous(Ui ui, string label, string valueText, ref float value)
+    {
+        using (ui.Node().ExpandWidth().Enter())
+        {
+            ui.SetFont(SmallFont);
+            ui.Text(label).ExpandWidth().TextColor(Theme.ContrastSoft);
+            ui.Text(valueText).TextColor(Theme.Contrast);
+        }
+
+        var slider = ui.Node().ExpandWidth().Height(18);
+        var dragged = slider.OnDrag(out _) && slider.Rect.Width > 0;
+
+        if (dragged)
+        {
+            var inset = ui.Px(SliderInset);
+            value = Math.Clamp((ui.Input.MouseX - slider.Rect.X - inset) / (slider.Rect.Width - (2 * inset)), 0, 1);
+        }
+
+        var width = slider.Rect.Width > 0 ? slider.Rect.Width / ui.Scale : Width;
+        var track = width - (2 * SliderInset);
+        slider.FillRect(SliderInset, 8, track, 3, Theme.Border, 1.5f);
+        slider.FillRect(SliderInset, 8, track * value, 3, Theme.HoverAccent, 1.5f);
+        slider.FillRect(SliderInset + (track * value) - 4, 2, 8, 15, Theme.Accent, 3);
+        return dragged;
+    }
+
     private static void Label(Ui ui, string text)
     {
         ui.SetFont(SmallFont);

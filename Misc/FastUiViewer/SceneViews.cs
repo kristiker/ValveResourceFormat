@@ -10,30 +10,6 @@ using ValveResourceFormat.ResourceTypes;
 
 namespace FastUi;
 
-/// <summary>A model with its meshes, or its physics hulls when it has no meshes.</summary>
-internal sealed class ModelView(RenderThread thread, Package package, string packagePath, Model model) : SceneView(thread, package, packagePath)
-{
-    public override string TabName => "MODEL";
-
-    protected override void LoadScene(GameFileLoader fileLoader)
-    {
-        var node = new ModelSceneNode(Scene, model);
-        Scene.Add(node, true);
-
-        if (node.RenderableMeshes.Count > 0 || model.GetEmbeddedPhys() is not { } physics)
-        {
-            return;
-        }
-
-        foreach (var physicsNode in PhysSceneNode.Create(Scene, physics, null))
-        {
-            physicsNode.Enabled = true;
-            physicsNode.IsTranslucentRenderMode = false;
-            Scene.Add(physicsNode, false);
-        }
-    }
-}
-
 /// <summary>A single mesh.</summary>
 internal sealed class MeshView(RenderThread thread, Package package, string packagePath, Mesh mesh) : SceneView(thread, package, packagePath)
 {
