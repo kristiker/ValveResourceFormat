@@ -1304,6 +1304,12 @@ internal sealed class Ui
             }
         }
 
+        // Escape only leaves the field, so a view or popup must not also act on it
+        if (FocusKey == 0)
+        {
+            Input.Take(UiKey.Escape);
+        }
+
         // Ctrl chords also arrive as characters on some layouts
         if (Input.Typed.Count > 0 && !Input.Ctrl)
         {
