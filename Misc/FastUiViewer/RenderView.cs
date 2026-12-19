@@ -341,7 +341,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
     /// <summary>The edge between the sidebar and the view, which resizes the sidebar when dragged and shows a line only then or on hover.</summary>
     private void BuildSidebarDivider(Ui ui)
     {
-        var divider = ui.Node().Width(5).ExpandHeight().AlignContentX(SidebarOnLeft ? 0 : 1).Background(Theme.AppMiddle).Cursor(UiCursor.ResizeHorizontal);
+        var divider = ui.Node().Width(5).ExpandHeight().AlignContentX(SidebarOnLeft ? 1 : 0).Background(Theme.AppMiddle).Cursor(UiCursor.ResizeHorizontal);
         var active = divider.OnHover();
 
         if (divider.OnDrag(out var delta))
