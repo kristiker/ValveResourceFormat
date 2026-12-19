@@ -165,6 +165,11 @@ internal sealed partial class FileView : IDisposable
                 continue;
             }
 
+            if (block is ResourceIntrospectionManifest manifest)
+            {
+                AddIntrospectionTabs(manifest);
+            }
+
             var shown = block;
             Tabs.Add(new ContentTab(block.Type.ToString(), () => BlockLines(file, shown)));
 
@@ -257,6 +262,92 @@ internal sealed partial class FileView : IDisposable
         }
 
         return new TextLines(builder.ToString());
+    }
+
+    /// <summary>Tables of the structs and enums an introspection manifest describes, as Source 2 Viewer shows them.</summary>
+    private void AddIntrospectionTabs(ResourceIntrospectionManifest manifest)
+    {
+        if (manifest.ReferencedStructs.Count > 0)
+        {
+            Tabs.Add(new ContentTab("Introspection Manifest: Structs", () => new TextLines(IntrospectionStructsText(manifest))));
+        }
+
+        if (manifest.ReferencedEnums.Count > 0)
+        {
+            Tabs.Add(new ContentTab("Introspection Manifest: Enums", () => new TextLines(IntrospectionEnumsText(manifest))));
+        }
+    }
+
+    private static string IntrospectionStructsText(ResourceIntrospectionManifest manifest)
+    {
+        var rows = new List<string[]> { new[] { "Name", "Id", "Version", "DiskCrc", "UserVersion", "DiskSize", "Alignment", "BaseStructId", "Flags", "Fields" } };
+
+        foreach (var item in manifest.ReferencedStructs)
+        {
+            rows.Add([
+                item.Name,
+                Number(item.Id),
+                Number(item.IntrospectionVersion),
+                Number(item.DiskCrc),
+                Number(item.UserVersion),
+                Number(item.DiskSize),
+                Number(item.Alignment),
+                Number(item.BaseStructId),
+                Number(item.StructFlags),
+                Number(item.FieldIntrospection.Count),
+            ]);
+        }
+
+        return FormatTable(rows);
+    }
+
+    private static string IntrospectionEnumsText(ResourceIntrospectionManifest manifest)
+    {
+        var rows = new List<string[]> { new[] { "Name", "Id", "Version", "DiskCrc", "UserVersion", "Values" } };
+
+        foreach (var item in manifest.ReferencedEnums)
+        {
+            rows.Add([
+                item.Name,
+                Number(item.Id),
+                Number(item.IntrospectionVersion),
+                Number(item.DiskCrc),
+                Number(item.UserVersion),
+                Number(item.EnumValueIntrospection.Count),
+            ]);
+        }
+
+        return FormatTable(rows);
+    }
+
+    private static string Number<T>(T value) where T : IFormattable => value.ToString(null, CultureInfo.InvariantCulture);
+
+    /// <summary>Lays rows out in columns padded to their widest cell, the first row being the header.</summary>
+    private static string FormatTable(List<string[]> rows)
+    {
+        var widths = new int[rows[0].Length];
+
+        foreach (var row in rows)
+        {
+            for (var i = 0; i < row.Length; i++)
+            {
+                widths[i] = Math.Max(widths[i], row[i].Length);
+            }
+        }
+
+        var builder = new StringBuilder();
+
+        foreach (var row in rows)
+        {
+            for (var i = 0; i < row.Length; i++)
+            {
+                builder.Append(row[i].PadRight(widths[i] + 2));
+            }
+
+            builder.AppendLine();
+        }
+
+        return builder.ToString();
     }
 
     public void Build(Ui ui)
