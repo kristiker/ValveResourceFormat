@@ -38,7 +38,8 @@ internal sealed class PackageJob(string title, bool canCancel)
 /// <summary>Source 2 Viewer's package editing: adding, removing and renaming files and folders, and recovering deleted files.</summary>
 internal sealed partial class PackageView
 {
-    private const float PromptWidth = 360;
+    // Client width of Source 2 Viewer's prompt form
+    private const float PromptWidth = 406;
     private const float JobWidth = 420;
 
     private enum PromptAction
@@ -51,6 +52,7 @@ internal sealed partial class PackageView
     private bool PromptOpen;
     private bool FocusPrompt;
     private string PromptTitle = string.Empty;
+    private string PromptLabel = string.Empty;
     private string PromptText = string.Empty;
     private PromptAction PromptKind;
     private PackageFolder? PromptFolder;
@@ -683,6 +685,7 @@ internal sealed partial class PackageView
         PromptOpen = true;
         FocusPrompt = true;
         PromptTitle = title;
+        PromptLabel = title + ":";
         PromptText = text;
         PromptKind = kind;
         PromptFolder = folder;
@@ -697,16 +700,14 @@ internal sealed partial class PackageView
             return;
         }
 
-        var position = new Vector2((ui.WindowWidth - ui.Px(PromptWidth)) / 2, ui.WindowHeight / 3);
-        var prompt = ui.Overlay(position).Width(PromptWidth).FlowDir(Axis.Y).Padding(12).Gap(10)
-            .Background(Theme.AppMiddle, 6).Border(Theme.Border, 1, 6).Shadow(0x80000000, 14, 6, 4).TrapFocus();
+        // Laid out like Source 2 Viewer's prompt form: a label, the field, then Cancel and Submit
+        var cancelled = !Dialog.Begin(ui, PromptTitle, PromptWidth, out var body);
         var accepted = false;
-        var cancelled = ui.Input.Keys.Contains(UiKey.Escape);
 
-        using (prompt.Enter())
+        using (body)
         {
-            ui.SetFont(Sidebar.BodyFont);
-            ui.Text(PromptTitle).TextColor(Theme.Contrast);
+            ui.SetFont(Sidebar.SmallFont);
+            ui.Text(PromptLabel).TextColor(Theme.Contrast);
 
             var field = ui.Node().ExpandWidth().Height(Sidebar.ControlHeight).PaddingX(8).AlignContentY(0.5f).Clip()
                 .Background(Theme.AppSoft, 4).Border(Theme.Border, 1, 4);
@@ -719,9 +720,19 @@ internal sealed partial class PackageView
 
             ui.TextField(field, ref PromptText, string.Empty, Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out accepted);
 
-            using var buttons = Sidebar.ButtonRow(ui);
-            accepted |= Sidebar.Button(ui, "OK");
-            cancelled |= Sidebar.Button(ui, "Cancel");
+            using var buttons = ui.Node().ExpandWidth().Height(31).Enter();
+
+            using (ui.Node().Width(88).Enter())
+            {
+                cancelled |= Sidebar.Button(ui, "Cancel");
+            }
+
+            ui.Node().ExpandWidth();
+
+            using (ui.Node().Width(88).Enter())
+            {
+                accepted |= Sidebar.Button(ui, "Submit");
+            }
         }
 
         if (cancelled)
