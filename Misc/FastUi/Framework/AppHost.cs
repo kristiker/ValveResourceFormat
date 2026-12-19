@@ -736,6 +736,12 @@ internal static unsafe class AppHost
 
         public nint NativeHandle => OperatingSystem.IsWindows() ? GLFW.GetWin32Window(MainWindow) : 0;
 
+        public void SetVerticalSync(bool enabled)
+        {
+            GLFW.MakeContextCurrent(MainWindow);
+            GLFW.SwapInterval(enabled ? 1 : 0);
+        }
+
         public string? GetClipboard() => GLFW.GetClipboardString(MainWindow);
 
         public void SetClipboard(string text) => GLFW.SetClipboardString(MainWindow, text);

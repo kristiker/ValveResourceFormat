@@ -586,6 +586,7 @@ internal abstract partial class SceneView : RenderView
         }
 
         BeginPerfFrame();
+        BeginFrameQuery();
 
         var input = Input!;
         var camera = Renderer.Camera;
@@ -674,7 +675,9 @@ internal abstract partial class SceneView : RenderView
 
         AddOverlayText(camera);
         AddDebugText(camera);
+        AddFpsText(camera, frameTime, now);
         Text!.Render(camera);
+        EndFrameQuery();
         Picker.DispatchResults();
         Renderer.PerfStats.MarkFrameEnd();
         OnFrameRendered();
@@ -686,6 +689,7 @@ internal abstract partial class SceneView : RenderView
     protected override void Unload()
     {
         DisposeSound();
+        DeleteFrameQueries();
         OverlayShapes.Delete();
         SelectionVisuals?.Delete();
         Picker?.Delete();

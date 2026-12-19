@@ -23,6 +23,9 @@ internal interface IHostWindow
     /// <summary>The window's HWND on Windows, zero elsewhere, as the owner of native dialogs.</summary>
     nint NativeHandle { get; }
 
+    /// <summary>Waits for the display refresh before presenting a frame when set. Call from the main thread.</summary>
+    void SetVerticalSync(bool enabled);
+
     string? GetClipboard();
 
     void SetClipboard(string text);

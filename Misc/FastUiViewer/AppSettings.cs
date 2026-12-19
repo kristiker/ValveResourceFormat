@@ -22,6 +22,11 @@ internal static class AppSettings
     public static bool QuickFilePreview { get; set; } = true;
     public static bool AutoPlaySounds { get; set; }
     public static bool SmoothCamera { get; set; } = true;
+    public static bool VerticalSync { get; set; } = true;
+    public static bool DisplayFps { get; set; } = true;
+
+    /// <summary>Point size of the text viewer font, from 8 to 24.</summary>
+    public static int TextViewerFontSize { get; set; } = 10;
     public static int MaxTextureSize { get; set; } = 10240;
     public static int ShadowResolution { get; set; } = 2048;
     public static int AntiAliasingSamples { get; set; } = 8;
@@ -152,6 +157,9 @@ internal static class AppSettings
             case "quick_preview": QuickFilePreview = ValueParsing.ParseBool(value, QuickFilePreview); break;
             case "autoplay_sounds": AutoPlaySounds = ValueParsing.ParseBool(value, AutoPlaySounds); break;
             case "smooth_camera": SmoothCamera = ValueParsing.ParseBool(value, SmoothCamera); break;
+            case "vsync": VerticalSync = ValueParsing.ParseBool(value, VerticalSync); break;
+            case "display_fps": DisplayFps = ValueParsing.ParseBool(value, DisplayFps); break;
+            case "text_font_size" when ValueParsing.TryParseInt(value, out var fontSize): TextViewerFontSize = Math.Clamp(fontSize, 8, 24); break;
             case "max_texture_size" when ValueParsing.TryParseInt(value, out var size): MaxTextureSize = Math.Clamp(size, 64, 10240); break;
             case "shadow_resolution" when ValueParsing.TryParseInt(value, out var resolution): ShadowResolution = Math.Clamp(resolution, 512, 4096); break;
             case "msaa" when ValueParsing.TryParseInt(value, out var samples): AntiAliasingSamples = Math.Clamp(samples, 0, 16); break;
@@ -193,6 +201,12 @@ internal static class AppSettings
         Save();
     }
 
+    public static void RemoveRecentFile(string path)
+    {
+        Recent.Remove(path);
+        Save();
+    }
+
     public static void ClearRecentFiles()
     {
         Recent.Clear();
@@ -207,6 +221,9 @@ internal static class AppSettings
             "quick_preview=" + Flag(QuickFilePreview),
             "autoplay_sounds=" + Flag(AutoPlaySounds),
             "smooth_camera=" + Flag(SmoothCamera),
+            "vsync=" + Flag(VerticalSync),
+            "display_fps=" + Flag(DisplayFps),
+            string.Create(CultureInfo.InvariantCulture, $"text_font_size={TextViewerFontSize}"),
             string.Create(CultureInfo.InvariantCulture, $"max_texture_size={MaxTextureSize}"),
             string.Create(CultureInfo.InvariantCulture, $"shadow_resolution={ShadowResolution}"),
             string.Create(CultureInfo.InvariantCulture, $"msaa={AntiAliasingSamples}"),

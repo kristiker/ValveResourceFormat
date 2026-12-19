@@ -291,7 +291,7 @@ internal sealed class ViewerApp : UiApp
         Sidebar.BodyFont = font;
         Icons = new IconSet(font.Atlas);
         Sidebar.Icons = Icons;
-        CodeView.Font = new Font(Font.FindMonospaceFont(), font.PixelSize, font.Atlas);
+        CodeView.SetFontSize(AppSettings.TextViewerFontSize, ui.Scale, font.Atlas);
         Icons.Register("CaptionMinimize", MinimizeSvg);
         Icons.Register("CaptionMaximize", MaximizeSvg);
         Icons.Register("CaptionRestore", RestoreSvg);
@@ -312,6 +312,7 @@ internal sealed class ViewerApp : UiApp
         if (MessageDialog.Owner == 0)
         {
             MessageDialog.Owner = ui.Window.NativeHandle;
+            ui.Window.SetVerticalSync(AppSettings.VerticalSync);
         }
 
         ui.SetFont(Font);

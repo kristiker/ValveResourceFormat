@@ -99,8 +99,15 @@ internal sealed class CodeView
     private const float GutterPadding = 12;
     private const float TextPadding = 8;
 
-    /// <summary>Font for all code views, set once at startup.</summary>
-    public static Font Font { get; set; } = null!;
+    /// <summary>Font for all code views, set by <see cref="SetFontSize"/>.</summary>
+    public static Font Font { get; private set; } = null!;
+
+    /// <summary>Sets the font from a point size, at 96 pixels per inch times the display scale.</summary>
+    public static void SetFontSize(int pointSize, float scale, GlyphAtlas atlas)
+    {
+        var pixels = (int)MathF.Round(pointSize * 96f / 72f * scale);
+        Font = new Font(FastUi.Font.FindMonospaceFont(), pixels, atlas);
+    }
 
     private readonly ILineSource Lines;
     private readonly int Digits;

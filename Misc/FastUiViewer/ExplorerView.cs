@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.IO.Enumeration;
 using ValveResourceFormat.IO;
@@ -36,9 +37,14 @@ internal sealed class ExplorerView
     private volatile Group[]? ScannedGames;
     private Group Recent;
     private Group Bookmarks;
-    private readonly PopupMenu BookmarkMenu = new();
+    private readonly PopupMenu FileMenu = new();
     private string? MenuPath;
-    private static readonly MenuItem[] BookmarkMenuItems = [new("Remove from bookmarks")];
+    private MenuItem[] FileMenuItems = [];
+    private static readonly MenuItem[] BookmarkMenuItems = [new("Remove from bookmarks"), MenuItem.Separator, new("Reveal in File Explorer")];
+    private static readonly MenuItem[] RecentMenuItems = [new("Add to bookmarks"), new("Remove from recent"), MenuItem.Separator, new("Reveal in File Explorer")];
+    private static readonly MenuItem[] RecentBookmarkedMenuItems = [new("Remove from bookmarks"), new("Remove from recent"), MenuItem.Separator, new("Reveal in File Explorer")];
+    private static readonly MenuItem[] GameMenuItems = [new("Add to bookmarks"), MenuItem.Separator, new("Reveal in File Explorer")];
+    private static readonly MenuItem[] GameBookmarkedMenuItems = [new("Remove from bookmarks"), MenuItem.Separator, new("Reveal in File Explorer")];
     private string FilterText = string.Empty;
     private string AppliedFilter = string.Empty;
     private bool RowsDirty = true;
@@ -167,10 +173,11 @@ internal sealed class ExplorerView
             CollectRows();
         }
 
-        if (BookmarkMenu.Build(ui, BookmarkMenuItems) == 0)
+        var picked = FileMenu.Build(ui, FileMenuItems);
+
+        if (picked >= 0 && FileMenuItems[picked].Label is { } label)
         {
-            AppSettings.RemoveBookmark(MenuPath!);
-            RefreshRecent();
+            HandleFileMenu(label, MenuPath!);
         }
 
         var list = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(4).ScrollY();
@@ -186,6 +193,65 @@ internal sealed class ExplorerView
         }
 
         ui.Node(1, (Rows.Count - last) * RowHeight);
+    }
+
+    private MenuItem[] MenuItemsFor(Group group, string path)
+    {
+        var bookmarked = AppSettings.BookmarkedFiles.Contains(path);
+
+        if (group == Bookmarks)
+        {
+            return BookmarkMenuItems;
+        }
+
+        if (group == Recent)
+        {
+            return bookmarked ? RecentBookmarkedMenuItems : RecentMenuItems;
+        }
+
+        return bookmarked ? GameBookmarkedMenuItems : GameMenuItems;
+    }
+
+    private void HandleFileMenu(string label, string path)
+    {
+        switch (label)
+        {
+            case "Add to bookmarks":
+                AppSettings.AddBookmark(path);
+                RefreshRecent();
+                break;
+            case "Remove from bookmarks":
+                AppSettings.RemoveBookmark(path);
+                RefreshRecent();
+                break;
+            case "Remove from recent":
+                AppSettings.RemoveRecentFile(path);
+                RefreshRecent();
+                break;
+            case "Reveal in File Explorer":
+                RevealInFileExplorer(path);
+                break;
+        }
+    }
+
+    /// <summary>Selects the file on disk in File Explorer; a vpk: link reveals its outermost package.</summary>
+    private static void RevealInFileExplorer(string path)
+    {
+        if (VpkLink.IsVpkLink(path))
+        {
+            path = VpkLink.Parse(path).PackagePaths[0];
+        }
+
+        GameFolderLocator.TryResolveSteamAppPath(path, out path, out _);
+
+        if (File.Exists(path))
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\""))?.Dispose();
+        }
+        else if (Directory.Exists(path))
+        {
+            Process.Start(new ProcessStartInfo(path + Path.DirectorySeparatorChar) { UseShellExecute = true, Verb = "open" })?.Dispose();
+        }
     }
 
     private void CollectRows()
@@ -285,11 +351,12 @@ internal sealed class ExplorerView
             OpenFile?.Invoke(row.Group.Paths[row.File]);
         }
 
-        if (row.Group == Bookmarks && node.OnRightClick())
+        if (node.OnRightClick())
         {
             Selected = index;
             MenuPath = row.Group.Paths[row.File];
-            BookmarkMenu.Open(new Vector2(ui.Input.MouseX, ui.Input.MouseY));
+            FileMenuItems = MenuItemsFor(row.Group, MenuPath);
+            FileMenu.Open(new Vector2(ui.Input.MouseX, ui.Input.MouseY));
         }
 
         using var scope = node.Enter();

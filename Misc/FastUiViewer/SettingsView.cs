@@ -45,6 +45,7 @@ internal sealed class SettingsView
         new("Mouse sensitivity", 0, 8, "0.0", static () => AppSettings.MouseSensitivity, static v => AppSettings.MouseSensitivity = v),
     ];
 
+    private readonly RangeSlider FontSizeSlider = new("Text viewer font size", 8, 24, "0", static () => AppSettings.TextViewerFontSize, static v => AppSettings.TextViewerFontSize = (int)MathF.Round(v));
     private readonly RangeSlider VolumeSlider = new("Volume", 0, 1, "0%", static () => AppSettings.Volume, static v => AppSettings.Volume = v);
 
     private int TextureSize = Math.Max(0, Array.IndexOf(TextureSizes, AppSettings.MaxTextureSize));
@@ -90,6 +91,28 @@ internal sealed class SettingsView
             {
                 AppSettings.AntiAliasingSamples = SampleOptions[Samples];
                 AppSettings.Save();
+            }
+
+            var vsync = AppSettings.VerticalSync;
+
+            if (Sidebar.Checkbox(ui, "Vertical Sync", ref vsync))
+            {
+                AppSettings.VerticalSync = vsync;
+                AppSettings.Save();
+                ui.Window.SetVerticalSync(vsync);
+            }
+
+            Toggle(ui, "Display FPS", AppSettings.DisplayFps, static v => AppSettings.DisplayFps = v);
+        }
+
+        using (Sidebar.Section(ui, "TEXT VIEWER"))
+        {
+            var fontSize = AppSettings.TextViewerFontSize;
+            FontSizeSlider.Build(ui);
+
+            if (AppSettings.TextViewerFontSize != fontSize)
+            {
+                CodeView.SetFontSize(AppSettings.TextViewerFontSize, ui.Scale, CodeView.Font.Atlas);
             }
         }
 

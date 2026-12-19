@@ -29,7 +29,7 @@ internal sealed partial class ModelView
             var text = Node.IsAutoLod
                 ? LodText.Format($"LOD: Auto ({Node.ActiveLod})")
                 : LodText.Format($"LOD: {Node.ActiveLod}");
-            Text!.AddTextRelative(new TextRenderer.TextRenderRequest { X = 0.005f, Y = 0.97f, Scale = 14f, Color = Color32.White, Text = text }, camera);
+            DrawLowerCornerText(camera, text, Color32.White, lineFromBottom: 1);
         }
 
         if (Selection.IsEmpty)
