@@ -30,6 +30,7 @@ internal static unsafe class AppHost
     private static Cursor* ResizeNWSECursor;
     private static Cursor* ResizeNESWCursor;
     private static Cursor* ShownCursor;
+    private static bool CursorCaptured;
 
     /// <summary>Distance from a borderless window's edge that resizes it, in logical pixels.</summary>
     private const float ResizeBorder = 6;
@@ -401,6 +402,9 @@ internal static unsafe class AppHost
                 Keys.F => UiKey.F,
                 Keys.O => UiKey.O,
                 Keys.V => UiKey.V,
+                Keys.X => UiKey.X,
+                Keys.Z => UiKey.Z,
+                Keys.Escape => UiKey.Escape,
                 Keys.Space => UiKey.Space,
                 Keys.LeftShift or Keys.RightShift => UiKey.Shift,
                 Keys.LeftControl or Keys.RightControl => UiKey.Ctrl,
@@ -537,7 +541,20 @@ internal static unsafe class AppHost
         }
 
         UpdateCursor();
+        UpdateCursorCapture();
         return Ui.WantsAnotherFrame;
+    }
+
+    private static void UpdateCursorCapture()
+    {
+        if (Ui.WantsCursorCaptured == CursorCaptured)
+        {
+            return;
+        }
+
+        CursorCaptured = Ui.WantsCursorCaptured;
+        var mode = CursorCaptured ? CursorModeValue.CursorDisabled : CursorModeValue.CursorNormal;
+        GLFW.SetInputMode(MainWindow, CursorStateAttribute.Cursor, mode);
     }
 
     private static void UpdateCursor()

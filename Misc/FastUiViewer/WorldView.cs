@@ -136,9 +136,24 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
             Post(() => ApplySimulation(SimulationState.Stopped));
         }
 
+        if (ToolbarIcon(ui, "RendererWalk", Walking))
+        {
+            var walk = !Walking;
+            Post(() => PlayerInput.SetWalkMode(walk));
+        }
+
         if (Simulation != SimulationState.Stopped)
         {
             ui.Text(playing ? "PLAY MODE" : "PLAY MODE (PAUSED)").TextColor(PlayModeColor);
+        }
+    }
+
+    // Walking into a world at rest plays it
+    protected override void OnWalkModeChanged(bool walk)
+    {
+        if (walk && Simulation == SimulationState.Stopped)
+        {
+            ApplySimulation(SimulationState.Playing);
         }
     }
 
@@ -171,6 +186,7 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
 
             case (SimulationState.Stopped, SimulationState.Playing or SimulationState.Paused):
                 entitySystem.Enabled = false;
+                PlayerInput.SetWalkMode(false);
                 ResetScene();
                 SetToolsShown(ShowToolsBeforePlay);
                 break;

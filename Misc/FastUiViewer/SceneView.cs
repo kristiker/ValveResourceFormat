@@ -37,6 +37,18 @@ internal abstract partial class SceneView : RenderView
     private bool Looking;
     private Vector2 LastMouse;
 
+    // Escape or leaving the view hands the cursor back until the view is clicked
+    private bool MouseReleased;
+    private bool CursorCaptured;
+
+    /// <summary>Whether walking or mouse look aims with the mouse, published by the render thread.</summary>
+    private volatile bool WantsMouseLook;
+
+    private volatile bool WalkingFlag;
+
+    /// <summary>Whether the player is walked rather than the camera flown, published by the render thread.</summary>
+    protected bool Walking => WalkingFlag;
+
     // Render thread copies
     private TrackedKeys RenderKeys;
     private Vector2 RenderMouseDelta;
@@ -170,17 +182,26 @@ internal abstract partial class SceneView : RenderView
         }
     }
 
+    /// <summary>Called on the render thread when walking starts or stops.</summary>
+    protected virtual void OnWalkModeChanged(bool walk)
+    {
+    }
+
     /// <summary>Adds the view's own buttons at the start of the toolbar.</summary>
     protected virtual void BuildToolbarActions(Ui ui)
     {
     }
 
     /// <summary>A toolbar button showing an icon; returns whether it was clicked.</summary>
-    protected static bool ToolbarIcon(Ui ui, string icon)
+    protected static bool ToolbarIcon(Ui ui, string icon, bool active = false)
     {
         var button = ui.Node(26, 26).AlignContent(0.5f);
 
-        if (button.OnHover())
+        if (active)
+        {
+            button.Background(Theme.HoverAccent, 4);
+        }
+        else if (button.OnHover())
         {
             button.Background(Theme.Border, 4);
         }
@@ -311,6 +332,7 @@ internal abstract partial class SceneView : RenderView
         {
             Looking = true;
             LastMouse = mouse;
+            MouseReleased = false;
         }
 
         if (!input.MouseDown)
@@ -318,9 +340,29 @@ internal abstract partial class SceneView : RenderView
             Looking = false;
         }
 
+        if (Walking && !ui.TextFocused && input.IsHeld(UiKey.Escape))
+        {
+            MouseReleased = true;
+        }
+
+        // Taking the cursor needs it over the view, but keeping it does not, so a fast look keeps it
+        var capture = WantsMouseLook && !MouseReleased && (CursorCaptured || node.OnHover());
+
+        if (capture && !CursorCaptured)
+        {
+            LastMouse = mouse;
+        }
+
+        CursorCaptured = capture;
+
+        if (capture)
+        {
+            ui.CaptureCursor();
+        }
+
         var keys = TrackedKeys.None;
 
-        if (Looking)
+        if (Looking || capture)
         {
             keys |= TrackedKeys.MouseLeft;
             MouseDelta += (mouse - LastMouse) / ui.Scale;
@@ -343,6 +385,9 @@ internal abstract partial class SceneView : RenderView
             keys |= Held(input, UiKey.Space, TrackedKeys.Space);
             keys |= Held(input, UiKey.Shift, TrackedKeys.Shift);
             keys |= Held(input, UiKey.Ctrl, TrackedKeys.Control);
+            keys |= Held(input, UiKey.X, TrackedKeys.X);
+            keys |= Held(input, UiKey.Z, TrackedKeys.Z);
+            keys |= Held(input, UiKey.Escape, TrackedKeys.Escape);
         }
 
         Keys = keys;
@@ -476,6 +521,21 @@ internal abstract partial class SceneView : RenderView
         input.MouseSensitivity = AppSettings.MouseSensitivity;
         input.SmoothCameraEnabled = AppSettings.SmoothCamera;
         input.Tick(frameTime, RenderKeys, RenderMouseDelta, camera);
+
+        WantsMouseLook = input.WalkMode || input.MouseLook;
+
+        if (input.WalkMode != WalkingFlag)
+        {
+            WalkingFlag = input.WalkMode;
+
+            // Cancel unintentional selection
+            if (Walking)
+            {
+                Selection.Clear();
+            }
+
+            OnWalkModeChanged(Walking);
+        }
 
         var updateContext = new Scene.UpdateContext
         {

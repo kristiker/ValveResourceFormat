@@ -96,6 +96,8 @@ internal enum UiKey
     S,
     V,
     W,
+    X,
+    Z,
     F5,
 
     /// <summary>Number of keys, not a key.</summary>
@@ -722,11 +724,18 @@ internal sealed class Ui
     public int WindowWidth => RootWidth;
     public int WindowHeight => RootHeight;
 
+    /// <summary>Whether a node asked this frame to hide the cursor and report unbounded motion, as for mouse look.</summary>
+    public bool WantsCursorCaptured { get; private set; }
+
+    /// <summary>Hides the cursor and reports unbounded motion until a frame no longer asks for it.</summary>
+    public void CaptureCursor() => WantsCursorCaptured = true;
+
     public void BeginFrame(int width, int height, float deltaTime)
     {
         Frame++;
         DeltaTime = Math.Min(deltaTime, 0.1f);
         WantsAnotherFrame = false;
+        WantsCursorCaptured = false;
         NextTimedFrame = double.PositiveInfinity;
         BuiltThisFrame.Clear();
         Occurrences.Clear();
