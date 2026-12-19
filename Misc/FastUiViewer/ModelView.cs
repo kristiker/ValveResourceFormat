@@ -148,6 +148,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
         LoadModelConfigs();
         LoadGraphSessions();
+        HasSelectableLods = model.LodInfo.HasDistinctLevels;
 
         var (animations, headers, names, graphs) = ListAnimations(Node);
         var active = Node.GetActiveMeshGroups();

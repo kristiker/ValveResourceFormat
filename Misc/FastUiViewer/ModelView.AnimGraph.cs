@@ -672,22 +672,6 @@ internal sealed partial class ModelView
         }
     }
 
-    protected override void AddOverlayText(Camera camera)
-    {
-        if (PlayingGraph is not { } session || Selection.IsEmpty)
-        {
-            return;
-        }
-
-        TextRenderer.AddTextRelative(new TextRenderer.TextRenderRequest
-        {
-            X = 0.005f,
-            Y = 0.03f,
-            Scale = 14f,
-            Text = FormatGraphDebugText(session.Graph),
-        }, camera);
-    }
-
     /// <summary>The graph's last update: inclusive times of it and the graphs it references, and the clips it sampled.</summary>
     private ReadOnlyMemory<char> FormatGraphDebugText(AnimationGraph graph)
     {
