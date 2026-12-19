@@ -353,6 +353,8 @@ internal sealed class CodeView
             ui.Focus(field);
         }
 
+        // Escape leaves the field as it is read, so check for it while the field still has the focus
+        var escaped = field.Focusable(FocusKind.Text) && ui.Input.Keys.Contains(UiKey.Escape);
         ui.TextField(field, ref FindText, "Find\u2026", Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out var submitted);
 
         if (!string.Equals(FindText, MatchedText, StringComparison.Ordinal))
@@ -379,7 +381,7 @@ internal sealed class CodeView
 
         ui.Node().ExpandWidth();
 
-        if (BarButton(ui, "Close") || (ui.TextFocused && ui.Input.Keys.Contains(UiKey.Escape)))
+        if (BarButton(ui, "Close") || escaped)
         {
             FindOpen = false;
         }
