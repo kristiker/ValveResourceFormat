@@ -39,6 +39,7 @@ internal sealed class PackageView : IDisposable
 
     /// <summary>Scrolls the tree to the selected row on the next build, after a selection made from outside the tree.</summary>
     private bool RevealSelection;
+    private string PathText = string.Empty;
     private PackageFolder SelectedFolder;
     private int SelectedItem = -1;
     private ContentMode Mode = ContentMode.List;
@@ -138,9 +139,13 @@ internal sealed class PackageView : IDisposable
         using var pane = ui.Node().Width(TreeWidth).ExpandHeight().FlowDir(Axis.Y).Enter();
         ui.DrawBackground(Theme.AppMiddle);
 
-        using (ui.Node().ExpandWidth().Height(26).PaddingX(6).AlignContentY(0.5f).Enter())
+        // Shows the selected path; Enter goes to a typed folder or file path
+        var pathBox = ui.Node().ExpandWidth().Height(26).PaddingX(6).AlignContentY(0.5f).Clip();
+        ui.TextField(pathBox, ref PathText, "Search\u2026", Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out var submitted);
+
+        if (submitted)
         {
-            ui.Text("Search\u2026").TextColor(Theme.ContrastSoft);
+            OpenFolder(PathText.Replace('\\', '/'));
         }
 
         var scroll = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(2).ScrollY();
@@ -345,6 +350,7 @@ internal sealed class PackageView : IDisposable
         }
 
         Preview = CreatePreview(entry, PreviewThread);
+        PathText = entry.GetFullPath();
     }
 
     private void ClosePreview()
@@ -376,6 +382,7 @@ internal sealed class PackageView : IDisposable
     {
         ClosePreview();
         SelectedFolder = folder;
+        PathText = folder.Parent == null ? string.Empty : folder.FullPath + "/";
         SelectedItem = -1;
         ResetListScroll = true;
 

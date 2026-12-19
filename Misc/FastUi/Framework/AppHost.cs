@@ -25,6 +25,7 @@ internal static unsafe class AppHost
     private static Cursor* HandCursor;
     private static Cursor* ResizeEWCursor;
     private static Cursor* ResizeNSCursor;
+    private static Cursor* TextCursor;
     private static Cursor* ResizeNWSECursor;
     private static Cursor* ResizeNESWCursor;
     private static Cursor* ShownCursor;
@@ -151,6 +152,7 @@ internal static unsafe class AppHost
         HandCursor = GLFW.CreateStandardCursor(CursorShape.PointingHand);
         ResizeEWCursor = GLFW.CreateStandardCursor(CursorShape.ResizeEW);
         ResizeNSCursor = GLFW.CreateStandardCursor(CursorShape.ResizeNS);
+        TextCursor = GLFW.CreateStandardCursor(CursorShape.IBeam);
         ResizeNWSECursor = GLFW.CreateStandardCursor(CursorShape.ResizeNWSE);
         ResizeNESWCursor = GLFW.CreateStandardCursor(CursorShape.ResizeNESW);
         Ui.Window = new GlfwHostWindow();
@@ -543,6 +545,7 @@ internal static unsafe class AppHost
                 UiCursor.Hand => HandCursor,
                 UiCursor.ResizeHorizontal => ResizeEWCursor,
                 UiCursor.ResizeVertical => ResizeNSCursor,
+                UiCursor.Text => TextCursor,
                 _ => null,
             };
         }

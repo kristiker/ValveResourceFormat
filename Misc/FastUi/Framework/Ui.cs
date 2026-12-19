@@ -137,6 +137,7 @@ internal enum UiCursor : byte
     Hand,
     ResizeHorizontal,
     ResizeVertical,
+    Text,
 }
 
 [Flags]
@@ -640,6 +641,11 @@ internal sealed class Ui
     private ulong ScrollbarKey;
     private ulong DraggedScrollbarKey;
 
+    /// <summary>Node that takes typed text, and its caret as a char index.</summary>
+    private ulong FocusKey;
+    private int Caret;
+    private bool SelectedAll;
+
     /// <summary>Node held since a press through <see cref="Node.OnDrag"/>, and the cursor position at that press.</summary>
     private ulong DragKey;
     private Vector2 DragStart;
@@ -847,6 +853,177 @@ internal sealed class Ui
     }
 
     internal bool IsHot(Box box) => HotKey == box.Key;
+
+    /// <summary>Whether any text field takes the keyboard, so views leave keys alone.</summary>
+    public bool TextFocused => FocusKey != 0;
+
+    /// <summary>Gives a text field the keyboard, with all its text selected.</summary>
+    public void Focus(Node node)
+    {
+        FocusKey = node.Box.Key;
+        SelectedAll = true;
+        Caret = int.MaxValue;
+    }
+
+    /// <summary>
+    /// A single line text input; returns true when <paramref name="text"/> changed. A press focuses it, a press elsewhere
+    /// or Escape leaves it, and Ctrl+A, Ctrl+C and Ctrl+V select, copy and paste all of it or at the caret.
+    /// <paramref name="submitted"/> is set when Enter leaves it.
+    /// </summary>
+    public bool TextField(Node field, ref string text, string placeholder, uint color, uint placeholderColor, uint caretColor, out bool submitted)
+    {
+        submitted = false;
+        var box = field.Box;
+        box.Flags |= BoxFlags.Clickable;
+        box.Cursor = UiCursor.Text;
+        var font = CurrentFont ?? throw new InvalidOperationException("Call SetFont before building a text field.");
+
+        if (Input.MousePressed)
+        {
+            if (HotKey == box.Key)
+            {
+                if (FocusKey != box.Key)
+                {
+                    FocusKey = box.Key;
+                }
+
+                SelectedAll = false;
+                Caret = CaretAt(font, text, Input.MouseX - box.Rect.X - Px(box.Spec.PaddingLeft));
+            }
+            else if (FocusKey == box.Key)
+            {
+                FocusKey = 0;
+            }
+        }
+
+        var focused = FocusKey == box.Key;
+        var changed = focused && Edit(ref text, out submitted);
+        focused = FocusKey == box.Key;
+        Caret = Math.Clamp(Caret, 0, text.Length);
+
+        using (field.Enter())
+        {
+            if (text.Length == 0)
+            {
+                Text(placeholder).TextColor(placeholderColor);
+            }
+            else
+            {
+                var label = Text(text).TextColor(color);
+
+                if (focused && SelectedAll)
+                {
+                    label.Background(Rgba.WithAlpha(caretColor, 0.35f), 2);
+                }
+            }
+
+        }
+
+        if (focused && !SelectedAll && box.Rect.Height > 0)
+        {
+            var caretX = box.Spec.PaddingLeft + (font.Measure(text.AsSpan(0, Caret)) / Scale);
+            var caretHeight = font.PixelSize / Scale;
+            field.FillRect(caretX, ((box.Rect.Height / Scale) - caretHeight) / 2, 1, caretHeight, caretColor);
+        }
+
+        return changed;
+    }
+
+    private bool Edit(ref string text, out bool submitted)
+    {
+        var original = text;
+        submitted = false;
+
+        foreach (var key in Input.Keys)
+        {
+            switch (key)
+            {
+                case UiKey.Escape:
+                    FocusKey = 0;
+                    break;
+                case UiKey.Enter:
+                    FocusKey = 0;
+                    submitted = true;
+                    break;
+                case UiKey.A when Input.Ctrl:
+                    SelectedAll = true;
+                    break;
+                case UiKey.C when Input.Ctrl && SelectedAll:
+                    Window.SetClipboard(text);
+                    break;
+                case UiKey.V when Input.Ctrl:
+                    Insert(ref text, (Window.GetClipboard() ?? string.Empty).ReplaceLineEndings(" "));
+                    break;
+                case UiKey.Backspace or UiKey.Delete when SelectedAll:
+                    text = string.Empty;
+                    SelectedAll = false;
+                    Caret = 0;
+                    break;
+                case UiKey.Backspace when Caret > 0:
+                    text = text.Remove(Caret - 1, 1);
+                    Caret--;
+                    break;
+                case UiKey.Delete when Caret < text.Length:
+                    text = text.Remove(Caret, 1);
+                    break;
+                case UiKey.Left:
+                    Caret = SelectedAll ? 0 : Math.Max(0, Caret - 1);
+                    SelectedAll = false;
+                    break;
+                case UiKey.Right:
+                    Caret = SelectedAll ? text.Length : Math.Min(text.Length, Caret + 1);
+                    SelectedAll = false;
+                    break;
+                case UiKey.Home:
+                    Caret = 0;
+                    SelectedAll = false;
+                    break;
+                case UiKey.End:
+                    Caret = text.Length;
+                    SelectedAll = false;
+                    break;
+            }
+        }
+
+        // Ctrl chords also arrive as characters on some layouts
+        if (Input.Typed.Count > 0 && !Input.Ctrl)
+        {
+            Insert(ref text, new string(CollectionsMarshal.AsSpan(Input.Typed)));
+        }
+
+        return !ReferenceEquals(text, original) && text != original;
+    }
+
+    private void Insert(ref string text, string inserted)
+    {
+        if (SelectedAll)
+        {
+            text = string.Empty;
+            Caret = 0;
+            SelectedAll = false;
+        }
+
+        Caret = Math.Clamp(Caret, 0, text.Length);
+        text = text.Insert(Caret, inserted);
+        Caret += inserted.Length;
+    }
+
+    /// <summary>Char index nearest to <paramref name="x"/> framebuffer pixels from the text's start.</summary>
+    private static int CaretAt(Font font, string text, float x)
+    {
+        for (var i = 0; i < text.Length; i++)
+        {
+            var left = font.Measure(text.AsSpan(0, i));
+            var right = font.Measure(text.AsSpan(0, i + 1));
+
+            if (x < (left + right) / 2)
+            {
+                return i;
+            }
+        }
+
+        return text.Length;
+    }
 
     internal bool IsDragged(Box box, out Vector2 delta)
     {
