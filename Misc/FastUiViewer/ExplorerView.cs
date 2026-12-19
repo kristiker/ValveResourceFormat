@@ -244,6 +244,9 @@ internal sealed class ExplorerView
 
         GameFolderLocator.TryResolveSteamAppPath(path, out path, out _);
 
+        // File Explorer does not select a file named with forward slashes
+        path = Path.GetFullPath(path);
+
         if (File.Exists(path))
         {
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\""))?.Dispose();
