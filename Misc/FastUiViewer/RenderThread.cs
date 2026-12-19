@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,9 +25,6 @@ internal sealed unsafe class RenderThread : IDisposable
 
     private static readonly Lock BindingsLock = new();
     private static bool BindingsLoaded;
-
-    /// <summary>Startup timings and errors for the console tab.</summary>
-    public ConcurrentQueue<string> Messages { get; } = new();
 
     public RenderThread(IHostWindow window, Action wakeUi)
     {
@@ -156,11 +152,8 @@ internal sealed unsafe class RenderThread : IDisposable
         Work.Dispose();
     }
 
-    public void Log(string what, long start)
+    public static void Log(string what, long start)
     {
-        var message = string.Create(CultureInfo.InvariantCulture, $"Renderer: {what} in {Stopwatch.GetElapsedTime(start).TotalMilliseconds:0.0} ms");
-        Messages.Enqueue(message);
-        Console.WriteLine(message);
-        WakeUiAction();
+        FastUi.Log.Debug("Renderer", string.Create(CultureInfo.InvariantCulture, $"{what} in {Stopwatch.GetElapsedTime(start).TotalMilliseconds:0.0} ms"));
     }
 }

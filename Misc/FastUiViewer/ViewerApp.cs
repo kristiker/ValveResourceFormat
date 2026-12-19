@@ -110,7 +110,7 @@ internal sealed partial class ViewerApp : UiApp
 
     private static readonly (string Icon, string Label)[] MenuItems =
     [
-        ("Open", "File"),
+        ("Folder", "File"),
         ("Explorer", "Explorer"),
         ("Find", "Find"),
         ("Settings", "Settings"),
@@ -181,10 +181,10 @@ internal sealed partial class ViewerApp : UiApp
     private readonly PopupMenu TabMenu = new();
     private RectI FileMenuButton;
     private int TabMenuIndex;
-    private readonly List<string> ConsoleLines = [];
+    private readonly List<Log.Line> ConsoleLines = [];
 
-    /// <summary>Console lines from other threads, moved to the console on the next build.</summary>
-    private readonly ConcurrentQueue<string> PendingConsoleLines = new();
+    /// <summary>Console lines there were when the console was last built, to follow lines added since.</summary>
+    private int ConsoleRowsShown;
 
     /// <summary>Work handed from other threads to run on the UI thread on the next build.</summary>
     private readonly ConcurrentQueue<Action> PendingActions = new();
@@ -254,6 +254,8 @@ internal sealed partial class ViewerApp : UiApp
     public override void Prepare(IReadOnlyList<string> args, Action wake)
     {
         Wake = wake;
+        Log.Wake = wake;
+        Log.CaptureConsole();
         string? path = null;
 
         for (var i = 0; i < args.Count; i++)
@@ -545,6 +547,7 @@ internal sealed partial class ViewerApp : UiApp
                 break;
             case "Clear console":
                 ConsoleLines.Clear();
+                ConsoleRowsShown = 0;
                 break;
         }
     }
@@ -674,11 +677,7 @@ internal sealed partial class ViewerApp : UiApp
         }
 
         SelectedTab = 0;
-        Exporter.Start(package.Package!, package.Path, entry, path, decompile, line =>
-        {
-            PendingConsoleLines.Enqueue(line);
-            Wake();
-        });
+        Exporter.Start(package.Package!, package.Path, entry, path, decompile, line => Log.Info(nameof(Exporter), line));
     }
 
     /// <summary>Writes a file to the temp folder and opens it with the app the system associates with it.</summary>
@@ -694,7 +693,7 @@ internal sealed partial class ViewerApp : UiApp
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or Win32Exception)
         {
-            ConsoleLines.Add($"Failed to open {entry.GetFullPath()}: {e.Message}");
+            Log.Error(nameof(ViewerApp), $"Failed to open {entry.GetFullPath()}: {e.Message}");
             SelectedTab = 0;
         }
     }
@@ -714,7 +713,7 @@ internal sealed partial class ViewerApp : UiApp
     {
         if (entries.Count == 0)
         {
-            ConsoleLines.Add("There are no files to export in " + name);
+            Log.Info(nameof(ViewerApp), "There are no files to export in " + name);
             SelectedTab = 0;
             return;
         }
@@ -770,16 +769,9 @@ internal sealed partial class ViewerApp : UiApp
     private void ValidateShaders(bool exitWhenDone = false)
     {
         SelectedTab = 0;
-        var validation = new ShaderValidation(StartRenderThread(), line =>
-        {
-            if (exitWhenDone)
-            {
-                Console.WriteLine(line);
-            }
-
-            PendingConsoleLines.Enqueue(line);
-            Wake();
-        })
+        // Console output is logged too, and also reaches the terminal that ran validate_shaders
+        Action<string> log = exitWhenDone ? Console.WriteLine : line => Log.Info(nameof(ShaderValidation), line);
+        var validation = new ShaderValidation(StartRenderThread(), log)
         {
             Finished = exitWhenDone ? () => ExitRequested = true : null,
         };
@@ -864,7 +856,7 @@ internal sealed partial class ViewerApp : UiApp
 
         if (!File.Exists(path))
         {
-            ConsoleLines.Add("Not a file: " + path);
+            Log.Error(nameof(ViewerApp), "Not a file: " + path);
             return;
         }
 
@@ -872,6 +864,7 @@ internal sealed partial class ViewerApp : UiApp
 
         if (index < 0)
         {
+            Log.Info(nameof(ViewerApp), "Opening " + path);
             var extension = Path.GetExtension(path);
 
             if (extension.Equals(".vpk", StringComparison.OrdinalIgnoreCase))
@@ -965,7 +958,7 @@ internal sealed partial class ViewerApp : UiApp
             SpareRenderThread = StartRenderThread();
         }
 
-        while (PendingConsoleLines.TryDequeue(out var line))
+        while (Log.TryTake(out var line))
         {
             ConsoleLines.Add(line);
         }
@@ -978,11 +971,6 @@ internal sealed partial class ViewerApp : UiApp
         for (var i = RenderThreads.Count - 1; i >= 0; i--)
         {
             var thread = RenderThreads[i];
-
-            while (thread.Messages.TryDequeue(out var message))
-            {
-                ConsoleLines.Add(message);
-            }
 
             if (thread.TryDispose())
             {
@@ -1228,7 +1216,7 @@ internal sealed partial class ViewerApp : UiApp
         }
         else
         {
-            ConsoleLines.Add("File not found: " + compiled);
+            Log.Error(nameof(ViewerApp), "File not found: " + compiled);
         }
     }
 
@@ -1238,6 +1226,7 @@ internal sealed partial class ViewerApp : UiApp
 
         if (index < 0)
         {
+            Log.Info(nameof(ViewerApp), "Opening " + entry.GetFullPath());
             Func<Resource, IResourceViewer?> createViewer = withViewer
                 ? resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file))
                 : static _ => null;
@@ -1652,7 +1641,7 @@ internal sealed partial class ViewerApp : UiApp
         tab.View?.Dispose();
         tab.View = null;
         tree.IsSaving = true;
-        ConsoleLines.Add($"Packing to \"{target}\"\u2026");
+        Log.Info(nameof(ViewerApp), $"Packing to \"{target}\"...");
 
         var repack = requiresRepack || (splitIntoChunks && !package.HasChunkFiles);
         var thread = new Thread(() =>
@@ -1733,7 +1722,7 @@ internal sealed partial class ViewerApp : UiApp
         }
 
         tree.Package!.Dispose();
-        ConsoleLines.Add("Saved " + target);
+        Log.Info(nameof(ViewerApp), "Saved " + target);
 
         if (closeAfter)
         {
@@ -1863,7 +1852,6 @@ internal sealed partial class ViewerApp : UiApp
             ShowPackageMetadata = () => ShowText(Path.GetFileName(package.Path) + " metadata", "VPKMetadata", () => AssetInfo.DescribePackage(package.Package!, package.Path)),
             EditPackage = () => OpenPackageEditor(package.Path, Tabs.FindIndex(tab => tab.Package == package)),
             SavePackage = saveAs => SavePackage(package, saveAs, closeAfter: false),
-            LogLine = ConsoleLines.Add,
             Wake = Wake,
             StartRenderThread = TakeRenderThread,
             CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file), entry, thread), isPreview: true)
@@ -1900,14 +1888,78 @@ internal sealed partial class ViewerApp : UiApp
 
     private void BuildConsole(Ui ui)
     {
+        const float RowHeight = 17;
+        const float Padding = 10;
+        const int HeaderRows = 3;
+
         ReportPackageLoads();
 
-        using var scroll = ui.Node().Expand().FlowDir(Axis.Y).Padding(8).Gap(2).ScrollY().Enter();
-        ui.SetTextColor(Theme.ContrastSoft);
+        var scroll = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(Padding).ScrollY();
+        var rowCount = HeaderRows + ConsoleLines.Count;
 
-        foreach (var line in ConsoleLines)
+        // Follow new lines while scrolled to the end, as a terminal does
+        var shownBottom = ui.Px(Padding + (RowHeight * (HeaderRows + ConsoleRowsShown))) - scroll.Rect.Height;
+        if (rowCount > HeaderRows + ConsoleRowsShown && scroll.ScrollOffset >= shownBottom - ui.Px(RowHeight))
         {
-            ui.Text(line);
+            scroll.ScrollIntoView(ui.Px(Padding + (RowHeight * (rowCount - 1))), ui.Px(RowHeight + Padding));
+        }
+
+        ConsoleRowsShown = ConsoleLines.Count;
+
+        using var scope = scroll.Enter();
+        ui.SetFont(CodeView.Font);
+
+        var (first, last) = ui.VisibleRows(scroll, rowCount, RowHeight);
+        ui.Node(1, first * RowHeight);
+
+        for (var i = first; i < last; i++)
+        {
+            using var row = ui.Node().ExpandWidth().Height(RowHeight).PaddingX(Padding).AlignContentY(0.5f).Enter();
+
+            if (i < HeaderRows)
+            {
+                BuildConsoleHeader(ui, i);
+                continue;
+            }
+
+            var line = ConsoleLines[i - HeaderRows];
+
+            if (line.Prefix.Length > 0)
+            {
+                ui.Text(line.Prefix).TextColor(ConsoleTimeColor);
+            }
+
+            var text = ui.Text(line.Text).TextColor(ConsoleColor(line.Category));
+
+            if (line.Category == Log.Category.Error)
+            {
+                text.Background(Rgba.Hex(0x8B0000));
+            }
+        }
+
+        ui.Node(1, (rowCount - last) * RowHeight);
+    }
+
+    private static readonly uint ConsoleTimeColor = Rgba.Hex(0xA9A9A9);
+    private static readonly string ConsoleWelcome = "- Welcome to Source 2 Viewer " + AboutView.ShortVersion;
+
+    private static uint ConsoleColor(Log.Category category) => category switch
+    {
+        Log.Category.Debug => Theme.IsLight ? Rgba.Hex(0x228B22) : Rgba.Hex(0x90EE90),
+        Log.Category.Warn or Log.Category.Error => Rgba.Hex(0xFFA500),
+        _ => Theme.Contrast,
+    };
+
+    private static void BuildConsoleHeader(Ui ui, int row)
+    {
+        switch (row)
+        {
+            case 0:
+                ui.Text(ConsoleWelcome).TextColor(ConsoleColor(Log.Category.Debug));
+                break;
+            case 1:
+                ui.Text("- If you are experiencing an issue, try updating to the latest dev build from the About window").TextColor(Theme.Contrast);
+                break;
         }
     }
 
@@ -1919,13 +1971,12 @@ internal sealed partial class ViewerApp : UiApp
         }
 
         ReportedLoad = true;
-        ConsoleLines.Add(HostStatus);
 
         foreach (var tab in Tabs)
         {
             if (tab.Package is { Error: null } package)
             {
-                ConsoleLines.Add(string.Create(CultureInfo.InvariantCulture, $"Opened {package.Path}: {package.EntryCount} entries in {package.LoadMilliseconds:0} ms"));
+                Log.Info(nameof(ViewerApp), string.Create(CultureInfo.InvariantCulture, $"Opened {package.Path}: {package.EntryCount} entries in {package.LoadMilliseconds:0} ms"));
             }
         }
     }

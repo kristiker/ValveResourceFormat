@@ -740,7 +740,7 @@ internal abstract partial class SceneView : RenderView
 #endif
         Thread.WakeUi();
 
-        Thread.Log("scene loaded", start);
+        RenderThread.Log("scene loaded", start);
         LastFrame = Stopwatch.GetTimestamp();
     }
 

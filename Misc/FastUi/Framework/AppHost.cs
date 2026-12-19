@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 
 namespace FastUi;
@@ -11,7 +12,7 @@ namespace FastUi;
 /// </summary>
 internal static unsafe partial class AppHost
 {
-    private const float BaseFontSize = 13;
+    private const float BaseFontSize = 14;
 
     private static readonly long StartTimestamp = Stopwatch.GetTimestamp();
     private static readonly List<(string Stage, double Milliseconds)> Timeline = [];
@@ -175,6 +176,7 @@ internal static unsafe partial class AppHost
         Ui.Window = new GlfwHostWindow();
         InstallCallbacks();
 
+        UseExeIcon();
         AdoptSystemFrame();
         UpdateWindowFrame();
 
@@ -932,16 +934,20 @@ internal static unsafe partial class AppHost
         }
     }
 
+    /// <summary>Writes the startup stages as one message, so a console that logs it keeps them together.</summary>
     private static void PrintTimeline(double sinceProcessStart)
     {
+        var text = new StringBuilder("Startup timeline:");
+
         lock (Timeline)
         {
             foreach (var (stage, milliseconds) in Timeline.OrderBy(entry => entry.Milliseconds))
             {
-                Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{milliseconds,8:0.0} ms  {stage}"));
+                text.Append(CultureInfo.InvariantCulture, $"\n{milliseconds,8:0.0} ms  {stage}");
             }
         }
 
-        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{sinceProcessStart,8:0.0} ms  since process start"));
+        text.Append(CultureInfo.InvariantCulture, $"\n{sinceProcessStart,8:0.0} ms  since process start");
+        Console.WriteLine(text.ToString());
     }
 }

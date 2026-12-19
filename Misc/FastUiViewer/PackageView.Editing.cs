@@ -60,9 +60,6 @@ internal sealed partial class PackageView
     private PackageFolder? DeletedRoot;
     private bool DeletedFilesRecovered;
 
-    /// <summary>Called with a line for the console.</summary>
-    public Action<string>? LogLine { get; init; }
-
     /// <summary>Whether adding files or a scan is running on a worker thread.</summary>
     public bool IsBusy => Job != null;
 
@@ -545,7 +542,7 @@ internal sealed partial class PackageView
         BackHistory.Clear();
         ForwardHistory.Clear();
 
-        if (Preview?.Entry is { } previewEntry && Tree.Package!.FindEntry(previewEntry.GetFullPath()) != previewEntry)
+        if (SelectedEntry is { } selectedEntry && Tree.Package!.FindEntry(selectedEntry.GetFullPath()) != selectedEntry)
         {
             ClosePreview();
         }
@@ -572,7 +569,7 @@ internal sealed partial class PackageView
             {
                 foreach (var line in log)
                 {
-                    LogLine?.Invoke(line);
+                    Log.Info(nameof(PackageView), line);
                 }
 
                 if (found == null)

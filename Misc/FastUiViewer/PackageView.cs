@@ -60,6 +60,7 @@ internal sealed partial class PackageView : IDisposable
         Icons = icons;
         SmallFont = smallFont;
         SelectedFolder = tree.Root;
+        Expand(tree.Root);
 
         // Deleted files are only searched for between the files of chunk files
         DeletedFilesRecovered = tree.Package?.HasChunkFiles != true;
@@ -116,6 +117,9 @@ internal sealed partial class PackageView : IDisposable
     private Thumbnails? Previews;
     private FileView? Preview;
     private RenderThread? PreviewThread;
+
+    /// <summary>File selected in the tree, previewed in <see cref="Preview"/> when it gets a quick preview.</summary>
+    private PackageEntry? SelectedEntry;
 
     public void Build(Ui ui)
     {
@@ -312,12 +316,12 @@ internal sealed partial class PackageView : IDisposable
         {
             var row = VisibleRows[i];
 
-            if (Preview != null && row.File?.Entry == Preview.Entry)
+            if (SelectedEntry != null && row.File?.Entry == SelectedEntry)
             {
                 return i;
             }
 
-            if (Preview == null && row.File == null && row.Folder == SelectedFolder)
+            if (SelectedEntry == null && row.File == null && row.Folder == SelectedFolder)
             {
                 return i;
             }
@@ -377,7 +381,7 @@ internal sealed partial class PackageView : IDisposable
         var indent = isRoot ? 4 : 4 + ((folder.Depth - 1) * IndentWidth);
         var row = ui.Node().ExpandWidth().Height(TreeRowHeight).MarginX(2).PaddingLeft(indent).Gap(4).AlignContentY(0.5f);
 
-        if (folder == SelectedFolder && Preview == null)
+        if (folder == SelectedFolder && SelectedEntry == null)
         {
             row.Background(Theme.Border, 2);
         }
@@ -439,7 +443,7 @@ internal sealed partial class PackageView : IDisposable
         var indent = 4 + (folder.Depth * IndentWidth);
         var row = ui.Node().ExpandWidth().Height(TreeRowHeight).MarginX(2).PaddingLeft(indent).Gap(4).AlignContentY(0.5f);
 
-        if (Preview?.Entry == file.Entry)
+        if (SelectedEntry == file.Entry)
         {
             row.Background(Theme.Border, 2);
         }
@@ -469,10 +473,10 @@ internal sealed partial class PackageView : IDisposable
         ui.Text(file.Name).ExpandWidth();
     }
 
-    /// <summary>Shows a file in the contents pane through its viewer, in place of the folder listing.</summary>
+    /// <summary>Selects a file, showing it in the contents pane through its viewer when it gets a quick preview.</summary>
     private void SelectFile(PackageFolder folder, PackageEntry entry)
     {
-        if (Preview?.Entry == entry || CreatePreview == null || !AppSettings.QuickFilePreview)
+        if (SelectedEntry == entry)
         {
             return;
         }
@@ -483,6 +487,14 @@ internal sealed partial class PackageView : IDisposable
         }
 
         ClosePreview();
+        SelectedEntry = entry;
+        PathText = entry.GetFullPath();
+
+        // Maps take long to load and nested packages would nest previews, so both only open in a tab
+        if (CreatePreview == null || !AppSettings.QuickFilePreview || entry.TypeName is "vpk" or "vmap_c")
+        {
+            return;
+        }
 
         if (PreviewThread == null)
         {
@@ -491,18 +503,38 @@ internal sealed partial class PackageView : IDisposable
         }
 
         Preview = CreatePreview(entry, PreviewThread);
-        PathText = entry.GetFullPath();
     }
 
     private void ClosePreview()
     {
         Preview?.Dispose();
         Preview = null;
+        SelectedEntry = null;
     }
 
     private void Toggle(PackageFolder folder)
     {
-        folder.Expanded = !folder.Expanded;
+        if (folder.Expanded)
+        {
+            folder.Expanded = false;
+            VisibleRowsDirty = true;
+            return;
+        }
+
+        Expand(folder);
+    }
+
+    /// <summary>Expands <paramref name="folder"/> and every lone subfolder below it, down to the first with a choice.</summary>
+    private void Expand(PackageFolder folder)
+    {
+        folder.Expanded = true;
+
+        while (folder.Files.Count == 0 && folder.Folders.Count == 1)
+        {
+            folder = folder.Folders[0];
+            folder.Expanded = true;
+        }
+
         VisibleRowsDirty = true;
     }
 
@@ -965,7 +997,7 @@ internal sealed partial class PackageView : IDisposable
                 Array.Sort(SortedItems, (a, b) =>
                 {
                     var folders = (a.Folder == null).CompareTo(b.Folder == null);
-                    return folders != 0 ? folders : sign * string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+                    return folders != 0 ? folders : sign * string.CompareOrdinal(a.Name, b.Name);
                 });
                 break;
             case SortColumn.Size:
@@ -980,7 +1012,7 @@ internal sealed partial class PackageView : IDisposable
     }
 
     /// <summary>Orders equal rows by name, as Array.Sort is not stable.</summary>
-    private static int ThenByName(int order, FolderItem a, FolderItem b) => order != 0 ? order : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+    private static int ThenByName(int order, FolderItem a, FolderItem b) => order != 0 ? order : string.CompareOrdinal(a.Name, b.Name);
 
     private void BuildListRow(Ui ui, FolderItem item, int index)
     {

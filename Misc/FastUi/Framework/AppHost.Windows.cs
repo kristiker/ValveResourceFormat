@@ -41,6 +41,31 @@ internal static unsafe partial class AppHost
         _ = SetWindowPos(window, 0, 0, 0, 0, 0, FrameChanged | NoSizeMoveZOrderActivate);
     }
 
+    /// <summary>Gives the window the icon embedded in the exe, which GLFW leaves as the system default for the taskbar.</summary>
+    private static void UseExeIcon()
+    {
+        const uint SetIconMessage = 0x0080;
+        const nint SmallIcon = 0;
+        const nint LargeIcon = 1;
+
+        if (!OperatingSystem.IsWindows() || Environment.ProcessPath is not { } exe)
+        {
+            return;
+        }
+
+        nint large;
+        nint small;
+
+        if (ExtractIconEx(exe, 0, &large, &small, 1) == 0)
+        {
+            return;
+        }
+
+        var window = GLFW.GetWin32Window(MainWindow);
+        _ = SendMessage(window, SetIconMessage, LargeIcon, large);
+        _ = SendMessage(window, SetIconMessage, SmallIcon, small);
+    }
+
     [UnmanagedCallersOnly]
     private static nint FrameWindowProc(nint window, uint message, nint wParam, nint lParam)
     {
@@ -242,6 +267,10 @@ internal static unsafe partial class AppHost
     [LibraryImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static partial short GetAsyncKeyState(int key);
+
+    [LibraryImport("shell32.dll", EntryPoint = "ExtractIconExW", StringMarshalling = StringMarshalling.Utf16)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial uint ExtractIconEx(string file, int index, nint* large, nint* small, uint count);
 
     [LibraryImport("dwmapi.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

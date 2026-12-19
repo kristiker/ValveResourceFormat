@@ -14,6 +14,7 @@ internal static unsafe class Gl
     public const uint FRAMEBUFFER_SRGB = 0x8DB9;
     public const uint ONE = 1;
     public const uint ONE_MINUS_SRC_ALPHA = 0x0303;
+    public const uint ONE_MINUS_SRC1_COLOR = 0x88FA;
     public const uint TRIANGLE_STRIP = 0x0005;
     public const uint FLOAT = 0x1406;
     public const uint UNSIGNED_INT = 0x1405;

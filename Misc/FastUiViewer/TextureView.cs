@@ -523,7 +523,7 @@ internal sealed partial class TextureView : RenderView
         }
 
         Shader = context.ShaderLoader.LoadShader("texture_decode", (GetTextureTypeDefine(Texture.Target), 1));
-        Thread.Log("texture uploaded and shader requested", start);
+        RenderThread.Log("texture uploaded and shader requested", start);
     }
 
     /// <summary>
@@ -602,7 +602,7 @@ internal sealed partial class TextureView : RenderView
         if (!LoggedFirstFrame)
         {
             LoggedFirstFrame = true;
-            Thread.Log("first texture frame submitted (includes shader link)", start);
+            RenderThread.Log("first texture frame submitted (includes shader link)", start);
         }
     }
 

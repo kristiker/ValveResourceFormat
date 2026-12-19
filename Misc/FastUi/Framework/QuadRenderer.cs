@@ -16,7 +16,10 @@ internal struct QuadInstance
     /// <summary>Min and max atlas UV.</summary>
     public Vector4 Uv;
 
-    /// <summary>Corner radius, border width (0 fills), edge softness in pixels, atlas layer.</summary>
+    /// <summary>
+    /// Corner radius, border width (0 fills), edge softness in pixels, atlas layer. A negative radius marks a glyph
+    /// whose texel holds the coverage of each subpixel.
+    /// </summary>
     public Vector4 Shape;
 
     /// <summary>RGBA8 color at the top edge.</summary>
@@ -146,6 +149,9 @@ internal sealed class DrawList
     /// <summary>Layer value that makes the shader sample the batch's external texture instead of the atlas.</summary>
     public const float ExternalTextureLayer = -1;
 
+    /// <summary>Radius value that makes the shader blend each colour channel by its own subpixel coverage.</summary>
+    private const float SubpixelGlyph = -1;
+
     public void Rect(float x, float y, float width, float height, uint color, float radius = 0)
         => Add(x, y, width, height, color, color, radius, 0, 0);
 
@@ -199,7 +205,7 @@ internal sealed class DrawList
         ref var instance = ref Next();
         instance.Rect = new Vector4(x, y, x + glyph.Width, y + glyph.Height);
         instance.Uv = GlyphAtlas.GetUv(glyph);
-        instance.Shape = new Vector4(0, 0, 0, glyph.Layer);
+        instance.Shape = new Vector4(SubpixelGlyph, 0, 0, glyph.Layer);
         instance.ColorTop = color;
         instance.ColorBottom = color;
     }
@@ -366,7 +372,9 @@ internal sealed unsafe class QuadRenderer
         flat in vec2 vHalfSize;
         flat in vec4 vShape;
 
-        layout(location = 0) out vec4 outColor;
+        // Dual-source blending: the destination is kept by one minus the second output, per channel
+        layout(location = 0, index = 0) out vec4 outColor;
+        layout(location = 0, index = 1) out vec4 outBlend;
 
         float RoundedBoxDistance(vec2 position, vec2 halfSize, float radius)
         {
@@ -406,6 +414,9 @@ internal sealed unsafe class QuadRenderer
             }
 
             outColor = vColor * texel * coverage;
+
+            // A subpixel glyph covers each channel by its own amount, everything else by its alpha
+            outBlend = vShape.x < 0.0 ? vColor.a * texel : vec4(outColor.a);
         }
         """;
 
@@ -536,7 +547,7 @@ internal sealed unsafe class QuadRenderer
         Gl.BindVertexArray(VertexArray);
         list.Atlas.Bind(0);
         Gl.Enable(Gl.BLEND);
-        Gl.BlendFunc(Gl.ONE, Gl.ONE_MINUS_SRC_ALPHA);
+        Gl.BlendFunc(Gl.ONE, Gl.ONE_MINUS_SRC1_COLOR);
         Gl.Enable(Gl.SCISSOR_TEST);
 
         foreach (var batch in list.Batches)

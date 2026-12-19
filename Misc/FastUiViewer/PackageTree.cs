@@ -102,8 +102,8 @@ internal sealed class PackageFolder
     public void Finish()
     {
         items = null;
-        Folders.Sort(static (a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
-        Files.Sort(static (a, b) => string.Compare(a.GetFileName(), b.GetFileName(), StringComparison.OrdinalIgnoreCase));
+        Folders.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
+        Files.Sort(static (a, b) => string.CompareOrdinal(a.GetFileName(), b.GetFileName()));
         TotalSize = 0;
 
         foreach (var folder in Folders)

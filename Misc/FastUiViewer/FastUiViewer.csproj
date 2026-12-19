@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <OutputType>WinExe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PublishAot>true</PublishAot>
     <PublishReadyToRun>false</PublishReadyToRun>
@@ -9,6 +10,7 @@
     <XmlResolverIsNetworkingEnabledByDefault>false</XmlResolverIsNetworkingEnabledByDefault>
     <IsAotCompatible>true</IsAotCompatible>
     <RootNamespace>FastUi</RootNamespace>
+    <ApplicationIcon>../Icons/source2viewer.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

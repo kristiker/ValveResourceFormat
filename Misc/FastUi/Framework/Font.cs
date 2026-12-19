@@ -19,12 +19,23 @@ internal struct Glyph
 }
 
 /// <summary>
-/// One FreeType face at one pixel size, hinted for the light target, with glyphs rasterized on first use.
+/// One FreeType face at one pixel size, with glyphs rasterized on first use into red, green and blue coverage for the
+/// subpixels of an RGB-striped display. As GDI ClearType does, rows are not antialiased, so hinted horizontal strokes
+/// stay one solid row.
 /// </summary>
 internal sealed unsafe class Font
 {
-    /// <summary>FT_LOAD_TARGET_LIGHT: vertical-only hinting keeps glyph shapes while snapping to the pixel grid.</summary>
-    private const FT_LOAD LoadTargetLight = (FT_LOAD)(1 << 16);
+    /// <summary>FT_LOAD_TARGET_LCD | FT_LOAD_NO_BITMAP: hinting for horizontal subpixel rendering, from the outline only.</summary>
+    private const FT_LOAD LoadFlags = (FT_LOAD)((3 << 16) | (1 << 3));
+
+    /// <summary>Bilevel samples per pixel across, two per subpixel.</summary>
+    private const int Oversample = 6;
+
+    /// <summary>Weights out of 256 that spread each subpixel over its neighbours to cut colour fringes, centred on index 2.</summary>
+    private static readonly int[] SubpixelFilter = [8, 77, 86, 77, 8];
+
+    /// <summary>Coverage raised to the power 1/1.2, so the antialiased edges of thin stems do not wash out.</summary>
+    private static readonly byte[] CoverageBoost = CreateCoverageBoost(1 / 1.2f);
 
     private static FT_LibraryRec_* Library;
 
@@ -105,17 +116,19 @@ internal sealed unsafe class Font
 
     private Glyph Rasterize(uint glyphIndex)
     {
-        Check(FT_Load_Glyph(Face, glyphIndex, LoadTargetLight));
+        Check(FT_Load_Glyph(Face, glyphIndex, LoadFlags));
         var slot = Face->glyph;
-        Check(FT_Render_Glyph(slot, FT_Render_Mode_.FT_RENDER_MODE_NORMAL));
+
+        // Stretch the hinted outline across and rasterize it bilevel, keeping rows on or off
+        var stretch = new FT_Matrix_ { xx = Oversample << 16, yy = 1 << 16 };
+        FT_Outline_Transform(&slot->outline, &stretch);
+        Check(FT_Render_Glyph(slot, FT_Render_Mode_.FT_RENDER_MODE_MONO));
 
         var bitmap = slot->bitmap;
         var glyph = new Glyph
         {
             Advance = MathF.Round(slot->advance.x / 64f),
-            BearingX = (short)slot->bitmap_left,
             BearingY = (short)slot->bitmap_top,
-            Width = (ushort)bitmap.width,
             Height = (ushort)bitmap.rows,
         };
 
@@ -124,21 +137,76 @@ internal sealed unsafe class Font
             return glyph;
         }
 
-        // Premultiplied white: coverage goes into every channel
-        var pixels = new byte[bitmap.width * bitmap.rows * 4];
+        // Subpixels the samples fall in, widened by the filter, then rounded out to whole pixels
+        var firstSubpixel = (slot->bitmap_left >> 1) - 2;
+        var lastSubpixel = ((slot->bitmap_left + (int)bitmap.width - 1) >> 1) + 2;
+        var firstPixel = (int)Math.Floor(firstSubpixel / 3.0);
+        var width = (int)Math.Floor(lastSubpixel / 3.0) - firstPixel + 1;
+        glyph.BearingX = (short)firstPixel;
+        glyph.Width = (ushort)width;
+
+        // Lit samples per subpixel, 0 to 2
+        var samples = new int[width * 3];
+        var pixels = new byte[width * bitmap.rows * 4];
+
         for (var row = 0; row < bitmap.rows; row++)
         {
-            var source = new ReadOnlySpan<byte>(bitmap.buffer + row * bitmap.pitch, (int)bitmap.width);
-            var target = pixels.AsSpan(row * (int)bitmap.width * 4);
+            Array.Clear(samples);
+            var source = bitmap.buffer + (row * bitmap.pitch);
 
-            for (var column = 0; column < source.Length; column++)
+            for (var column = 0; column < bitmap.width; column++)
             {
-                target.Slice(column * 4, 4).Fill(source[column]);
+                if ((source[column >> 3] & (0x80 >> (column & 7))) != 0)
+                {
+                    samples[((slot->bitmap_left + column) >> 1) - (firstPixel * 3)]++;
+                }
+            }
+
+            var target = pixels.AsSpan(row * width * 4, width * 4);
+
+            for (var pixel = 0; pixel < width; pixel++)
+            {
+                var alpha = (byte)0;
+
+                for (var channel = 0; channel < 3; channel++)
+                {
+                    var subpixel = (pixel * 3) + channel;
+                    var sum = 0;
+
+                    for (var tap = 0; tap < SubpixelFilter.Length; tap++)
+                    {
+                        var neighbour = subpixel + tap - 2;
+
+                        if (neighbour >= 0 && neighbour < samples.Length)
+                        {
+                            sum += SubpixelFilter[tap] * samples[neighbour];
+                        }
+                    }
+
+                    var coverage = CoverageBoost[sum * 255 / 512];
+                    target[(pixel * 4) + channel] = coverage;
+                    alpha = Math.Max(alpha, coverage);
+                }
+
+                // Largest subpixel coverage, for code that reads one coverage per pixel
+                target[(pixel * 4) + 3] = alpha;
             }
         }
 
-        (glyph.AtlasX, glyph.AtlasY, glyph.Layer) = Atlas.Add((int)bitmap.width, (int)bitmap.rows, pixels);
+        (glyph.AtlasX, glyph.AtlasY, glyph.Layer) = Atlas.Add(width, (int)bitmap.rows, pixels);
         return glyph;
+    }
+
+    private static byte[] CreateCoverageBoost(float exponent)
+    {
+        var table = new byte[256];
+
+        for (var i = 0; i < table.Length; i++)
+        {
+            table[i] = (byte)MathF.Round(MathF.Pow(i / 255f, exponent) * 255);
+        }
+
+        return table;
     }
 
     private static void Check(FT_Error error)

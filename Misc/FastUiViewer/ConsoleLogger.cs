@@ -2,20 +2,38 @@ using Microsoft.Extensions.Logging;
 
 namespace FastUi;
 
-/// <summary>Writes renderer and loader messages to the console, which the console tab shows.</summary>
+/// <summary>Writes renderer and loader messages to the console tab.</summary>
 internal sealed class ConsoleLogger(string category) : ILogger
 {
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
-    public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+    public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None;
 
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
     {
-        if (!IsEnabled(logLevel))
+        var message = formatter(state, exception);
+
+        if (exception != null)
         {
-            return;
+            message = $"{message}\n{exception}";
         }
 
-        Console.WriteLine($"{category} [{logLevel}]: {formatter(state, exception)}");
+        switch (logLevel)
+        {
+            case LogLevel.Trace:
+            case LogLevel.Debug:
+                FastUi.Log.Debug(category, message);
+                break;
+            case LogLevel.Information:
+                FastUi.Log.Info(category, message);
+                break;
+            case LogLevel.Warning:
+                FastUi.Log.Warn(category, message);
+                break;
+            case LogLevel.Error:
+            case LogLevel.Critical:
+                FastUi.Log.Error(category, message);
+                break;
+        }
     }
 }

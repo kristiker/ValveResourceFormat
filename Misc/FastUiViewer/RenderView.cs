@@ -84,14 +84,16 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             return;
         }
 
-        using var row = ui.Node().Expand().Enter();
+        var rowNode = ui.Node().Expand();
+        using var row = rowNode.Enter();
         var fullscreen = FullscreenView == this;
 
         // The loading screen takes the whole tab, without the controls of a scene not there yet
         var loading = DisplayedTexture == 0;
         var chrome = !fullscreen && !loading;
+        var sidebar = chrome && HasRoomForSidebar(ui, rowNode.Rect.Width);
 
-        if (SidebarOnLeft && chrome)
+        if (SidebarOnLeft && sidebar)
         {
             BuildSidebarColumn(ui);
         }
@@ -126,7 +128,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
         viewRow.Dispose();
 
-        if (!SidebarOnLeft && chrome)
+        if (!SidebarOnLeft && sidebar)
         {
             BuildSidebarColumn(ui);
         }
@@ -200,7 +202,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
             if (DisplayedIndex < 0)
             {
-                Thread.Log("view opened to first frame shown", CreatedAt);
+                RenderThread.Log("view opened to first frame shown", CreatedAt);
             }
 
             DisplayedIndex = PublishedIndex;
@@ -287,14 +289,27 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
     public AtlasImage HeaderIcon { get; set; }
 
+    /// <summary>Narrowest the view beside the sidebar may get, and narrowest the sidebar may be dragged to, in logical pixels.</summary>
+    private const float MinViewWidth = 320;
+    private const float MinSidebarWidth = 220;
+
+    /// <summary>Sidebar width the divider was dragged to, in logical pixels, or null for <see cref="SidebarWidth"/>.</summary>
+    private float? DraggedSidebarWidth;
+    private float? DragStartSidebarWidth;
+
+    private float CurrentSidebarWidth => DraggedSidebarWidth ?? SidebarWidth;
+
+    /// <summary>Whether a row of the given width in pixels fits the sidebar beside a usable view; a row not laid out yet fits.</summary>
+    private bool HasRoomForSidebar(Ui ui, float rowWidth) => rowWidth == 0 || (rowWidth / ui.Scale) - CurrentSidebarWidth >= MinViewWidth;
+
     private void BuildSidebarColumn(Ui ui)
     {
         if (!SidebarOnLeft)
         {
-            Sidebar.Divider(ui);
+            BuildSidebarDivider(ui);
         }
 
-        using (Sidebar.Begin(ui, SidebarWidth))
+        using (Sidebar.Begin(ui, CurrentSidebarWidth))
         {
             if (HeaderName != null)
             {
@@ -309,8 +324,34 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
         if (SidebarOnLeft)
         {
-            Sidebar.Divider(ui);
+            BuildSidebarDivider(ui);
         }
+    }
+
+    /// <summary>The line between the sidebar and the view, which resizes the sidebar when dragged.</summary>
+    private void BuildSidebarDivider(Ui ui)
+    {
+        var divider = ui.Node().Width(5).ExpandHeight().AlignContentX(SidebarOnLeft ? 0 : 1).Background(Theme.AppMiddle).Cursor(UiCursor.ResizeHorizontal);
+        var active = divider.OnHover();
+
+        if (divider.OnDrag(out var delta))
+        {
+            DragStartSidebarWidth ??= CurrentSidebarWidth;
+
+            // A sidebar on the right grows as the divider moves left
+            var change = SidebarOnLeft ? delta.X : -delta.X;
+            var rowWidth = ui.CurrentNode.Rect.Width / ui.Scale;
+            var maxWidth = MathF.Max(MinSidebarWidth, rowWidth - MinViewWidth);
+            DraggedSidebarWidth = Math.Clamp(DragStartSidebarWidth.Value + change, MinSidebarWidth, maxWidth);
+            active = true;
+        }
+        else
+        {
+            DragStartSidebarWidth = null;
+        }
+
+        using var scope = divider.Enter();
+        ui.Node(Size.Pixels(1), Size.Expand()).Background(active ? Theme.Accent : Theme.Border);
     }
 
     public abstract string TabName { get; }
