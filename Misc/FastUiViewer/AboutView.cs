@@ -3,7 +3,7 @@ using System.Reflection;
 
 namespace FastUi;
 
-/// <summary>Source 2 Viewer's About page: version, links and the license notice.</summary>
+/// <summary>Source 2 Viewer's About dialog: version, links, update options and the license notice.</summary>
 internal static class AboutView
 {
     public const string DiscordUrl = "https://discord.gg/s9QQ7Wg7r4";
@@ -42,75 +42,127 @@ internal static class AboutView
         return reader.ReadToEnd();
     }
 
-    /// <summary>Builds the page; returns true when Licenses was clicked. <paramref name="wake"/> is called when an update check finishes.</summary>
-    public static bool Build(Ui ui, Action wake)
+    // Client size of Source 2 Viewer's About form
+    private const float DialogWidth = 684;
+    private const float LabelWidth = 134;
+
+    private static bool ChannelOpen;
+
+    /// <summary>
+    /// Builds the About dialog over the app; returns true when Licenses was clicked. Clears <paramref name="open"/>
+    /// when it is closed. <paramref name="wake"/> is called when an update check finishes.
+    /// </summary>
+    public static bool Build(Ui ui, Action wake, ref bool open)
     {
         var licenses = false;
 
-        using var pane = ui.Node().Expand().FlowDir(Axis.Y).AlignContent(0.5f).Gap(10).Enter();
-        ui.DrawBackground(Theme.AppSoft);
+        open = Dialog.Begin(ui, "About", DialogWidth, out var body);
 
-        ui.Node(96, 96).Image(Sidebar.Icons.Get("Logo", (int)ui.Px(96)));
-        ui.Text("Source 2 Viewer").TextColor(Theme.Contrast);
-        ui.SetFont(Sidebar.SmallFont);
-        ui.Text("Version " + Version).TextColor(Theme.ContrastSoft);
-
-        using (ui.Node().Width(360).Gap(6).MarginTop(8).Enter())
+        using (body)
         {
-            foreach (var (label, url) in Links)
+            ui.SetFont(Sidebar.SmallFont);
+
+            using (ui.Node().ExpandWidth().Gap(6).Enter())
             {
-                if (Sidebar.Button(ui, label))
+                using (Sidebar.Section(ui, "Source 2 Viewer"))
                 {
-                    OpenUrl(url);
+                    ui.Text("This is open-source software under the MIT license.").TextColor(Theme.Contrast);
+                    ui.Text("This project is not affiliated with Valve Corporation.").TextColor(Theme.Contrast);
+                    ui.Text("Source is a trademark and/or registered trademark of Valve Corporation.").TextColor(Theme.Contrast);
+
+                    using var buttons = ui.Node().ExpandWidth().Height(30).MarginTop(8).Gap(6).Enter();
+
+                    foreach (var (label, url) in Links)
+                    {
+                        if (Sidebar.Button(ui, label))
+                        {
+                            OpenUrl(url);
+                        }
+                    }
+
+                    licenses = Sidebar.Button(ui, "Licenses");
+                }
+
+                ui.Node(148, 148).Image(Sidebar.Icons.Get("Logo", (int)ui.Px(148)));
+            }
+
+            using (Sidebar.Section(ui, "Version"))
+            {
+                BuildVersionRow(ui, "Current version:", Version, copy: true);
+                BuildVersionRow(ui, "New version:", UpdateCheck.Newer?.Text ?? UpdateCheck.Status, copy: false);
+
+                using (ui.Node().ExpandWidth().Height(30).Gap(6).Enter())
+                {
+                    if (Sidebar.Button(ui, "Download new version", enabled: UpdateCheck.Newer != null))
+                    {
+                        OpenUrl(UpdateCheck.Newer!.Url);
+                    }
+
+                    if (Sidebar.Button(ui, "View release notes", enabled: UpdateCheck.ReleaseNotesUrl != null))
+                    {
+                        OpenUrl(UpdateCheck.ReleaseNotesUrl!);
+                    }
+                }
+
+                using (ui.Node().ExpandWidth().Gap(16).AlignContentY(0.5f).Enter())
+                {
+                    using (ui.Node().ExpandWidth().Enter())
+                    {
+                        var check = AppSettings.CheckForUpdates;
+
+                        if (Sidebar.Checkbox(ui, "Automatically check for updates daily", ref check))
+                        {
+                            AppSettings.CheckForUpdates = check;
+                            UpdateCheck.Refresh();
+                        }
+                    }
+
+                    using (ui.Node().Width(310).Enter())
+                    {
+                        var channel = AppSettings.UpdateChannel;
+
+                        if (Sidebar.Dropdown(ui, "Update channel:", SettingsView.UpdateChannelNames, ref channel, ref ChannelOpen))
+                        {
+                            AppSettings.UpdateChannel = channel;
+                            UpdateCheck.Refresh();
+                        }
+                    }
                 }
             }
         }
 
-        using (ui.Node().Width(360).Gap(6).Enter())
+        // The form checks for a newer version each time it opens
+        if (!UpdateCheck.CheckedThisSession && !UpdateCheck.Checking && !UpdateCheck.IsLocalBuild)
         {
-            if (Sidebar.Button(ui, "Copy version"))
-            {
-                ui.Window.SetClipboard(Version);
-            }
-
-            licenses = Sidebar.Button(ui, "Licenses");
+            UpdateCheck.Start(wake);
         }
-
-        using (ui.Node().Width(360).FlowDir(Axis.Y).Gap(6).AlignContentX(0.5f).Enter())
-        {
-            if (UpdateCheck.Checking)
-            {
-                ui.Text("Checking for updates\u2026").TextColor(Theme.ContrastSoft);
-            }
-            else if (Sidebar.Button(ui, "Check for updates"))
-            {
-                UpdateCheck.Start(wake);
-            }
-
-            if (UpdateCheck.Status.Length > 0)
-            {
-                ui.Text(UpdateCheck.Status).TextColor(Theme.ContrastSoft);
-            }
-
-            if (UpdateCheck.Newer is { } build)
-            {
-                if (Sidebar.Button(ui, "Download from s2v.app"))
-                {
-                    OpenUrl(build.Url);
-                }
-            }
-            else if (UpdateCheck.ReleaseNotesUrl is { } notes && Sidebar.Button(ui, "View release notes"))
-            {
-                OpenUrl(notes);
-            }
-        }
-
-        ui.SetFont(Sidebar.SmallFont);
-        ui.Text("This is open-source software under the MIT license.").MarginTop(12).TextColor(Theme.ContrastSoft);
-        ui.Text("This project is not affiliated with Valve Corporation.").TextColor(Theme.ContrastSoft);
-        ui.Text("Source is a trademark and/or registered trademark of Valve Corporation.").TextColor(Theme.ContrastSoft);
 
         return licenses;
+    }
+
+    /// <summary>A version line: its label, the version, and Copy version at the end of the current one.</summary>
+    private static void BuildVersionRow(Ui ui, string label, string version, bool copy)
+    {
+        using var row = ui.Node().ExpandWidth().Height(30).AlignContentY(0.5f).Enter();
+        ui.Text(label).Width(LabelWidth).TextColor(Theme.Contrast);
+
+        using (ui.Node().ExpandWidth().Clip().Enter())
+        {
+            ui.SetFont(Sidebar.BodyFont);
+            ui.Text(version).TextColor(Theme.Contrast);
+        }
+
+        if (!copy)
+        {
+            return;
+        }
+
+        using var button = ui.Node().Width(100).Enter();
+
+        if (Sidebar.Button(ui, "Copy version"))
+        {
+            ui.Window.SetClipboard(Version);
+        }
     }
 
     public static void OpenUrl(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();

@@ -53,7 +53,7 @@ internal sealed class SettingsView
     private int ShadowQuality = Math.Max(0, Array.IndexOf(ShadowResolutions, AppSettings.ShadowResolution));
     private int Samples = Math.Max(0, Array.IndexOf(SampleOptions, AppSettings.AntiAliasingSamples));
     private static readonly string[] ThemeNames = ["System", "Light", "Dark"];
-    private static readonly string[] UpdateChannelNames = ["Stable releases", "Dev builds"];
+    internal static readonly string[] UpdateChannelNames = ["Stable releases", "Dev builds"];
     private bool UpdateChannelOpen;
     private bool ThemeOpen;
     private bool TextureSizeOpen;
