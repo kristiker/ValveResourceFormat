@@ -23,7 +23,6 @@ namespace FastUi;
 /// </summary>
 internal abstract class SceneView : RenderView
 {
-    private const int Samples = 4;
 
     private readonly Package? Package;
     private readonly string PackagePath;
@@ -290,8 +289,11 @@ internal abstract class SceneView : RenderView
         FileLoader = new GameFileLoader(Package, PackagePath, new ConsoleLogger(nameof(GameFileLoader)));
         Context = new RendererContext(FileLoader, new ConsoleLogger(nameof(RendererContext)))
         {
-            FieldOfView = 75,
+            FieldOfView = AppSettings.FieldOfView,
+            ViewmodelFieldOfView = AppSettings.ViewmodelFieldOfView,
+            MaxTextureSize = AppSettings.MaxTextureSize,
         };
+        var samples = Math.Max(1, AppSettings.AntiAliasingSamples);
 
         // A context of its own, so its render state tracking never mixes with another view's
         Graphics = Context.Device.CreateContext();
@@ -305,14 +307,18 @@ internal abstract class SceneView : RenderView
         Renderer.Settings.DrawFilter = Tools;
         Text = new TextRenderer(Context, Renderer.Camera);
         Text.Load();
-        Renderer.Postprocess.Load(Samples);
+        Renderer.Postprocess.Load(samples);
 
-        SceneFramebuffer = Framebuffer.Prepare("SceneFramebuffer", 4, 4, Samples, ImageFormat.RGBA16161616F, ImageFormat.D32FS8);
+        SceneFramebuffer = Framebuffer.Prepare("SceneFramebuffer", 4, 4, samples, ImageFormat.RGBA16161616F, ImageFormat.D32FS8);
         SceneFramebuffer.Initialize();
 
         SelectionVisuals = new SelectionVisuals(Selection, EntityVisuals, Tools, Context);
         ToolsPass = new ToolsPass(Context, SceneFramebuffer) { ShowGrid = ShowsSceneControls };
 
+        var shadowResolution = AppSettings.ShadowResolution;
+        Renderer.ShadowTextureSize = Math.Min(shadowResolution, 2048);
+        Renderer.SunCascadeCount = shadowResolution >= 4096 ? 3 : 2;
+        Renderer.Settings.StaticSunShadows = shadowResolution >= 1024;
         Renderer.Initialize();
         Renderer.MainFramebuffer = SceneFramebuffer;
         Renderer.LoadRendererResources();
@@ -390,6 +396,8 @@ internal abstract class SceneView : RenderView
             input.OnMouseWheel(RenderWheel * 120);
         }
 
+        input.MouseSensitivity = AppSettings.MouseSensitivity;
+        input.SmoothCameraEnabled = AppSettings.SmoothCamera;
         input.Tick(frameTime, RenderKeys, RenderMouseDelta, camera);
 
         var updateContext = new Scene.UpdateContext

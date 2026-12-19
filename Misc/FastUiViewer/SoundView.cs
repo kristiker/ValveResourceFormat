@@ -34,7 +34,6 @@ internal sealed class SoundView : IResourceViewer
     private const float PixelsPerPeak = 4;
 
     // Shared by every sound view, as the GUI keeps one volume setting
-    private static float Volume = 0.5f;
 
     private static readonly uint PlayedPeak = Theme.Accent;
     private static readonly uint PlayedMid = Darken(Theme.Accent, 0.65f);
@@ -114,7 +113,7 @@ internal sealed class SoundView : IResourceViewer
 
         DrawWaveformAction = DrawWaveform;
         DrawSeekAction = (rect, list) => DrawSlider(rect, list, Progress);
-        DrawVolumeAction = (rect, list) => DrawSlider(rect, list, Volume);
+        DrawVolumeAction = (rect, list) => DrawSlider(rect, list, AppSettings.Volume);
 
         if (sound.SoundType is not (Sound.AudioFileType.WAV or Sound.AudioFileType.MP3))
         {
@@ -286,7 +285,7 @@ internal sealed class SoundView : IResourceViewer
     {
         var frames = buffer.Length / Channels;
         var written = 0;
-        var volume = Volume;
+        var volume = AppSettings.Volume;
 
         while (written < frames)
         {
@@ -502,7 +501,7 @@ internal sealed class SoundView : IResourceViewer
 
         if (volume.OnDrag(out _) && volume.Rect.Width > 0)
         {
-            Volume = SliderValue(ui, volume.Rect, ui.Px(SliderInset));
+            AppSettings.Volume = SliderValue(ui, volume.Rect, ui.Px(SliderInset));
         }
     }
 
@@ -551,10 +550,10 @@ internal sealed class SoundView : IResourceViewer
                     SeekRelative(SeekStepSeconds);
                     break;
                 case UiKey.Up:
-                    Volume = MathUtils.Saturate(Volume + VolumeStep);
+                    AppSettings.Volume = MathUtils.Saturate(AppSettings.Volume + VolumeStep);
                     break;
                 case UiKey.Down:
-                    Volume = MathUtils.Saturate(Volume - VolumeStep);
+                    AppSettings.Volume = MathUtils.Saturate(AppSettings.Volume - VolumeStep);
                     break;
                 case UiKey.Home:
                     Seek(0);

@@ -40,6 +40,8 @@ internal sealed class ViewerApp : UiApp
         public PackageView? View { get; set; }
         public FileView? File { get; init; }
         public ExplorerView? Explorer { get; init; }
+        public SettingsView? Settings { get; init; }
+        public AboutView? About { get; init; }
     }
 
     private static readonly (string Keys, string Action)[] KeyHints =
@@ -156,7 +158,7 @@ internal sealed class ViewerApp : UiApp
         // Test runs that name a file or folder without a package use the default one
         if (path == null && StartFile == null && StartFolder == null && StartFind == null)
         {
-            StartInExplorer = true;
+            StartInExplorer = AppSettings.OpenExplorerOnStart;
             return;
         }
 
@@ -320,13 +322,16 @@ internal sealed class ViewerApp : UiApp
         }
     }
 
-    private void ShowExplorer()
+    private void ShowExplorer() => ShowTab(static tab => tab.Explorer != null, () => new Tab("Explorer", "Explorer", isExtensionIcon: false) { Explorer = new ExplorerView(Icons, Wake) { OpenFile = OpenFromDisk } });
+
+    /// <summary>Selects the tab of a page that is shown once, opening it first if needed.</summary>
+    private void ShowTab(Predicate<Tab> match, Func<Tab> create)
     {
-        var index = Tabs.FindIndex(static tab => tab.Explorer != null);
+        var index = Tabs.FindIndex(match);
 
         if (index < 0)
         {
-            Tabs.Add(new Tab("Explorer", "Explorer", isExtensionIcon: false) { Explorer = new ExplorerView(Icons, Wake) { OpenFile = OpenFromDisk } });
+            Tabs.Add(create());
             index = Tabs.Count - 1;
         }
 
@@ -468,6 +473,16 @@ internal sealed class ViewerApp : UiApp
                 ShowFind();
             }
 
+            if (i == 3 && item.OnClick())
+            {
+                ShowTab(static tab => tab.Settings != null, static () => new Tab("Settings", "Settings", isExtensionIcon: false) { Settings = new SettingsView() });
+            }
+
+            if (i == 4 && item.OnClick())
+            {
+                ShowTab(static tab => tab.About != null, static () => new Tab("About", "About", isExtensionIcon: false) { About = new AboutView() });
+            }
+
             if (i == 0)
             {
                 FileMenuButton = item.Rect;
@@ -485,7 +500,10 @@ internal sealed class ViewerApp : UiApp
 
         ui.Node().ExpandWidth().Height(1);
 
-        CaptionButton(ui, "Discord", 16, Theme.ControlBoxHighlight);
+        if (CaptionButton(ui, "Discord", 16, Theme.ControlBoxHighlight))
+        {
+            AboutView.OpenUrl(AboutView.DiscordUrl);
+        }
 
         if (CaptionButton(ui, "CaptionMinimize", 10, Theme.ControlBoxHighlight))
         {
@@ -703,6 +721,18 @@ internal sealed class ViewerApp : UiApp
         if (tab.Explorer != null)
         {
             tab.Explorer.Build(ui);
+            return;
+        }
+
+        if (tab.Settings != null)
+        {
+            tab.Settings.Build(ui);
+            return;
+        }
+
+        if (tab.About != null)
+        {
+            tab.About.Build(ui);
             return;
         }
 

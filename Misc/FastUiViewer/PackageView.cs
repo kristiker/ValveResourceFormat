@@ -337,7 +337,7 @@ internal sealed partial class PackageView : IDisposable
     /// <summary>Shows a file in the contents pane through its viewer, in place of the folder listing.</summary>
     private void SelectFile(PackageFolder folder, PackageEntry entry)
     {
-        if (Preview?.Entry == entry || CreatePreview == null)
+        if (Preview?.Entry == entry || CreatePreview == null || !AppSettings.QuickFilePreview)
         {
             return;
         }
