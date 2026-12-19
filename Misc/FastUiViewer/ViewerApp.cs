@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using ValvePak;
 using ValveResourceFormat;
@@ -83,6 +84,9 @@ internal sealed class ViewerApp : UiApp
     private RectI FileMenuButton;
     private int TabMenuIndex;
     private readonly List<string> ConsoleLines = [];
+
+    /// <summary>Console lines from other threads, moved to the console on the next build.</summary>
+    private readonly ConcurrentQueue<string> PendingConsoleLines = new();
     private Font Font = null!;
     private Font SmallFont = null!;
     private string? StartFolder;
@@ -276,9 +280,26 @@ internal sealed class ViewerApp : UiApp
         tab.View!.ShowFind();
     }
 
+    private void ExportEntry(PackageTree package, PackageEntry entry, bool decompile)
+    {
+        var path = FileDialog.Save(Ui!.Window.NativeHandle, Exporter.SuggestedName(entry, decompile));
+
+        if (path == null)
+        {
+            return;
+        }
+
+        SelectedTab = 0;
+        Exporter.Start(package.Package!, package.Path, entry, path, decompile, line =>
+        {
+            PendingConsoleLines.Enqueue(line);
+            Wake();
+        });
+    }
+
     private void ShowOpenDialog(Ui ui)
     {
-        if (OpenFileDialog.Show(ui.Window.NativeHandle) is { } path)
+        if (FileDialog.Open(ui.Window.NativeHandle) is { } path)
         {
             OpenFromDisk(path);
         }
@@ -351,6 +372,11 @@ internal sealed class ViewerApp : UiApp
         if (SpareRenderThread == null && IsReady)
         {
             SpareRenderThread = StartRenderThread();
+        }
+
+        while (PendingConsoleLines.TryDequeue(out var line))
+        {
+            ConsoleLines.Add(line);
         }
 
         for (var i = RenderThreads.Count - 1; i >= 0; i--)
@@ -667,6 +693,7 @@ internal sealed class ViewerApp : UiApp
         {
             GridMode = StartInGrid,
             OpenEntry = entry => OpenEntry(package, entry),
+            ExportEntry = (entry, decompile) => ExportEntry(package, entry, decompile),
             Wake = Wake,
             StartRenderThread = TakeRenderThread,
             CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file), entry, thread), isPreview: true),

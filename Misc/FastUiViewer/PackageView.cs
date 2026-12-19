@@ -125,6 +125,7 @@ internal sealed partial class PackageView : IDisposable
         BuildTree(ui);
         BuildSplitter(ui);
         BuildContents(ui);
+        BuildFileMenu(ui);
     }
 
     private void BuildTree(Ui ui)
@@ -320,6 +321,11 @@ internal sealed partial class PackageView : IDisposable
         if (row.OnDoubleClick())
         {
             OpenEntry?.Invoke(file.Entry!);
+        }
+
+        if (row.OnRightClick())
+        {
+            OpenFileMenu(ui, file.Entry!);
         }
 
         using var scope = row.Enter();
@@ -606,7 +612,7 @@ internal sealed partial class PackageView : IDisposable
     private void BuildGridCell(Ui ui, FolderItem item, int index, float width, float height, float iconSize)
     {
         var cell = ui.Node(width, height).FlowDir(Axis.Y).Padding(8).Gap(4).AlignContentX(0.5f);
-        HandleItemInput(cell, item, index);
+        HandleItemInput(ui, cell, item, index);
 
         using var scope = cell.Enter();
         GridIcon(ui, item.Entry, iconSize);
@@ -647,8 +653,14 @@ internal sealed partial class PackageView : IDisposable
         ui.Node(size, size).Image(image);
     }
 
-    private void HandleItemInput(Node node, FolderItem item, int index)
+    private void HandleItemInput(Ui ui, Node node, FolderItem item, int index)
     {
+        if (item.Entry != null && node.OnRightClick())
+        {
+            SelectedItem = index;
+            OpenFileMenu(ui, item.Entry);
+        }
+
         if (index == SelectedItem)
         {
             node.Background(Theme.HoverAccent, 4);
@@ -681,7 +693,7 @@ internal sealed partial class PackageView : IDisposable
     private void BuildListRow(Ui ui, FolderItem item, int index)
     {
         var row = ui.Node().ExpandWidth().Height(ListRowHeight).MarginX(4).PaddingX(10).Gap(16).AlignContentY(0.5f);
-        HandleItemInput(row, item, index);
+        HandleItemInput(ui, row, item, index);
 
         using var scope = row.Enter();
 
