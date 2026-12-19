@@ -397,6 +397,12 @@ internal static unsafe partial class AppHost
             GLFW.MaximizeWindow(MainWindow);
         }
 
+        // Applies only while the cursor is disabled, so captured motion skips pointer acceleration
+        if (GLFW.RawMouseMotionSupported())
+        {
+            GLFW.SetInputMode(MainWindow, RawMouseMotionAttribute.RawMouseMotion, true);
+        }
+
         GLFW.MakeContextCurrent(MainWindow);
         GLFW.SwapInterval(1);
     }

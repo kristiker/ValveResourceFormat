@@ -584,9 +584,19 @@ internal abstract partial class SceneView : RenderView
 
         if (Looking || capture)
         {
-            keys |= TrackedKeys.MouseLeft;
-            MouseDelta += (mouse - LastMouse) / ui.Scale;
+            MouseDelta += mouse - LastMouse;
             LastMouse = mouse;
+
+            // Captured look moves the camera without a button, so a held button only means attack
+            if (input.MouseDown)
+            {
+                keys |= TrackedKeys.MouseLeft;
+            }
+
+            if (input.RightDown)
+            {
+                keys |= TrackedKeys.MouseRight;
+            }
         }
 
         if (node.OnHover() && input.WheelY != 0)
@@ -594,7 +604,8 @@ internal abstract partial class SceneView : RenderView
             Wheel += input.WheelY;
         }
 
-        if (node.OnHover() && !ui.KeysTaken)
+        // An unfocused view keeps the keys like a clicked viewport, and a captured cursor may sit outside it
+        if ((node.OnHover() || capture || !ui.HasFocus) && !ui.KeysTaken)
         {
             HandleSceneKeys(input);
         }
@@ -712,7 +723,7 @@ internal abstract partial class SceneView : RenderView
         SelectionVisuals = new SelectionVisuals(Selection, EntityVisuals, Tools, Context);
         Picker = new ScenePicker(Context, OnPicked);
         Crosshair = new CrosshairRenderer(Context);
-        ToolsPass = new ToolsPass(Context, SceneFramebuffer) { ShowGrid = ShowsSceneControls };
+        ToolsPass = new ToolsPass(Context, SceneFramebuffer) { ShowGrid = ShowGrid && ShowsSceneControls && HasDisplayControls };
 
         var shadowResolution = AppSettings.ShadowResolution;
         Renderer.ShadowTextureSize = Math.Min(shadowResolution, 2048);

@@ -1048,6 +1048,9 @@ internal sealed class Ui
 
     private FocusKind FocusedKind => FocusKey != 0 && Boxes.TryGetValue(FocusKey, out var box) ? box.FocusKind : FocusKind.None;
 
+    /// <summary>Whether any node has the keyboard focus.</summary>
+    public bool HasFocus => FocusKey != 0;
+
     /// <summary>Whether a text field has the keyboard focus.</summary>
     public bool TextFocused => FocusedKind == FocusKind.Text;
 
