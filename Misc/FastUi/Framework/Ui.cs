@@ -182,6 +182,12 @@ internal struct NodeSpec
 
     /// <summary>Top left corner of an overlay node, in framebuffer pixels.</summary>
     public Vector2 OverlayPosition;
+
+    /// <summary>Whether the node is placed by <see cref="Inset"/> over its parent instead of in its flow.</summary>
+    public bool Absolute;
+
+    /// <summary>Distances from the parent's left, top, right and bottom edges; NaN leaves an edge free.</summary>
+    public Vector4 Inset;
 }
 
 internal enum DrawKind : byte
@@ -360,6 +366,17 @@ internal readonly struct Node(Ui ui, Box box)
     public Node FlowDir(Axis axis)
     {
         box.Spec.Flow = axis;
+        return this;
+    }
+
+    /// <summary>
+    /// Places the node over its parent at distances from the given edges instead of in the flow, drawn after the
+    /// parent's own content and taking the cursor from it. Unset edges are free.
+    /// </summary>
+    public Node Absolute(float? left = null, float? top = null, float? right = null, float? bottom = null)
+    {
+        box.Spec.Absolute = true;
+        box.Spec.Inset = new Vector4(left ?? float.NaN, top ?? float.NaN, right ?? float.NaN, bottom ?? float.NaN);
         return this;
     }
 
@@ -1219,6 +1236,14 @@ internal sealed class Ui
             style.SetPosition(Edge.Left, StyleLength.Points(spec.OverlayPosition.X));
             style.SetPosition(Edge.Top, StyleLength.Points(spec.OverlayPosition.Y));
         }
+        else if (spec.Absolute)
+        {
+            style.PositionType = PositionType.Absolute;
+            SetInset(style, Edge.Left, spec.Inset.X);
+            SetInset(style, Edge.Top, spec.Inset.Y);
+            SetInset(style, Edge.Right, spec.Inset.Z);
+            SetInset(style, Edge.Bottom, spec.Inset.W);
+        }
         else
         {
             style.PositionType = PositionType.Relative;
@@ -1230,6 +1255,11 @@ internal sealed class Ui
         {
             ApplySpec(child, spec.Flow, scrolls);
         }
+    }
+
+    private void SetInset(LayoutStyle style, Edge edge, float inset)
+    {
+        style.SetPosition(edge, float.IsNaN(inset) ? StyleLength.Undefined : StyleLength.Points(Px(inset)));
     }
 
     private void ApplyAxis(LayoutStyle style, Size size, Dimension dimension, bool isMainAxis, bool canShrink)

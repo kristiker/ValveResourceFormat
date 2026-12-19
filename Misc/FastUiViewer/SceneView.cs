@@ -178,7 +178,12 @@ internal abstract partial class SceneView : RenderView
 
     protected override void BuildToolbar(Ui ui)
     {
-        BuildToolbarActions(ui);
+        // The view's own buttons sit centered over the viewport, whatever is at the sides
+        using (ui.Node().Absolute(left: 0, top: 0, right: 0).Height(28).Gap(6).AlignContent(0.5f).Enter())
+        {
+            BuildToolbarActions(ui);
+        }
+
         ui.Node().ExpandWidth();
 
         if (AvailableRenderModes is not { } modes)
@@ -198,7 +203,7 @@ internal abstract partial class SceneView : RenderView
     {
     }
 
-    /// <summary>Adds the view's own buttons at the start of the toolbar.</summary>
+    /// <summary>Adds the view's own buttons in the middle of the toolbar.</summary>
     protected virtual void BuildToolbarActions(Ui ui)
     {
     }
@@ -206,8 +211,9 @@ internal abstract partial class SceneView : RenderView
     /// <summary>A toolbar button showing an icon; returns whether it was clicked.</summary>
     protected static bool ToolbarIcon(Ui ui, string icon, bool active = false)
     {
-        var button = ui.Node(26, 26).AlignContent(0.5f);
+        var button = ui.Node(28, 28).AlignContent(0.5f);
 
+        // Buttons float over the scene, so each keeps a background to stay readable
         if (active)
         {
             button.Background(Theme.HoverAccent, 4);
@@ -215,6 +221,10 @@ internal abstract partial class SceneView : RenderView
         else if (button.OnHover())
         {
             button.Background(Theme.Border, 4);
+        }
+        else
+        {
+            button.Background(Rgba.WithAlpha(Theme.AppMiddle, 0.85f), 4);
         }
 
         var clicked = button.OnClick();

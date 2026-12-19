@@ -65,25 +65,21 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
             BuildSidebarColumn(ui);
         }
 
-        var column = ui.Node().Expand().FlowDir(Axis.Y).Enter();
-
-        if (HasToolbar)
-        {
-            using (ui.Node().ExpandWidth().Height(32).PaddingX(6).Gap(6).AlignContentY(0.5f).Background(Theme.AppMiddle).Enter())
-            {
-                BuildToolbar(ui);
-            }
-
-            ui.Node(Size.Expand(), 1).Background(Theme.Border);
-        }
-
         var viewRow = ui.Node().Expand().Enter();
-        var node = ui.Node().Expand();
+        var node = ui.Node().Expand().Clip();
         var rect = node.Rect;
         HandleInput(ui, node);
+
+        // The toolbar floats over the top of the viewport, which takes the cursor everywhere but on its controls
+        if (HasToolbar)
+        {
+            using var viewport = node.Enter();
+            using var toolbar = ui.Node().Absolute(left: 8, top: 8, right: 8).Height(28).Gap(6).AlignContentY(0.5f).Enter();
+            BuildToolbar(ui);
+        }
+
         BuildBesideViewport(ui);
         viewRow.Dispose();
-        column.Dispose();
 
         if (!SidebarOnLeft)
         {
@@ -221,15 +217,15 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
 
     public abstract string TabName { get; }
 
-    /// <summary>Whether the view has a toolbar row above it.</summary>
+    /// <summary>Whether the view has toolbar controls over the top of it.</summary>
     protected virtual bool HasToolbar => false;
 
-    /// <summary>Adds a pane to the right of the viewport, below the toolbar.</summary>
+    /// <summary>Adds a pane to the right of the viewport.</summary>
     protected virtual void BuildBesideViewport(Ui ui)
     {
     }
 
-    /// <summary>Builds the toolbar above the view, on the UI thread.</summary>
+    /// <summary>Builds the toolbar controls over the view, on the UI thread.</summary>
     protected virtual void BuildToolbar(Ui ui)
     {
     }
