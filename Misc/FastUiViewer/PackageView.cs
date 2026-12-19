@@ -5,7 +5,7 @@ namespace FastUi;
 /// <summary>
 /// Package browser: folder tree on the left and the selected folder's contents on the right, both virtualized.
 /// </summary>
-internal sealed class PackageView : IDisposable
+internal sealed partial class PackageView : IDisposable
 {
     private const float MinTreeWidth = 160;
     private const float MinContentWidth = 240;
@@ -381,6 +381,7 @@ internal sealed class PackageView : IDisposable
     private void ShowFolder(PackageFolder folder)
     {
         ClosePreview();
+        SearchResults = null;
         SelectedFolder = folder;
         PathText = folder.Parent == null ? string.Empty : folder.FullPath + "/";
         SelectedItem = -1;
@@ -398,10 +399,10 @@ internal sealed class PackageView : IDisposable
 
     private void BuildContents(Ui ui)
     {
-        var items = SelectedFolder.Items;
-
         using var pane = ui.Node().Expand().FlowDir(Axis.Y).Enter();
         ui.DrawBackground(Theme.AppSoft);
+        BuildFind(ui);
+        var items = ContentItems;
 
         // A selected file fills the pane with its viewer; the toolbar only serves the folder listing
         if (Preview != null)
@@ -475,6 +476,19 @@ internal sealed class PackageView : IDisposable
         ui.Node(12, 1);
         BuildSizeSlider(ui);
         ui.Node(12, 1);
+
+        if (SearchResults != null)
+        {
+            ui.Text(SearchSummary).ExpandWidth().TextColor(Theme.ContrastSoft);
+            using var clear = ui.Node().Width(110).Enter();
+
+            if (Sidebar.Button(ui, "Clear results"))
+            {
+                CloseSearchResults();
+            }
+
+            return;
+        }
 
         var path = SelectedFolder.Parent == null ? RootLabel : SelectedFolder.FullPath;
         ui.Text(path).ExpandWidth().TextColor(Theme.ContrastSoft);
@@ -622,7 +636,7 @@ internal sealed class PackageView : IDisposable
         PreviewThread?.Stop();
     }
 
-    public bool IsReady => (Previews == null || !Previews.Busy) && (Preview == null || Preview.IsReady);
+    public bool IsReady => !Searching && PendingResult == null && (Previews == null || !Previews.Busy) && (Preview == null || Preview.IsReady);
 
     /// <summary>Folder icon for null, otherwise the asset type icon of the entry.</summary>
     private void ItemIcon(Ui ui, PackageEntry? entry, float size)

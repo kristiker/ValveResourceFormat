@@ -4,7 +4,7 @@ namespace FastUi;
 internal static class Sidebar
 {
     private const float Width = 248;
-    private const float ControlHeight = 26;
+    public const float ControlHeight = 26;
     private const float SliderInset = 6;
 
     /// <summary>Fonts for captions and labels, and for values, set once at startup.</summary>

@@ -87,6 +87,7 @@ internal sealed class ViewerApp : UiApp
     private Font SmallFont = null!;
     private string? StartFolder;
     private string? StartFile;
+    private string? StartFind;
     private IconSet Icons = null!;
     private int SelectedTab;
     private string StatusText = "Source 2 Viewer";
@@ -129,6 +130,10 @@ internal sealed class ViewerApp : UiApp
             else if (args[i] == "--folder" && i + 1 < args.Count)
             {
                 StartFolder = args[++i];
+            }
+            else if (args[i] == "--find" && i + 1 < args.Count)
+            {
+                StartFind = args[++i];
             }
             else if (args[i] == "--open" && i + 1 < args.Count)
             {
@@ -239,6 +244,10 @@ internal sealed class ViewerApp : UiApp
         {
             ShowOpenDialog(ui);
         }
+        else if (input.CtrlPressed(UiKey.F))
+        {
+            ShowFind();
+        }
         else if (input.CtrlPressed(UiKey.W) && SelectedTab > 0)
         {
             CloseTab(SelectedTab);
@@ -251,6 +260,20 @@ internal sealed class ViewerApp : UiApp
         {
             CloseTabs(SelectedTab + 1, Tabs.Count);
         }
+    }
+
+    /// <summary>Opens Find in the selected package, or in the first one when a file tab is selected.</summary>
+    private void ShowFind()
+    {
+        var tab = Tabs[SelectedTab].View != null ? Tabs[SelectedTab] : Tabs.Find(static tab => tab.View != null);
+
+        if (tab == null)
+        {
+            return;
+        }
+
+        SelectedTab = Tabs.IndexOf(tab);
+        tab.View!.ShowFind();
     }
 
     private void ShowOpenDialog(Ui ui)
@@ -373,6 +396,11 @@ internal sealed class ViewerApp : UiApp
             if (item.OnHover() || (i == 0 && FileMenu.IsOpen))
             {
                 item.Background(Theme.AppSoft, 4);
+            }
+
+            if (i == 2 && item.OnClick())
+            {
+                ShowFind();
             }
 
             if (i == 0)
@@ -639,6 +667,7 @@ internal sealed class ViewerApp : UiApp
         {
             GridMode = StartInGrid,
             OpenEntry = entry => OpenEntry(package, entry),
+            Wake = Wake,
             StartRenderThread = TakeRenderThread,
             CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file), entry, thread), isPreview: true),
         };
@@ -646,6 +675,11 @@ internal sealed class ViewerApp : UiApp
         if (StartFolder != null)
         {
             view.OpenFolder(StartFolder);
+        }
+
+        if (StartFind != null)
+        {
+            view.Find(StartFind);
         }
 
         if (StartFile != null && package.Package!.FindEntry(StartFile) is { } startEntry)
