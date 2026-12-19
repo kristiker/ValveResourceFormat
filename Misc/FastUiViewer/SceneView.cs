@@ -817,7 +817,7 @@ internal abstract partial class SceneView : RenderView
 
         if (PrewarmsRenderer)
         {
-            PrewarmDrawCalls();
+            PrewarmDrawCalls(threadContext);
         }
 
         AvailableRenderModes = CollectRenderModes();
@@ -834,37 +834,27 @@ internal abstract partial class SceneView : RenderView
     protected virtual bool PrewarmsRenderer => false;
 
     // On the render thread, which the driver specializes shaders for
-    private void PrewarmDrawCalls()
+    private void PrewarmDrawCalls(RendererContext threadContext)
     {
         LoadProgress.Report("Compiling shaders\u2026");
         var start = Stopwatch.GetTimestamp();
 
-        var camera = Renderer.Camera;
-        camera.SetViewportSize(SceneFramebuffer!.Width, SceneFramebuffer.Height);
+        // A full frame as the view draws it, so the picker, tools and text passes compile too
+        var target = Framebuffer.Prepare("PrewarmTarget", 4, 4, 0, ImageFormat.RGBA8888, null);
+        target.Initialize();
+
         Renderer.Settings.DisableAllCulling = true;
         Renderer.Prewarming = true;
 
         var decals = Scene.ProjectedDecals;
+        var camera = Renderer.Camera;
         var prewarmDecal = decals.SpawnImpactDecal(camera.Location, Vector3.UnitZ, -Vector3.UnitZ, surfacePropertyHash: 0);
 
         try
         {
-            // A non-zero timestep so that particles actually simulate
-            Renderer.Update(new Scene.UpdateContext
-            {
-                Camera = camera,
-                TextRenderer = Text!,
-                Timestep = 1f / 60f,
-            });
-
-            GraphicsContext.RenderState.SetViewport(0, 0, SceneFramebuffer.Width, SceneFramebuffer.Height);
-            Renderer.Render(new Scene.RenderContext
-            {
-                Camera = camera,
-                Framebuffer = SceneFramebuffer,
-                Scene = Scene,
-                Textures = Renderer.Textures,
-            });
+            // A non-zero frame time so that particles actually simulate
+            LastFrame = Stopwatch.GetTimestamp() - (Stopwatch.Frequency / 60);
+            Render(threadContext, target);
 
             foreach (var particleNode in Scene.AllNodes.OfType<ParticleSceneNode>())
             {
@@ -876,6 +866,7 @@ internal abstract partial class SceneView : RenderView
             decals.Remove(prewarmDecal);
             Renderer.Settings.DisableAllCulling = false;
             Renderer.Prewarming = false;
+            target.Delete();
         }
 
         RenderThread.Log("prewarm", start);
