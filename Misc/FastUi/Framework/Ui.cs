@@ -1246,6 +1246,8 @@ internal sealed class Ui
             style.PositionType = PositionType.Absolute;
             style.SetPosition(Edge.Left, StyleLength.Points(spec.OverlayPosition.X));
             style.SetPosition(Edge.Top, StyleLength.Points(spec.OverlayPosition.Y));
+            style.SetPosition(Edge.Right, StyleLength.Undefined);
+            style.SetPosition(Edge.Bottom, StyleLength.Undefined);
         }
         else if (spec.Absolute)
         {
@@ -1257,7 +1259,12 @@ internal sealed class Ui
         }
         else
         {
+            // A recycled box can carry insets from an absolute owner, which offset a relative box
             style.PositionType = PositionType.Relative;
+            style.SetPosition(Edge.Left, StyleLength.Undefined);
+            style.SetPosition(Edge.Top, StyleLength.Undefined);
+            style.SetPosition(Edge.Right, StyleLength.Undefined);
+            style.SetPosition(Edge.Bottom, StyleLength.Undefined);
         }
 
         var scrolls = (box.Flags & BoxFlags.Scroll) != 0;
