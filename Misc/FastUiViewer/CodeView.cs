@@ -92,12 +92,19 @@ internal sealed class HexLines(byte[] bytes) : ILineSource
 
 /// <summary>
 /// Read-only text with line numbers, drawn straight from spans of the text so only visible lines cost anything.
-/// Drag selects, Ctrl+A selects everything, Ctrl+C copies the selection, and Shift+wheel scrolls sideways.
+/// Drag selects, Ctrl+A selects everything, Ctrl+C copies the selection, Shift+wheel scrolls sideways and Ctrl+F finds text.
+/// Text is coloured like Source 2 Viewer's KeyValues highlighting.
 /// </summary>
 internal sealed class CodeView
 {
     private const float GutterPadding = 12;
     private const float TextPadding = 8;
+    private const float FindBarHeight = 34;
+
+    private static readonly uint StringColor = Rgba.Hex(0x00BFFF);
+    private static readonly uint NumberColor = Rgba.Hex(0x9370DB);
+    private static readonly uint CommentColor = Rgba.Hex(0x9ACD32);
+    private static readonly uint KeywordColor = Rgba.Hex(0x6495ED);
 
     /// <summary>Font for all code views, set by <see cref="SetFontSize"/>.</summary>
     public static Font Font { get; private set; } = null!;
@@ -113,6 +120,17 @@ internal sealed class CodeView
     private readonly int Digits;
     private readonly Action<RectI, DrawList> DrawLines;
     private readonly char[] Scratch = new char[256];
+    private readonly bool Highlight;
+
+    // Find bar state; matches are (line, column) starts of FindText, rescanned when it changes
+    private bool FindOpen;
+    private bool FocusFind;
+    private string FindText = string.Empty;
+    private string MatchedText = string.Empty;
+    private readonly List<(int Line, int Column)> Matches = [];
+    private int CurrentMatch = -1;
+    private bool RevealMatch;
+    private string MatchCountText = string.Empty;
 
     // Selection as (line, column) pairs, Anchor where the drag started
     private (int Line, int Column) Anchor;
@@ -132,6 +150,7 @@ internal sealed class CodeView
     public CodeView(ILineSource lines)
     {
         Lines = lines;
+        Highlight = lines is TextLines;
         Digits = lines.LineCount.ToString(CultureInfo.InvariantCulture).Length;
         DrawLines = Draw;
     }
@@ -147,12 +166,152 @@ internal sealed class CodeView
         PaddingPixels = ui.Px(TextPadding);
         GutterPaddingPixels = ui.Px(GutterPadding);
 
+        using var column = ui.Node().Expand().FlowDir(Axis.Y).Enter();
+
+        if (FindOpen)
+        {
+            BuildFindBar(ui);
+        }
+
         var scroll = ui.Node().Expand().ScrollY().Clip().Background(Theme.AppMiddle);
         ViewRect = scroll.Rect;
         HandleInput(ui, scroll);
 
+        if (RevealMatch && CurrentMatch >= 0)
+        {
+            RevealMatch = false;
+            scroll.ScrollIntoView((Matches[CurrentMatch].Line * Font.LineHeight) + PaddingPixels - (ViewRect.Height / 3), Font.LineHeight + (ViewRect.Height * 2 / 3));
+            ScrollToColumn(Matches[CurrentMatch].Column);
+        }
+
         using var scope = scroll.Enter();
         ui.Node(Size.Expand(), LineCount * lineHeight + (TextPadding * 2)).OnDraw(DrawLines);
+    }
+
+    private void BuildFindBar(Ui ui)
+    {
+        using var bar = ui.Node().ExpandWidth().Height(FindBarHeight).PaddingX(8).Gap(6).AlignContentY(0.5f).Background(Theme.AppSoft).Enter();
+        ui.SetFont(Sidebar.BodyFont);
+
+        var field = ui.Node().Width(280).Height(Sidebar.ControlHeight).PaddingX(8).AlignContentY(0.5f).Clip()
+            .Background(Theme.AppMiddle, 4).Border(Theme.Border, 1, 4);
+
+        if (FocusFind)
+        {
+            FocusFind = false;
+            ui.Focus(field);
+        }
+
+        ui.TextField(field, ref FindText, "Find\u2026", Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out var submitted);
+
+        if (!string.Equals(FindText, MatchedText, StringComparison.Ordinal))
+        {
+            FindMatches();
+        }
+
+        if (submitted)
+        {
+            StepMatch(ui.Input.Shift ? -1 : 1);
+        }
+
+        ui.Text(MatchCountText).TextColor(Theme.ContrastSoft).Width(90);
+
+        if (BarButton(ui, "Previous"))
+        {
+            StepMatch(-1);
+        }
+
+        if (BarButton(ui, "Next"))
+        {
+            StepMatch(1);
+        }
+
+        ui.Node().ExpandWidth();
+
+        if (BarButton(ui, "Close") || (ui.TextFocused && ui.Input.Keys.Contains(UiKey.Escape)))
+        {
+            FindOpen = false;
+        }
+    }
+
+    private static bool BarButton(Ui ui, string text)
+    {
+        using var slot = ui.Node().Width(80).Enter();
+        return Sidebar.Button(ui, text);
+    }
+
+    /// <summary>Finds every case-insensitive occurrence of the find text.</summary>
+    private void FindMatches()
+    {
+        MatchedText = FindText;
+        Matches.Clear();
+        CurrentMatch = -1;
+
+        if (FindText.Length > 0)
+        {
+            for (var i = 0; i < LineCount; i++)
+            {
+                var line = Line(i);
+                var start = 0;
+
+                while (start <= line.Length - FindText.Length)
+                {
+                    var found = line[start..].IndexOf(FindText, StringComparison.OrdinalIgnoreCase);
+
+                    if (found < 0)
+                    {
+                        break;
+                    }
+
+                    Matches.Add((i, start + found));
+                    start += found + FindText.Length;
+                }
+            }
+        }
+
+        if (Matches.Count > 0)
+        {
+            CurrentMatch = 0;
+            RevealMatch = true;
+        }
+
+        UpdateMatchCount();
+    }
+
+    private void StepMatch(int direction)
+    {
+        if (Matches.Count == 0)
+        {
+            return;
+        }
+
+        CurrentMatch = (CurrentMatch + direction + Matches.Count) % Matches.Count;
+        RevealMatch = true;
+        UpdateMatchCount();
+    }
+
+    private void UpdateMatchCount()
+    {
+        if (FindText.Length == 0)
+        {
+            MatchCountText = string.Empty;
+            return;
+        }
+
+        MatchCountText = Matches.Count == 0 ? "No results" : string.Create(CultureInfo.InvariantCulture, $"{CurrentMatch + 1} of {Matches.Count}");
+    }
+
+    /// <summary>Scrolls sideways so the column is in view.</summary>
+    private void ScrollToColumn(int column)
+    {
+        var charWidth = Font.Measure("0");
+        var x = column * charWidth;
+        var visible = ViewRect.Width - GutterWidth - (PaddingPixels * 2) - (FindText.Length * charWidth);
+
+        if (x < ScrollX || x > ScrollX + visible)
+        {
+            ScrollX = Math.Max(0, x - (visible / 2));
+        }
     }
 
     private void HandleInput(Ui ui, Node scroll)
@@ -187,9 +346,22 @@ internal sealed class CodeView
 
         scroll.Cursor(UiCursor.Text);
 
+        // The app's Ctrl+F finds in packages, so the key is taken here while the text is hovered
+        if (input.CtrlPressed(UiKey.F) && (scroll.OnHover() || FindOpen))
+        {
+            input.Keys.Remove(UiKey.F);
+            FindOpen = true;
+            FocusFind = true;
+        }
+
         if (ui.TextFocused)
         {
             return;
+        }
+
+        if (FindOpen && input.Keys.Contains(UiKey.F3))
+        {
+            StepMatch(input.Shift ? -1 : 1);
         }
 
         if (input.CtrlPressed(UiKey.A))
@@ -270,6 +442,8 @@ internal sealed class CodeView
                 list.Rect(x, y, textLeft + (to * charWidth) - x, lineHeight, Rgba.WithAlpha(Theme.Accent, 0.4f));
             }
 
+            DrawMatches(list, i, y, textLeft, charWidth);
+
             (i + 1).TryFormat(number, out var written, default, CultureInfo.InvariantCulture);
             var numberWidth = Font.Measure(number[..written]);
             list.Text(Font, number[..written], rect.X + GutterWidth - GutterPaddingPixels - numberWidth, y, Theme.ContrastSoft);
@@ -277,7 +451,123 @@ internal sealed class CodeView
             // Skip whole characters left of the view so the clip only trims the last one
             var skipped = Math.Min(line.Length, (int)(ScrollX / charWidth));
             var x0 = textLeft + (skipped * charWidth);
-            list.Text(Font, line[skipped..], x0, y, Theme.Contrast, textWidth - (x0 - (rect.X + GutterWidth)));
+            var maxWidth = textWidth - (x0 - (rect.X + GutterWidth));
+
+            if (Highlight)
+            {
+                DrawHighlighted(list, line, skipped, x0, y, charWidth, maxWidth);
+            }
+            else
+            {
+                list.Text(Font, line[skipped..], x0, y, Theme.Contrast, maxWidth);
+            }
         }
     }
+
+    private void DrawMatches(DrawList list, int line, float y, float textLeft, float charWidth)
+    {
+        if (Matches.Count == 0)
+        {
+            return;
+        }
+
+        var width = FindText.Length * charWidth;
+        var first = Matches.BinarySearch((line, -1));
+
+        for (var m = ~first; m < Matches.Count && Matches[m].Line == line; m++)
+        {
+            var color = m == CurrentMatch ? Rgba.WithAlpha(Theme.Accent, 0.7f) : Rgba.WithAlpha(Theme.Accent, 0.3f);
+            list.Rect(textLeft + (Matches[m].Column * charWidth), y, width, Font.LineHeight, color);
+        }
+    }
+
+    /// <summary>Draws a line in runs of one colour: quoted strings, numbers, comments and the true, false and null keywords.</summary>
+    private static void DrawHighlighted(DrawList list, ReadOnlySpan<char> line, int skipped, float x0, float y, float charWidth, float maxWidth)
+    {
+        var start = 0;
+
+        while (start < line.Length)
+        {
+            var (length, color) = NextToken(line, start);
+            var end = start + length;
+
+            if (end > skipped)
+            {
+                var from = Math.Max(start, skipped);
+                var x = x0 + ((from - skipped) * charWidth);
+                var available = maxWidth - (x - x0);
+
+                if (available <= 0)
+                {
+                    return;
+                }
+
+                list.Text(Font, line[from..end], x, y, color, available);
+            }
+
+            start = end;
+        }
+    }
+
+    private static (int Length, uint Color) NextToken(ReadOnlySpan<char> line, int start)
+    {
+        var rest = line[start..];
+        var c = rest[0];
+
+        if (rest.StartsWith("//") || rest.StartsWith("<!--"))
+        {
+            return (rest.Length, CommentColor);
+        }
+
+        if (c == '"')
+        {
+            var end = 1;
+
+            while (end < rest.Length && rest[end] != '"')
+            {
+                end += rest[end] == '\\' ? 2 : 1;
+            }
+
+            return (Math.Min(end + 1, rest.Length), StringColor);
+        }
+
+        var wordStart = start == 0 || !IsWordChar(line[start - 1]);
+
+        if (wordStart && (char.IsAsciiDigit(c) || (c == '-' && rest.Length > 1 && char.IsAsciiDigit(rest[1]))))
+        {
+            var end = 1;
+
+            while (end < rest.Length && (char.IsAsciiLetterOrDigit(rest[end]) || rest[end] is '.' or '-' or '+'))
+            {
+                end++;
+            }
+
+            return (end, NumberColor);
+        }
+
+        if (IsWordChar(c))
+        {
+            var end = 1;
+
+            while (end < rest.Length && IsWordChar(rest[end]))
+            {
+                end++;
+            }
+
+            var word = rest[..end];
+            var keyword = word is "true" or "false" or "null";
+            return (end, keyword ? KeywordColor : Theme.Contrast);
+        }
+
+        var run = 1;
+
+        while (run < rest.Length && !IsWordChar(rest[run]) && rest[run] is not ('"' or '/' or '<' or '-'))
+        {
+            run++;
+        }
+
+        return (run, Theme.Contrast);
+    }
+
+    private static bool IsWordChar(char c) => char.IsAsciiLetterOrDigit(c) || c is '_' or '.';
 }

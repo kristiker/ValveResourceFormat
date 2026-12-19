@@ -545,6 +545,7 @@ internal static unsafe class AppHost
                 Keys.Tab => UiKey.Tab,
                 Keys.Delete => UiKey.Delete,
                 Keys.F5 => UiKey.F5,
+                Keys.F3 => UiKey.F3,
                 Keys.F11 => UiKey.F11,
                 Keys.H => UiKey.H,
                 Keys.L => UiKey.L,
