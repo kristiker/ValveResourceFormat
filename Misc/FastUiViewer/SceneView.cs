@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Diagnostics;
 using OpenTK.Graphics.OpenGL;
 using ValvePak;
@@ -7,11 +8,13 @@ using ValveResourceFormat.CompiledShader;
 using ValveResourceFormat.IO;
 using ValveResourceFormat.Renderer;
 using ValveResourceFormat.Renderer.Editor;
+using ValveResourceFormat.Renderer.Editor.Collision;
 using ValveResourceFormat.Renderer.Editor.Entities;
 using ValveResourceFormat.Renderer.Editor.Selection;
 using ValveResourceFormat.Renderer.Editor.ToolRender;
 using ValveResourceFormat.Renderer.Input;
 using ValveResourceFormat.Renderer.Materials;
+using ValveResourceFormat.ResourceTypes;
 using ValveResourceFormat.Utils;
 
 namespace FastUi;
@@ -83,6 +86,36 @@ internal abstract class SceneView : RenderView
 
     /// <summary>Adds the resource's nodes to <see cref="Scene"/>, on the render thread.</summary>
     protected abstract void LoadScene(GameFileLoader fileLoader);
+
+    /// <summary>
+    /// Adds collision to the scene and the physics world. Collision is drawn only when <paramref name="show"/> is set,
+    /// as for files that have nothing else to show.
+    /// </summary>
+    /// <param name="isMapPhysics">Whether the physics is a map's, which has floors of its own instead of a ground plane.</param>
+    protected void AddPhysics(PhysAggregateData physics, bool show, bool isMapPhysics = false)
+    {
+        if (physics.Parts.Length > 0)
+        {
+            Renderer.EntitySystem.PhysicsWorld.Add(Scene, new Rubikon(physics), Matrix4x4.Identity);
+            Renderer.EntitySystem.PhysicsWorld.GroundPlane = isMapPhysics ? null : 0f;
+        }
+
+        var collision = PhysSceneNode.Create(Scene, physics, null);
+
+        foreach (var node in collision)
+        {
+            Scene.Add(node, false);
+        }
+
+        Tools.OpaqueCollision = true;
+
+        if (show)
+        {
+            Tools.ShownCollision = collision.SelectMany(static node => node.CollisionLabels).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+        }
+
+        Tools.ApplyCollisionVisibility(collision);
+    }
 
     /// <summary>Moves the camera to a transform with a short transition, on the render thread.</summary>
     protected void SetCamera(Matrix4x4 transform)

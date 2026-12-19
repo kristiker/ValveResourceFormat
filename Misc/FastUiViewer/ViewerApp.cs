@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using ValvePak;
 using ValveResourceFormat;
+using ValveResourceFormat.Blocks;
+using ValveResourceFormat.Particles;
 using ValveResourceFormat.ResourceTypes;
 
 namespace FastUi;
@@ -682,7 +684,13 @@ internal sealed class ViewerApp : UiApp
             ResourceType.Model when resource.DataBlock is Model model => new ModelView(TakeRenderThread(), vpk, path, model),
             ResourceType.Mesh when resource.DataBlock is Mesh mesh => new MeshView(TakeRenderThread(), vpk, path, mesh),
             ResourceType.Particle when resource.DataBlock is ParticleSystem system => new ParticleView(TakeRenderThread(), vpk, path, system),
+            ResourceType.ParticleSnapshot when resource.GetBlockByType(BlockType.SNAP) is ParticleSnapshot snapshot && SnapshotParticleSystem.CanPreview(snapshot)
+                => new ParticleView(TakeRenderThread(), vpk, path, SnapshotParticleSystem.Create(snapshot), snapshot),
+            ResourceType.Material when resource.DataBlock is Material { ShaderName: "sky.vfx" } => new SkyboxView(TakeRenderThread(), vpk, path, resource),
             ResourceType.Material => new MaterialView(TakeRenderThread(), vpk, path, resource),
+            ResourceType.PhysicsCollisionMesh when resource.DataBlock is PhysAggregateData physics => new PhysicsView(TakeRenderThread(), vpk, path, physics, resource.FileName!),
+            ResourceType.WorldNode when resource.DataBlock is WorldNode node => new WorldNodeView(TakeRenderThread(), vpk, path, node, resource.ExternalReferences),
+            ResourceType.SmartProp when resource.DataBlock is SmartProp smartProp => new SmartPropView(TakeRenderThread(), vpk, path, smartProp),
             ResourceType.World or ResourceType.Map => new WorldView(TakeRenderThread(), vpk, path, resource),
             _ => null,
         };

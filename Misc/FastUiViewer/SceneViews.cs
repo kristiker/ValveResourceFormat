@@ -1,9 +1,12 @@
+using ValveKeyValue;
 using ValvePak;
 using ValveResourceFormat;
 using ValveResourceFormat.Blocks;
 using ValveResourceFormat.IO;
+using ValveResourceFormat.Serialization.KeyValues;
 using ValveResourceFormat.Renderer;
 using ValveResourceFormat.Renderer.Editor.Collision;
+using ValveResourceFormat.Renderer.SceneEnvironment;
 using ValveResourceFormat.Renderer.SceneNodes;
 using ValveResourceFormat.Renderer.World;
 using ValveResourceFormat.ResourceTypes;
@@ -39,4 +42,77 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
     protected override bool ShowsSceneControls => false;
 
     protected override void PlaceCamera(Camera camera) => camera.FrameObjectFromAngle(Vector3.Zero, 0, QuadSize, QuadSize, float.DegreesToRadians(180f), 0);
+}
+
+/// <summary>A sky material drawn as the background, with nothing culled in.</summary>
+internal sealed class SkyboxView(RenderThread thread, Package? package, string packagePath, Resource resource) : SceneView(thread, package, packagePath)
+{
+    public override string TabName => "SKYBOX";
+
+    protected override bool ShowsSceneControls => false;
+
+    protected override void LoadScene(GameFileLoader fileLoader)
+    {
+        Renderer.LockedCullFrustum = Frustum.CreateEmpty();
+        Renderer.Skybox2D = new SceneSkybox2D(Renderer.RendererContext.MaterialLoader.LoadMaterial(resource));
+    }
+}
+
+/// <summary>A physics file's collision, simulated against a ground plane unless it is a map's.</summary>
+internal sealed class PhysicsView(RenderThread thread, Package? package, string packagePath, PhysAggregateData physics, string fileName) : SceneView(thread, package, packagePath)
+{
+    public override string TabName => "PHYSICS";
+
+    protected override void LoadScene(GameFileLoader fileLoader)
+    {
+        var isMapPhysics = Path.GetFileNameWithoutExtension(fileName).Equals("world_physics", StringComparison.OrdinalIgnoreCase);
+        AddPhysics(physics, show: true, isMapPhysics);
+    }
+}
+
+/// <summary>The geometry of one world node, without the world's entities.</summary>
+internal sealed class WorldNodeView(RenderThread thread, Package? package, string packagePath, WorldNode node, ResourceExtRefList? references) : SceneView(thread, package, packagePath)
+{
+    public override string TabName => "WORLD NODE";
+
+    protected override void LoadScene(GameFileLoader fileLoader) => new WorldNodeLoader(Renderer.RendererContext, node, references).Load(Scene);
+}
+
+/// <summary>The models a smart prop places, including the choices of its groups.</summary>
+internal sealed class SmartPropView(RenderThread thread, Package? package, string packagePath, SmartProp smartProp) : SceneView(thread, package, packagePath)
+{
+    public override string TabName => "SMART PROP";
+
+    protected override void LoadScene(GameFileLoader fileLoader)
+    {
+        foreach (var child in smartProp.Data.Root.GetArray("m_Children"))
+        {
+            switch (child.GetStringProperty("_class"))
+            {
+                case "CSmartPropElement_Model":
+                    AddModel(fileLoader, child);
+                    break;
+
+                case "CSmartPropElement_Group":
+                case "CSmartPropElement_PickOne":
+                    foreach (var choice in child.GetArray("m_Children"))
+                    {
+                        if (choice.GetStringProperty("_class") == "CSmartPropElement_Model")
+                        {
+                            AddModel(fileLoader, choice);
+                        }
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    private void AddModel(GameFileLoader fileLoader, KVObject element)
+    {
+        if (fileLoader.LoadFileCompiled(element.GetStringProperty("m_sModelName"))?.DataBlock is Model model)
+        {
+            Scene.Add(new ModelSceneNode(Scene, model), true);
+        }
+    }
 }

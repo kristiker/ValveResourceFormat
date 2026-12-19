@@ -1,7 +1,6 @@
 using System.Globalization;
 using ValvePak;
 using ValveResourceFormat.IO;
-using ValveResourceFormat.Renderer.Editor.Collision;
 using ValveResourceFormat.Renderer.SceneNodes;
 using ValveResourceFormat.ResourceTypes;
 using ValveResourceFormat.ResourceTypes.ModelAnimation;
@@ -61,19 +60,32 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
 
     public override string TabName => "MODEL";
 
+    // Models with more than one physics file are not known, so the first is used
+    private PhysAggregateData? FindPhysics(GameFileLoader fileLoader)
+    {
+        if (model.GetEmbeddedPhys() is { } embedded)
+        {
+            return embedded;
+        }
+
+        var referenced = model.GetReferencedPhysNames().FirstOrDefault();
+
+        if (referenced == null)
+        {
+            return null;
+        }
+
+        return fileLoader.LoadFileCompiled(referenced)?.DataBlock as PhysAggregateData;
+    }
+
     protected override void LoadScene(GameFileLoader fileLoader)
     {
         Node = new ModelSceneNode(Scene, model);
         Scene.Add(Node, true);
 
-        if (Node.RenderableMeshes.Count == 0 && model.GetEmbeddedPhys() is { } physics)
+        if (FindPhysics(fileLoader) is { } physics)
         {
-            foreach (var physicsNode in PhysSceneNode.Create(Scene, physics, null))
-            {
-                physicsNode.Enabled = true;
-                physicsNode.IsTranslucentRenderMode = false;
-                Scene.Add(physicsNode, false);
-            }
+            AddPhysics(physics, show: Node.RenderableMeshes.Count == 0);
         }
 
         var hasSkeleton = model.Skeleton.Bones.Length > 0;
