@@ -29,8 +29,8 @@ internal abstract partial class SceneView
         Text!.AddText(new TextRenderer.TextRenderRequest
         {
             X = 2f,
-            Y = camera.WindowSize.Y - 3f - (lineFromBottom * 11f),
-            Scale = 10f,
+            Y = camera.WindowSize.Y - 4f - (lineFromBottom * 14.5f),
+            Scale = 12.5f,
             Color = color,
             Text = text,
         });
