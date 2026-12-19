@@ -267,6 +267,11 @@ internal sealed class Box
     public float ScrollTarget;
     public float ContentHeight;
 
+    /// <summary>Start and end of the running scroll ease, and seconds into it.</summary>
+    public float ScrollFrom;
+    public float ScrollTo;
+    public float ScrollElapsed;
+
     /// <summary>Scrollbar hover emphasis from 0 to 1, eased.</summary>
     public float ScrollbarHover;
 
@@ -287,6 +292,9 @@ internal sealed class Box
         ScrollY = 0;
         ScrollTarget = 0;
         ContentHeight = 0;
+        ScrollFrom = 0;
+        ScrollTo = 0;
+        ScrollElapsed = 0;
         ScrollbarHover = 0;
         Text = null;
     }
@@ -645,7 +653,8 @@ internal readonly struct NodeScope(Ui ui) : IDisposable
 /// </summary>
 internal sealed class Ui
 {
-    private const float ScrollSpeed = 22f;
+    // Seconds a wheel notch eases over
+    private const float ScrollDuration = 0.12f;
     private const ulong RootKey = 0x9E3779B97F4A7C15;
     private const ulong AnimationSalt = 0xA5A5A5A5A5A5A5A5;
 
@@ -1512,9 +1521,17 @@ internal sealed class Ui
 
     private void UpdateScroll()
     {
+        Box? preciseScrolled = null;
+
         if (ScrollKey != 0 && Input.WheelY != 0 && Boxes.TryGetValue(ScrollKey, out var scrolled))
         {
             scrolled.ScrollTarget -= Input.WheelY * Px(60);
+
+            // Fractional notches come from touchpads and smooth wheels, which already move smoothly
+            if (Input.WheelY != MathF.Round(Input.WheelY))
+            {
+                preciseScrolled = scrolled;
+            }
         }
 
         DragScrollbar();
@@ -1528,7 +1545,7 @@ internal sealed class Ui
 
             var maxScroll = Math.Max(0, box.ContentHeight - box.Rect.Height);
             box.ScrollTarget = Math.Clamp(box.ScrollTarget, 0, maxScroll);
-            box.ScrollY = Approach(box.ScrollY, box.ScrollTarget, ScrollSpeed, 0.25f);
+            EaseScroll(box, box == preciseScrolled);
 
             var emphasized = box.Key == ScrollbarKey || box.Key == DraggedScrollbarKey;
             box.ScrollbarHover = Approach(box.ScrollbarHover, emphasized ? 1 : 0, 18f, 0.01f);
@@ -1574,6 +1591,41 @@ internal sealed class Ui
         // Follow the cursor directly, without the wheel's easing
         box.ScrollTarget = t * (box.ContentHeight - box.Rect.Height);
         box.ScrollY = box.ScrollTarget;
+        WantsAnotherFrame = true;
+    }
+
+    /// <summary>Eases <see cref="Box.ScrollY"/> to its target over a fixed duration, restarting when the target moves.</summary>
+    private void EaseScroll(Box box, bool immediate)
+    {
+        if (immediate)
+        {
+            box.ScrollY = box.ScrollTarget;
+            box.ScrollTo = box.ScrollTarget;
+            return;
+        }
+
+        if (box.ScrollTarget != box.ScrollTo)
+        {
+            box.ScrollFrom = box.ScrollY;
+            box.ScrollTo = box.ScrollTarget;
+            box.ScrollElapsed = 0;
+        }
+
+        if (box.ScrollY == box.ScrollTo)
+        {
+            return;
+        }
+
+        box.ScrollElapsed += DeltaTime;
+        if (box.ScrollElapsed >= ScrollDuration)
+        {
+            box.ScrollY = box.ScrollTo;
+            return;
+        }
+
+        var inverse = 1 - (box.ScrollElapsed / ScrollDuration);
+        var eased = 1 - (inverse * inverse * inverse);
+        box.ScrollY = box.ScrollFrom + ((box.ScrollTo - box.ScrollFrom) * eased);
         WantsAnotherFrame = true;
     }
 
