@@ -439,6 +439,11 @@ internal abstract partial class SceneView : RenderView
         Invalidate();
     }
 
+    /// <summary>Moves what the camera follows, on the render thread before the input tick commits the camera.</summary>
+    protected virtual void BeforeInputTick(UserInput input)
+    {
+    }
+
     /// <summary>Queues text drawn over the viewport, on the render thread before the text renderer draws.</summary>
     protected virtual void AddOverlayText(Camera camera)
     {
@@ -581,6 +586,7 @@ internal abstract partial class SceneView : RenderView
 
         input.MouseSensitivity = AppSettings.MouseSensitivity;
         input.SmoothCameraEnabled = AppSettings.SmoothCamera;
+        BeforeInputTick(input);
         input.Tick(frameTime, RenderKeys, RenderMouseDelta, camera);
 
         WantsMouseLook = input.WalkMode || input.MouseLook;

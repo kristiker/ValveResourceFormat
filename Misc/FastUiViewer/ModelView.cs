@@ -527,6 +527,8 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
             Post(() => Node!.AnimationController.FrametimeMultiplier = speed);
         }
 
+        BuildRootMotion(ui);
+
         if (AdditiveAvailable && Sidebar.Checkbox(ui, "Additive (over bind pose)", ref Additive))
         {
             var additive = Additive;
@@ -541,10 +543,13 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
         if (name == null)
         {
             node.SetAnimation(null);
-            return;
+        }
+        else
+        {
+            node.SetAnimationByName(name);
         }
 
-        node.SetAnimationByName(name);
+        SyncRootMotion();
     }
 
     private void BuildMeshGroups(Ui ui, Choices choices)
