@@ -379,6 +379,11 @@ internal sealed class ViewerApp : UiApp
             return new TextureView(previewThread ?? TakeRenderThread(), resource) { SidebarOnLeft = inTab, HeaderName = headerName, HeaderIcon = headerIcon };
         }
 
+        if (resource.ResourceType == ResourceType.Sound && resource.DataBlock is Sound { StreamingDataSize: > 0 })
+        {
+            return new SoundView(resource, Wake);
+        }
+
         if (resource.ResourceType == ResourceType.EntityLump && resource.DataBlock is EntityLump lump)
         {
             return new EntityListView(lump, resource.FileName) { OpenFile = file => OpenPath(package, file) };
