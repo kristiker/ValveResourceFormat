@@ -33,6 +33,9 @@ internal sealed class CheckTree
     /// <summary>Whether the top level nodes have arrows, which a lone top node holding all others does not.</summary>
     private readonly bool HasRootArrows;
 
+    /// <summary>Node whose row the arrow keys moved the focus to, focused when it is next built; -1 for none.</summary>
+    private int FocusTarget = -1;
+
     /// <param name="paths">Items, nested by the slashes in their paths.</param>
     /// <param name="isChecked">Whether an item starts checked.</param>
     /// <param name="foldGroups">Whether groups start folded, except a lone top node holding all others.</param>
@@ -236,6 +239,7 @@ internal sealed class CheckTree
         // Rows sit closer than the section's other controls
         using var rows = ui.Node().ExpandWidth().FlowDir(Axis.Y).Gap(1).Enter();
         var i = 0;
+        var previous = -1;
 
         while (i < Paths.Length)
         {
@@ -270,16 +274,89 @@ internal sealed class CheckTree
 
                 var value = Checked[i];
 
-                if (Sidebar.Checkbox(ui, Labels[i], ref value, compact: true))
+                if (Sidebar.Checkbox(ui, Labels[i], ref value, out var row, compact: true))
                 {
                     SetChecked(i, value);
                     changed = true;
                 }
+
+                if (i == FocusTarget)
+                {
+                    FocusTarget = -1;
+                    ui.Focus(row);
+                }
+                else if (row.Focusable() && ui.KeysTaken)
+                {
+                    HandleKeys(ui, i, previous, hasArrowColumn && hasChildren);
+                }
             }
 
+            previous = i;
             i = Expanded[i] ? i + 1 : SubtreeEnds[i];
         }
 
         return changed;
+    }
+
+    /// <summary>
+    /// Keys of the row the keyboard focused: Up and Down move to the row above or below, Left folds the row or goes to
+    /// its parent, and Right unfolds it or goes to its first child.
+    /// </summary>
+    private void HandleKeys(Ui ui, int index, int previous, bool canFold)
+    {
+        var input = ui.Input;
+        var next = Expanded[index] ? index + 1 : SubtreeEnds[index];
+        var target = -1;
+
+        if (input.Take(UiKey.Up))
+        {
+            target = previous;
+        }
+        else if (input.Take(UiKey.Down) && next < Paths.Length)
+        {
+            target = next;
+        }
+        else if (input.Take(UiKey.Left))
+        {
+            if (canFold && Expanded[index])
+            {
+                Expanded[index] = false;
+            }
+            else
+            {
+                target = ParentOf(index);
+            }
+        }
+        else if (input.Take(UiKey.Right) && canFold)
+        {
+            if (Expanded[index])
+            {
+                target = index + 1;
+            }
+            else
+            {
+                Expanded[index] = true;
+            }
+        }
+
+        if (target >= 0)
+        {
+            FocusTarget = target;
+            ui.RequestFrame();
+        }
+    }
+
+    /// <summary>Index of the node holding <paramref name="index"/>, or -1 for a top level node.</summary>
+    private int ParentOf(int index)
+    {
+        for (var i = index - 1; i >= 0; i--)
+        {
+            if (Depths[i] < Depths[index])
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 }

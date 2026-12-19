@@ -813,6 +813,9 @@ internal sealed class Ui
     /// <summary>Innermost focusable node under the cursor, which a press focuses.</summary>
     private ulong HotFocusKey;
 
+    /// <summary>Whether <see cref="Focus"/> moved the focus this frame, so the focused node scrolls into view.</summary>
+    private bool RevealFocus;
+
     /// <summary>Whether focus last moved by keyboard, which shows the focus ring until the next press.</summary>
     private bool FocusVisible;
 
@@ -1103,6 +1106,7 @@ internal sealed class Ui
     public void Focus(Node node)
     {
         FocusKey = node.Box.Key;
+        RevealFocus = true;
         SelectAll();
     }
 
@@ -1931,6 +1935,12 @@ internal sealed class Ui
         else if (FocusKey != 0 && !FocusOrder.Contains(FocusKey))
         {
             FocusKey = 0;
+        }
+
+        if (RevealFocus)
+        {
+            RevealFocus = false;
+            RevealFocused(Root, null);
         }
 
         var first = 0;

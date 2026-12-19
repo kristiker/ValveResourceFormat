@@ -482,9 +482,14 @@ internal static class Sidebar
     /// <summary>A checkbox with its label to the right, toggled by a click or by Enter or Space while focused; returns true when it was toggled.</summary>
     /// <param name="compact">Whether to draw a smaller row, for long lists such as layer trees.</param>
     public static bool Checkbox(Ui ui, string label, ref bool value, bool enabled = true, bool compact = false)
+        => Checkbox(ui, label, ref value, out _, enabled, compact);
+
+    /// <inheritdoc cref="Checkbox(Ui, string, ref bool, bool, bool)"/>
+    /// <param name="row">The row node, which takes the focus.</param>
+    public static bool Checkbox(Ui ui, string label, ref bool value, out Node row, bool enabled = true, bool compact = false)
     {
         var (rowHeight, boxSize, gap) = compact ? (18, 14, 6) : (20, 16, 8);
-        var row = ui.Node().ExpandWidth().Height(rowHeight).Gap(gap).AlignContentY(0.5f);
+        row = ui.Node().ExpandWidth().Height(rowHeight).Gap(gap).AlignContentY(0.5f);
         var changed = enabled && row.OnActivate();
 
         if (changed)
