@@ -18,9 +18,10 @@ internal sealed class ExplorerView
     private static readonly int[] UnsupportedApps = [1237970, 1454890, 1172470];
 
     /// <summary>A group of files: recent files, or the packages of one game.</summary>
-    private sealed class Group(string title, string[] paths, string[] labels)
+    private sealed class Group(string title, string[] paths, string[] labels, int appId = 0)
     {
         public string Title { get; } = title;
+        public int AppId { get; } = appId;
         public string[] Paths { get; } = paths;
         public string[] Labels { get; } = labels;
         public string[] Extensions { get; } = [.. paths.Select(static path => Path.GetExtension(path).TrimStart('.'))];
@@ -128,7 +129,7 @@ internal sealed class ExplorerView
             if (paths.Length > 0)
             {
                 var labels = paths.Select(path => path[game.GamePath.Length..].Replace('\\', '/').TrimStart('/')).ToArray();
-                groups[i] = new Group(game.AppName, paths, labels) { Expanded = false };
+                groups[i] = new Group(game.AppName, paths, labels, game.AppID) { Expanded = false };
             }
         });
 
@@ -328,6 +329,11 @@ internal sealed class ExplorerView
             using var header = node.Enter();
             var chevron = row.Group.Expanded ? "ChevronDown" : "ChevronRight";
             ui.Node(10, 10).Image(Icons.Get(chevron, (int)ui.Px(10)), Theme.ContrastSoft);
+
+            if (row.Group.AppId != 0 && Icons.GetGame(row.Group.AppId, (int)ui.Px(IconSize)) is { } gameIcon)
+            {
+                ui.Node(IconSize, IconSize).Image(gameIcon);
+            }
             ui.Text(row.Group.Title).TextColor(Theme.Contrast);
             ui.Text(row.Group.CountText).TextColor(Theme.ContrastSoft);
             return;

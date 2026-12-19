@@ -205,6 +205,9 @@ internal sealed class ViewerApp : UiApp
     private bool StartInExplorer;
     private IconSet Icons = null!;
     private int SelectedTab;
+
+    /// <summary>The tab whose game the taskbar button shows.</summary>
+    private Tab? BadgedTab;
     private string StatusText = "Source 2 Viewer";
     private bool StartInGrid;
     private bool ReportedLoad;
@@ -395,6 +398,7 @@ internal sealed class ViewerApp : UiApp
         {
             ui.DrawBackground(Theme.AppMiddle);
             BuildTabContent(ui, Tabs[SelectedTab]);
+            UpdateTaskbarBadge(ui, Tabs[SelectedTab]);
         }
 
         SceneView.SuspendHiddenSound(ui);
@@ -768,6 +772,20 @@ internal sealed class ViewerApp : UiApp
     private bool ValidateShadersOnStart;
     private volatile bool ExitRequested;
 #endif
+
+    /// <summary>Badges the taskbar button with the game the selected tab's file comes from, as Source 2 Viewer does.</summary>
+    private void UpdateTaskbarBadge(Ui ui, Tab tab)
+    {
+        if (tab == BadgedTab)
+        {
+            return;
+        }
+
+        BadgedTab = tab;
+        var path = tab.Package?.Path ?? tab.Owner?.Path ?? tab.File?.Path;
+        var appId = path != null ? GameIcons.FindAppId(path) : 0;
+        TaskbarOverlay.Show(ui.Window.NativeHandle, appId);
+    }
 
     private void ShowSettings() => ShowTab(static tab => tab.Settings != null, static () => new Tab("Settings", "Settings", isExtensionIcon: false) { Settings = new SettingsView() });
 

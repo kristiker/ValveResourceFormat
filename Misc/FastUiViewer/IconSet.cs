@@ -29,6 +29,7 @@ internal sealed class IconSet
     private readonly Dictionary<string, string> ExtensionResources = [];
     private readonly Dictionary<(string Resource, int Size, bool Balanced), AtlasImage> Images = [];
     private readonly Dictionary<(string Name, int Size), AtlasImage> GrayscaleImages = [];
+    private readonly Dictionary<(int AppId, int Size), AtlasImage?> GameImages = [];
 
     /// <summary>Whether icons use their light theme variants where the GUI has one.</summary>
     public bool Light { get; private set; }
@@ -118,6 +119,19 @@ internal sealed class IconSet
 
     /// <summary>Fraction of the square left empty under the ink of balanced icons, to place labels below them.</summary>
     public float BalancedBottomInset => GetInkMetrics(BalanceReference).BottomInset;
+
+    /// <summary>The icon of an installed Steam game, or null when Steam has none cached.</summary>
+    public AtlasImage? GetGame(int appId, int size)
+    {
+        if (!GameImages.TryGetValue((appId, size), out var image))
+        {
+            var pixels = GameIcons.Load(appId, size);
+            image = pixels != null ? Atlas.AddImage(size, size, pixels) : null;
+            GameImages.Add((appId, size), image);
+        }
+
+        return image;
+    }
 
     /// <summary>A general icon with its colours reduced to luminance, for disabled controls.</summary>
     public AtlasImage GetGrayscale(string name, int size)
