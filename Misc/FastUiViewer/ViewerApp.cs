@@ -1,6 +1,7 @@
 using System.Globalization;
 using ValvePak;
 using ValveResourceFormat;
+using ValveResourceFormat.ResourceTypes;
 
 namespace FastUi;
 
@@ -336,37 +337,57 @@ internal sealed class ViewerApp : UiApp
 
         if (index < 0)
         {
-            Tabs.Add(new Tab(entry.GetFileName(), entry.TypeName, isExtensionIcon: true) { File = new FileView(package.Package!, entry, Wake, CreateViewer) });
+            Tabs.Add(new Tab(entry.GetFileName(), entry.TypeName, isExtensionIcon: true) { File = new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package, null)) });
             index = Tabs.Count - 1;
         }
 
         SelectedTab = index;
     }
 
-    /// <summary>Viewer for a file opened in a tab, on a render thread of its own with the sidebar on the left, or null to list its blocks.</summary>
-    private TextureView? CreateViewer(Resource resource)
+    /// <summary>
+    /// Viewer for a resource, or null to show only its blocks. A file opened in a tab gets the sidebar on the left; a
+    /// package preview gets a header naming the file. Textures share the preview's render thread, and scenes always run
+    /// on one of their own.
+    /// </summary>
+    private IResourceViewer? CreateViewer(Resource resource, PackageTree package, PackageEntry? previewEntry, RenderThread? previewThread = null)
     {
-        if (resource.ResourceType != ResourceType.Texture)
+        var inTab = previewEntry == null;
+        string? headerName = null;
+        AtlasImage headerIcon = default;
+
+        if (previewEntry != null)
         {
-            return null;
+            headerName = previewEntry.GetFileName();
+            headerIcon = Icons.ForExtension(previewEntry.TypeName, (int)Ui!.Px(16));
         }
 
-        return new TextureView(TakeRenderThread(), resource) { SidebarOnLeft = true };
-    }
-
-    /// <summary>Viewer for a file selected in a package tree, with a header naming the file.</summary>
-    private TextureView? CreatePreviewViewer(Resource resource, RenderThread thread, PackageEntry entry)
-    {
-        if (resource.ResourceType != ResourceType.Texture)
+        if (resource.ResourceType == ResourceType.Texture)
         {
-            return null;
+            return new TextureView(previewThread ?? TakeRenderThread(), resource) { SidebarOnLeft = inTab, HeaderName = headerName, HeaderIcon = headerIcon };
         }
 
-        return new TextureView(thread, resource)
+        var vpk = package.Package!;
+        var path = package.Path;
+
+        SceneView? scene = resource.ResourceType switch
         {
-            HeaderName = entry.GetFileName(),
-            HeaderIcon = Icons.ForExtension(entry.TypeName, (int)Ui!.Px(16)),
+            ResourceType.Model when resource.DataBlock is Model model => new ModelView(TakeRenderThread(), vpk, path, model),
+            ResourceType.Mesh when resource.DataBlock is Mesh mesh => new MeshView(TakeRenderThread(), vpk, path, mesh),
+            ResourceType.Particle when resource.DataBlock is ParticleSystem system => new ParticleView(TakeRenderThread(), vpk, path, system),
+            ResourceType.Material => new MaterialView(TakeRenderThread(), vpk, path, resource),
+            ResourceType.World or ResourceType.Map => new WorldView(TakeRenderThread(), vpk, path, resource),
+            _ => null,
         };
+
+        if (scene == null)
+        {
+            return null;
+        }
+
+        scene.SidebarOnLeft = inTab;
+        scene.HeaderName = headerName;
+        scene.HeaderIcon = headerIcon;
+        return scene;
     }
 
     private void CloseTab(int index)
@@ -422,7 +443,7 @@ internal sealed class ViewerApp : UiApp
             GridMode = StartInGrid,
             OpenEntry = entry => OpenEntry(package, entry),
             StartRenderThread = TakeRenderThread,
-            CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreatePreviewViewer(resource, thread, entry), isPreview: true),
+            CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package, entry, thread), isPreview: true),
         };
 
         if (StartFolder != null)

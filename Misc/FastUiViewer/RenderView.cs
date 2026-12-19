@@ -92,6 +92,12 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
 
         TakePublishedFrame(ui);
 
+        if (Continuous)
+        {
+            // Keep polling for the next frame, which the render thread starts once this one was taken
+            ui.RequestFrame();
+        }
+
         if (DisplayedTexture != 0)
         {
             node.Texture(DisplayedTexture, new Vector4(0, 0, 1, 1), opaque: true);
@@ -140,7 +146,15 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
         }
 
         ui.ForcePresent = true;
+
+        if (Continuous)
+        {
+            Invalidate();
+        }
     }
+
+    /// <summary>Renders a new frame each time the UI takes the last one, for scenes that move on their own.</summary>
+    protected virtual bool Continuous => false;
 
     /// <summary>Marks the view as needing a new frame, after the state <see cref="Render"/> reads changed.</summary>
     protected void Invalidate()
@@ -154,12 +168,12 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
     }
 
     /// <summary>Puts the sidebar left of the view, as in a tab of its own, instead of right as in a package preview.</summary>
-    public bool SidebarOnLeft { get; init; }
+    public bool SidebarOnLeft { get; set; }
 
     /// <summary>File name for the sidebar header, shown in previews where no tab names the file.</summary>
-    public string? HeaderName { get; init; }
+    public string? HeaderName { get; set; }
 
-    public AtlasImage HeaderIcon { get; init; }
+    public AtlasImage HeaderIcon { get; set; }
 
     private void BuildSidebarColumn(Ui ui)
     {
