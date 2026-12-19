@@ -23,6 +23,9 @@ internal sealed partial class PackageView
     private bool UseRegex;
     private bool AllWords;
     private bool OnlyInFolder;
+
+    /// <summary>Label of the only-in-folder checkbox, naming the folder selected when Find opened.</summary>
+    private string OnlyInFolderLabel = string.Empty;
     private string? FindError;
 
     private string[] ExtensionOptions = [AnyExtension];
@@ -59,12 +62,13 @@ internal sealed partial class PackageView
 
     private FolderItem[] ContentItems => Sorted(SearchResults ?? SelectedFolder.Items);
 
-    /// <summary>Opens the find bar with its text field focused.</summary>
+    /// <summary>Opens the Find dialog with its text field focused.</summary>
     public void ShowFind()
     {
         FindOpen = true;
         FocusFind = true;
         ClosePreview();
+        OnlyInFolderLabel = SelectedFolder.Parent == null ? "Search only in: no folder selected" : $"Search only in: {SelectedFolder.FullPath}/";
 
         var selected = ExtensionOptions[ExtensionIndex];
         ExtensionOptions = [AnyExtension, .. Tree.Package!.Entries?.Keys.Order(AssetInfo.NumericComparer) ?? Enumerable.Empty<string>()];
@@ -90,7 +94,7 @@ internal sealed partial class PackageView
         thread.Start();
     }
 
-    /// <summary>Opens the find bar and searches file names for <paramref name="text"/>.</summary>
+    /// <summary>Opens Find and searches file names for <paramref name="text"/>.</summary>
     public void Find(string text)
     {
         ShowFind();
@@ -117,19 +121,25 @@ internal sealed partial class PackageView
             ResetListScroll = true;
         }
 
+        if (Searching)
+        {
+            BuildSearchProgress(ui);
+        }
+
         if (!FindOpen)
         {
             return;
         }
 
-        using var panel = ui.Node().ExpandWidth().FlowDir(Axis.Y).PaddingX(10).PaddingY(8).Gap(6).Background(Theme.AppMiddle).Enter();
-        ui.SetFont(Sidebar.BodyFont);
+        // Laid out like Source 2 Viewer's Find form, whose controls are 400 pixels wide
+        FindOpen = Dialog.Begin(ui, "Find", 427, out var body);
         var submitted = false;
 
-        using (ui.Node().ExpandWidth().Height(Sidebar.ControlHeight).Gap(6).AlignContentY(0.5f).Enter())
+        using (body)
         {
-            // Buttons share the row by label length, so the field takes a large weight to fill the rest
-            var field = ui.Node().Width(Size.Expand(80)).Height(Sidebar.ControlHeight).PaddingX(8).AlignContentY(0.5f).Clip()
+            ui.SetFont(Sidebar.SmallFont);
+
+            var field = ui.Node().ExpandWidth().Height(Sidebar.ControlHeight).PaddingX(8).AlignContentY(0.5f).Clip()
                 .Background(Theme.AppSoft, 4).Border(Theme.Border, 1, 4);
 
             if (FocusFind)
@@ -138,63 +148,85 @@ internal sealed partial class PackageView
                 ui.Focus(field);
             }
 
-            ui.TextField(field, ref FindText, "Find\u2026", Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out submitted);
-            Sidebar.DropdownField(ui, SearchTypeNames, default, ref FindType, ref FindTypeOpen, 200);
+            ui.TextField(field, ref FindText, string.Empty, Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out submitted);
+            Sidebar.DropdownField(ui, SearchTypeNames, default, ref FindType, ref FindTypeOpen, Size.Expand());
 
-            if (Searching)
+            using (ui.Node().ExpandWidth().Enter())
             {
-                if (Sidebar.Button(ui, "Cancel"))
+                BuildFindOption(ui, "Match case", ref MatchCase, 112);
+                BuildFindOption(ui, "Whole word", ref WholeWord, 117);
+                BuildFindOption(ui, "Regex", ref UseRegex, 80);
+                BuildFindOption(ui, "All words", ref AllWords, 91);
+            }
+
+            Sidebar.Checkbox(ui, OnlyInFolderLabel, ref OnlyInFolder, enabled: SelectedFolder.Parent != null);
+
+            BuildFilters(ui);
+
+            if (FindError != null)
+            {
+                ui.Text(FindError).TextColor(Theme.ContrastSoft);
+            }
+
+            using (ui.Node().ExpandWidth().Height(31).MarginTop(8).Enter())
+            {
+                using (ui.Node().Width(88).Enter())
                 {
-                    SearchCancel?.Cancel();
+                    submitted |= Sidebar.Button(ui, "Find", enabled: !Searching);
+                }
+
+                ui.Node().ExpandWidth();
+
+                using (ui.Node().Width(88).Enter())
+                {
+                    if (Sidebar.Button(ui, "Cancel"))
+                    {
+                        FindOpen = false;
+                    }
                 }
             }
-            else
-            {
-                submitted |= Sidebar.Button(ui, "Find");
-            }
-
-            if (Sidebar.Button(ui, "Close"))
-            {
-                FindOpen = false;
-                SearchCancel?.Cancel();
-            }
-        }
-
-        using (ui.Node().ExpandWidth().Gap(12).Enter())
-        {
-            Sidebar.Checkbox(ui, "Match case", ref MatchCase);
-            Sidebar.Checkbox(ui, "Whole word", ref WholeWord);
-            Sidebar.Checkbox(ui, "Regex", ref UseRegex);
-            Sidebar.Checkbox(ui, "All words", ref AllWords);
-            Sidebar.Checkbox(ui, "Only in this folder", ref OnlyInFolder);
-        }
-
-        BuildFilters(ui);
-
-        if (Searching)
-        {
-            ui.Text(string.Create(CultureInfo.InvariantCulture, $"Searching {Volatile.Read(ref SearchProgress):N0} of {SearchTotal:N0} files\u2026")).TextColor(Theme.ContrastSoft);
-            ui.RequestFrame();
-        }
-        else if (FindError != null)
-        {
-            ui.Text(FindError).TextColor(Theme.ContrastSoft);
         }
 
         if (submitted && !Searching)
         {
             StartSearch();
+
+            // The form closes once a search starts, and stays open to show why one could not
+            FindOpen = FindError != null;
         }
+    }
+
+    private static void BuildFindOption(Ui ui, string label, ref bool value, float width)
+    {
+        using var option = ui.Node().Width(width).Enter();
+        Sidebar.Checkbox(ui, label, ref value);
+    }
+
+    /// <summary>A line above the list while a search runs, with its progress and a Cancel button.</summary>
+    private void BuildSearchProgress(Ui ui)
+    {
+        using var bar = ui.Node().ExpandWidth().Height(32).PaddingX(10).Gap(10).AlignContentY(0.5f).Background(Theme.AppMiddle).Enter();
+        ui.SetFont(Sidebar.SmallFont);
+        ui.Text(string.Create(CultureInfo.InvariantCulture, $"Searching {Volatile.Read(ref SearchProgress):N0} of {SearchTotal:N0} files\u2026")).ExpandWidth().TextColor(Theme.ContrastSoft);
+
+        using var cancel = ui.Node().Width(88).Enter();
+
+        if (Sidebar.Button(ui, "Cancel"))
+        {
+            SearchCancel?.Cancel();
+        }
+
+        ui.RequestFrame();
     }
 
     private void BuildFilters(Ui ui)
     {
-        using var row = ui.Node().ExpandWidth().Gap(6).AlignContentY(0.5f).Enter();
-        Sidebar.DropdownField(ui, ExtensionOptions, default, ref ExtensionIndex, ref ExtensionOpen, 200);
+        ui.Text("Extension:").TextColor(Theme.Contrast);
+        Sidebar.DropdownField(ui, ExtensionOptions, default, ref ExtensionIndex, ref ExtensionOpen, Size.Expand());
+        ui.Text("Asset info filter:").TextColor(Theme.Contrast);
 
         if (!FilterDataLoaded)
         {
-            ui.SetFont(Sidebar.SmallFont);
             ui.Text("Loading asset info\u2026").TextColor(Theme.ContrastSoft);
             return;
         }
@@ -209,7 +241,7 @@ internal sealed partial class PackageView
             FilterKeyOptions = [AnyAssetInfo, .. data.Keys];
         }
 
-        if (Sidebar.DropdownField(ui, FilterKeyOptions, default, ref FilterKeyIndex, ref FilterKeyOpen, 220))
+        if (Sidebar.DropdownField(ui, FilterKeyOptions, default, ref FilterKeyIndex, ref FilterKeyOpen, Size.Expand()))
         {
             FilterValueIndex = 0;
             FilterValueOptions = FilterKeyIndex == 0 ? [AnyValue] : [AnyValue, .. data.Values[FilterKeyOptions[FilterKeyIndex]]];
@@ -217,7 +249,7 @@ internal sealed partial class PackageView
 
         if (FilterKeyIndex > 0)
         {
-            Sidebar.DropdownField(ui, FilterValueOptions, default, ref FilterValueIndex, ref FilterValueOpen, 220);
+            Sidebar.DropdownField(ui, FilterValueOptions, default, ref FilterValueIndex, ref FilterValueOpen, Size.Expand());
         }
     }
 
