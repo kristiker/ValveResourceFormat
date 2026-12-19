@@ -60,6 +60,12 @@ internal sealed partial class FileView
     /// <summary>Creates the viewer of a decoded image file, taking ownership of the bitmap.</summary>
     public Func<SKBitmap, IResourceViewer>? CreateImageViewer { get; init; }
 
+    /// <summary>Creates the 3D view of a navigation file, a <see cref="NavMeshFile"/> or <see cref="NavSpaceFile"/>, on the UI thread.</summary>
+    public Func<object, IResourceViewer>? CreateNavViewer { get; init; }
+
+    /// <summary>Read navigation file waiting for <see cref="CreateNavViewer"/>.</summary>
+    private object? PendingNav;
+
     private FileFormat DetectFormat(ReadOnlySpan<byte> bytes)
     {
         var magic = 0u;
@@ -170,7 +176,10 @@ internal sealed partial class FileView
                 AddNavMeshTabs(bytes);
                 break;
             case FileFormat.NavSpace:
-                Tabs.Add(new ContentTab("NAV SPACE INFO", () => new TextLines(ReadNavSpace(bytes))));
+                var navSpace = new NavSpaceFile();
+                navSpace.Read(new MemoryStream(bytes));
+                PendingNav = navSpace;
+                Tabs.Add(new ContentTab("NAV SPACE INFO", () => new TextLines(navSpace.ToString())));
                 break;
             case FileFormat.BinaryKeyValues3:
                 Tabs.Add(new ContentTab("Text", () => new TextLines(ReadBinaryKeyValues3(bytes))));
@@ -230,6 +239,7 @@ internal sealed partial class FileView
     {
         var navMesh = new NavMeshFile();
         navMesh.Read(new MemoryStream(bytes));
+        PendingNav = navMesh;
 
         Tabs.Add(new ContentTab("NAV INFO", () => new TextLines(navMesh.ToString())));
         AddKeyValuesTab("NAV CUSTOM DATA", navMesh.CustomData);
@@ -265,6 +275,20 @@ internal sealed partial class FileView
 
         var grid = new GridView("PANORAMA IMAGES", ["Name", "Width", "Height", "CRC32"], [4, 0.6f, 0.6f, 1], rows);
         return new ContentTab(grid.TabName, null) { Viewer = grid };
+    }
+
+    /// <summary>Shows the 3D view of a navigation file once, on the UI thread.</summary>
+    private void CreateNavSceneViewer()
+    {
+        if (PendingNav == null || CreateNavViewer == null)
+        {
+            return;
+        }
+
+        Viewer = CreateNavViewer(PendingNav);
+        PendingNav = null;
+        Tabs.Insert(0, new ContentTab(Viewer.TabName, null));
+        SelectedTab = 0;
     }
 
     /// <summary>Shows the decoded image of an image file once, on the UI thread.</summary>
@@ -332,13 +356,6 @@ internal sealed partial class FileView
     private static string ReadFlexSceneFile(byte[] bytes)
     {
         var file = new FlexSceneFile();
-        file.Read(new MemoryStream(bytes));
-        return file.ToString();
-    }
-
-    private static string ReadNavSpace(byte[] bytes)
-    {
-        var file = new NavSpaceFile();
         file.Read(new MemoryStream(bytes));
         return file.ToString();
     }

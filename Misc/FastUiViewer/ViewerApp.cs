@@ -4,6 +4,7 @@ using SkiaSharp;
 using ValvePak;
 using ValveResourceFormat;
 using ValveResourceFormat.Blocks;
+using ValveResourceFormat.NavMesh;
 using ValveResourceFormat.Particles;
 using ValveResourceFormat.ResourceTypes;
 using ValveResourceFormat.ResourceTypes.GenericData.CS2;
@@ -383,6 +384,7 @@ internal sealed class ViewerApp : UiApp
     private FileView CreateDiskFileView(string path) => new(path, Wake, resource => CreateViewer(resource, null, path, openFile: null))
     {
         CreateImageViewer = bitmap => CreateImageViewer(bitmap, null),
+        CreateNavViewer = nav => CreateNavViewer(nav, null, path, inTab: true),
     };
 
     /// <summary>Path of the package or file a tab shows, empty for the console.</summary>
@@ -644,6 +646,7 @@ internal sealed class ViewerApp : UiApp
             var file = new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file)))
             {
                 CreateImageViewer = bitmap => CreateImageViewer(bitmap, null),
+                CreateNavViewer = nav => CreateNavViewer(nav, package.Package, package.Path, inTab: true),
             };
             Tabs.Add(new Tab(entry.GetFileName(), entry.TypeName, isExtensionIcon: true) { File = file });
             index = Tabs.Count - 1;
@@ -655,6 +658,20 @@ internal sealed class ViewerApp : UiApp
     /// <summary>Viewer of a decoded image file, on the preview's render thread for a package preview.</summary>
     private TextureView CreateImageViewer(SKBitmap bitmap, RenderThread? previewThread)
         => new(previewThread ?? TakeRenderThread(), bitmap, "IMAGE") { SidebarOnLeft = previewThread == null };
+
+    /// <summary>3D view of a navigation mesh or space, on a render thread of its own.</summary>
+    private SceneView CreateNavViewer(object nav, Package? vpk, string path, bool inTab)
+    {
+        SceneView view = nav switch
+        {
+            NavMeshFile navMesh => new NavMeshView(TakeRenderThread(), vpk, path, navMesh),
+            NavSpaceFile navSpace => new NavSpaceView(TakeRenderThread(), vpk, path, navSpace),
+            _ => throw new ArgumentException("Not a navigation file.", nameof(nav)),
+        };
+
+        view.SidebarOnLeft = inTab;
+        return view;
+    }
 
     /// <summary>
     /// Viewer for a resource, or null to show only its blocks. A file opened in a tab gets the sidebar on the left; a
@@ -809,6 +826,7 @@ internal sealed class ViewerApp : UiApp
             CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file), entry, thread), isPreview: true)
             {
                 CreateImageViewer = bitmap => CreateImageViewer(bitmap, thread),
+                CreateNavViewer = nav => CreateNavViewer(nav, package.Package, package.Path, inTab: false),
             },
         };
 

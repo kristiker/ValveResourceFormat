@@ -3,6 +3,7 @@ using ValvePak;
 using ValveResourceFormat;
 using ValveResourceFormat.Blocks;
 using ValveResourceFormat.IO;
+using ValveResourceFormat.NavMesh;
 using ValveResourceFormat.Serialization.KeyValues;
 using ValveResourceFormat.Renderer;
 using ValveResourceFormat.Renderer.Editor.Collision;
@@ -141,4 +142,32 @@ internal sealed class BombDamageView(RenderThread thread, Package? package, stri
     }
 
     protected override void BuildSceneSidebar(Ui ui) => BuildLayers(ui, "BOMBSITES");
+}
+
+/// <summary>A navigation mesh, with its layers listed.</summary>
+internal sealed class NavMeshView(RenderThread thread, Package? package, string packagePath, NavMeshFile navMesh) : SceneView(thread, package, packagePath)
+{
+    public override string TabName => "NAV MESH";
+
+    protected override void LoadScene(GameFileLoader fileLoader)
+    {
+        NavMeshSceneNode.AddNavNodesToScene(navMesh, Scene, NavHullNames.Read(fileLoader, navMesh.GenerationParams?.HullPresetName));
+        ListLayers(static (_, _) => true);
+    }
+
+    protected override void BuildSceneSidebar(Ui ui) => BuildLayers(ui, "NAVIGATION LAYERS");
+}
+
+/// <summary>A navigation space, with only its first layer shown at first.</summary>
+internal sealed class NavSpaceView(RenderThread thread, Package? package, string packagePath, NavSpaceFile navSpace) : SceneView(thread, package, packagePath)
+{
+    public override string TabName => "NAV SPACE";
+
+    protected override void LoadScene(GameFileLoader fileLoader)
+    {
+        NavSpaceSceneNode.AddToScene(navSpace, Scene);
+        ListLayers(static (_, index) => index == 0);
+    }
+
+    protected override void BuildSceneSidebar(Ui ui) => BuildLayers(ui, "NAVIGATION LAYERS");
 }
