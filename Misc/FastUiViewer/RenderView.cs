@@ -324,6 +324,13 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
                 Thread.WakeUi();
                 return;
             }
+            catch (Exception e)
+            {
+                // A file the parser does not expect fails its own view rather than the render thread
+                Error = e.ToString();
+                Thread.WakeUi();
+                return;
+            }
         }
 
         if (Error != null)
