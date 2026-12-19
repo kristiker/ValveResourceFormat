@@ -752,7 +752,7 @@ internal abstract partial class SceneView : RenderView
     {
         var start = Stopwatch.GetTimestamp();
 
-        FileLoader = new GameFileLoader(Package, PackagePath, new ConsoleLogger(nameof(GameFileLoader)));
+        FileLoader = new CachingFileLoader(Package, PackagePath, new ConsoleLogger(nameof(GameFileLoader)));
         AppSettings.ApplyGameSearchPaths(FileLoader);
         Context = new RendererContext(FileLoader, new ConsoleLogger(nameof(RendererContext)))
         {
