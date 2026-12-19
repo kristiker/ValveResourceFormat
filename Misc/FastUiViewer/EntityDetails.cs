@@ -71,6 +71,12 @@ internal sealed class EntityDetails
     /// <summary>Closes the pane, shown as a button in its title bar when set.</summary>
     public Action? Close { get; init; }
 
+    /// <summary>Whether the I/O graph has a node for an entity, to offer showing it there.</summary>
+    public Func<Entity, bool>? HasGraphNode { get; init; }
+
+    /// <summary>Shows an entity in the I/O graph tab.</summary>
+    public Action<Entity>? ShowInGraph { get; init; }
+
     /// <summary>Whether anything is shown, an entity or the properties of a scene node.</summary>
     public bool HasContent { get; private set; }
 
@@ -266,6 +272,17 @@ internal sealed class EntityDetails
         using (ui.Node().ExpandWidth().Height(30).PaddingX(10).Gap(6).AlignContentY(0.5f).Background(Theme.AppMiddle).Enter())
         {
             ui.Text(DetailsTitle).ExpandWidth();
+
+            if (Selected is { } entity && ShowInGraph != null && HasGraphNode?.Invoke(entity) != false)
+            {
+                using (ui.Node().Width(130).Enter())
+                {
+                    if (Sidebar.Button(ui, "Show in I/O graph"))
+                    {
+                        ShowInGraph(entity);
+                    }
+                }
+            }
 
             if (Close != null && CloseButton(ui))
             {

@@ -36,6 +36,9 @@ internal abstract partial class GraphView : IResourceViewer
     private GraphDocument Document = new();
     private bool Started;
     private bool Ready;
+
+    // Node tag to select and center once the graph is built, set from another tab
+    private object? PendingFocusTag;
     private bool Disposed;
 
     /// <summary>Set while a build or layout runs on the worker; the UI leaves the document alone until it clears.</summary>
@@ -174,6 +177,12 @@ internal abstract partial class GraphView : IResourceViewer
 
         var canvas = ui.Node().Expand().Clip().OnDraw(DrawAction);
         CanvasRect = canvas.Rect;
+
+        if (PendingFocusTag != null && Ready && !Working && CanvasRect.Width > 0)
+        {
+            FocusTagNow(PendingFocusTag);
+            PendingFocusTag = null;
+        }
 
         if (Working)
         {
@@ -546,6 +555,40 @@ internal abstract partial class GraphView : IResourceViewer
         MinZoom = MathF.Min(1, 0.3f * fit);
         Zoom = Math.Clamp(fit * 0.9f, MinZoom, MaxZoom);
         Origin = ((min + max) * 0.5f) - (new Vector2(rect.Width, rect.Height) * 0.5f / Zoom);
+    }
+
+    /// <summary>Whether a node carries the tag, assumed true until the graph is built.</summary>
+    public bool HasTag(object tag)
+    {
+        if (!Ready)
+        {
+            return true;
+        }
+
+        foreach (var node in Document.Nodes)
+        {
+            if (node.Tag == tag)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Selects and centers the node carrying the tag the next time the graph is shown and built.</summary>
+    public void FocusTag(object tag) => PendingFocusTag = tag;
+
+    private void FocusTagNow(object tag)
+    {
+        foreach (var node in Document.Nodes)
+        {
+            if (node.Tag == tag)
+            {
+                FocusNode(node);
+                return;
+            }
+        }
     }
 
     /// <summary>Selects a node and centers the view on it.</summary>

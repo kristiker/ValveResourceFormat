@@ -396,6 +396,11 @@ internal sealed partial class FileView : IDisposable
         }
 
         AddLateTabs();
+
+        if (Viewer?.TakeTabRequest() is { } requested && Tabs.FindIndex(tab => tab.Viewer == requested) is >= 0 and var requestedIndex)
+        {
+            SelectedTab = requestedIndex;
+        }
         CreateBitmapViewer();
         CreateAudioViewer();
         CreateNavSceneViewer();
@@ -551,6 +556,9 @@ internal interface IResourceViewer : IDisposable
 
     /// <summary>Tabs of data the viewer loaded, such as a map's world and entities, handed over once after loading.</summary>
     List<ContentTab>? TakeLateTabs() => null;
+
+    /// <summary>A viewer of another tab of this file that the viewer asked to show, taken once.</summary>
+    IResourceViewer? TakeTabRequest() => null;
 
     void Build(Ui ui);
 }

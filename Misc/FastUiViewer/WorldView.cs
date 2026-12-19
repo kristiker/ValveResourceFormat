@@ -77,6 +77,23 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
 
     public override List<ContentTab>? TakeLateTabs() => Interlocked.Exchange(ref LateTabs, null);
 
+    // Entity I/O graph tab of the map, and that tab when an entity was asked to be shown in it
+    private volatile EntityIOGraphView? IoGraph;
+    private IResourceViewer? TabRequest;
+
+    public override IResourceViewer? TakeTabRequest()
+    {
+        var request = TabRequest;
+        TabRequest = null;
+        return request;
+    }
+
+    private void ShowEntityInGraph(Entity entity)
+    {
+        IoGraph!.FocusTag(entity);
+        TabRequest = IoGraph;
+    }
+
     /// <summary>
     /// Source 2 Viewer's tabs of a loaded world: the world and its main node as text, all of its entities, their I/O
     /// graph when any entity has connections, and the pulse graphs that point_pulse entities run.
@@ -103,6 +120,7 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
         {
             var graph = new EntityIOGraphView(null, Package, PackagePath, Thread.WakeUi) { Entities = entities, SidebarOnLeft = true, OpenFile = OpenFile };
             tabs.Add(new ContentTab(graph.TabName, null) { Viewer = graph });
+            IoGraph = graph;
         }
 
         var scripts = new List<string>();
@@ -495,6 +513,8 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
             Details ??= new EntityDetails(entities)
             {
                 ShowLinked = ShowLinkedEntities,
+                HasGraphNode = entity => IoGraph?.HasTag(entity) == true,
+                ShowInGraph = ShowEntityInGraph,
                 OpenFile = file => OpenFile?.Invoke(file),
                 Close = () => DetailsOpen = false,
             };
