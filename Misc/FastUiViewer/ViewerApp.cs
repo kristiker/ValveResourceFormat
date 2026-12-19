@@ -22,7 +22,7 @@ internal sealed partial class ViewerApp : UiApp
 {
     private const string DefaultPackage = @"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\pak01_dir.vpk";
 
-    private const float TitleBarHeight = 36;
+    private const float TitleBarHeight = 48;
     private const float CaptionButtonWidth = 46;
     private const float TabStripHeight = 32;
     private const float TabRadius = 7;
@@ -40,7 +40,13 @@ internal sealed partial class ViewerApp : UiApp
         list.OutsideCircle(new RectI(rect.X - size, top, size, size), rect.X - TabRadiusPixels, rect.Bottom - TabRadiusPixels, Theme.AppMiddle, TabRadiusPixels);
         list.OutsideCircle(new RectI(rect.Right, top, size, size), rect.Right + TabRadiusPixels, rect.Bottom - TabRadiusPixels, Theme.AppMiddle, TabRadiusPixels);
     };
-    private const float MenuIconSize = 16;
+    private const float MenuIconSize = 24;
+    private const float TabIconSize = 20;
+    private const float TabWidth = 200;
+
+    // The tab the status line was made for, so it is not rebuilt every frame
+    private Tab? StatusTab;
+    private string StatusLine = string.Empty;
 
     private const string MinimizeSvg = """<svg viewBox="0 0 10 10"><path d="M0 5.5H10" stroke="white"/></svg>""";
     private const string MaximizeSvg = """<svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" stroke="white" fill="none"/></svg>""";
@@ -218,7 +224,6 @@ internal sealed partial class ViewerApp : UiApp
 
     /// <summary>The tab whose game the taskbar button shows.</summary>
     private Tab? BadgedTab;
-    private string StatusText = "Source 2 Viewer";
     private bool StartInGrid;
     private bool ReportedLoad;
     private Ui? Ui;
@@ -1028,7 +1033,7 @@ internal sealed partial class ViewerApp : UiApp
         }
 
         using var scope = bar.Enter();
-        var logo = ui.Node(TitleBarHeight + 4, TitleBarHeight).Image(Icon(ui, "Logo", 24));
+        var logo = ui.Node(TitleBarHeight + 4, TitleBarHeight).Image(Icon(ui, "Logo", 32));
 
         if (logo.OnPress())
         {
@@ -1039,7 +1044,7 @@ internal sealed partial class ViewerApp : UiApp
         {
             var (icon, label) = MenuItems[i];
             using var id = ui.PushId(i);
-            var item = ui.Node().Height(28).PaddingX(8).Gap(6).AlignContentY(0.5f);
+            var item = ui.Node().Height(32).PaddingX(4).Gap(6).AlignContentY(0.5f);
 
             if (item.OnHover() || (i == 0 && FileMenu.IsOpen))
             {
@@ -1147,7 +1152,7 @@ internal sealed partial class ViewerApp : UiApp
         {
             var tab = Tabs[i];
             var selected = i == SelectedTab;
-            var node = ui.Node().Height(TabStripHeight - 2).PaddingLeft(12).PaddingRight(i == 0 ? 12 : 8).Gap(8).AlignContentY(0.5f);
+            var node = ui.Node().Width(TabWidth).Height(TabStripHeight - 2).PaddingLeft(10).PaddingRight(8).Gap(8).AlignContentY(0.5f);
 
             if (selected)
             {
@@ -1176,18 +1181,20 @@ internal sealed partial class ViewerApp : UiApp
             }
 
             using var scope = node.Enter();
-            var iconPixels = (int)ui.Px(MenuIconSize);
+            var iconPixels = (int)ui.Px(TabIconSize);
             var icon = tab.IsExtensionIcon ? Icons.ForExtension(tab.Icon, iconPixels) : Icons.Get(tab.Icon, iconPixels);
-            ui.Node(MenuIconSize, MenuIconSize).Image(icon);
+            ui.Node(TabIconSize, TabIconSize).Image(icon);
 
-            // The console tab can never be closed, and shows only its icon while another tab is open
-            if (i == 0)
+            using (ui.Node().ExpandWidth().Height(TabStripHeight - 2).Clip().AlignContentY(0.5f).Enter())
             {
-                BuildCollapsingLabel(ui, tab.Title, selected);
-                continue;
+                ui.Text(tab.Title).TextColor(selected ? Theme.Contrast : Theme.ContrastSoft);
             }
 
-            ui.Text(tab.Title).PaddingRight(24).TextColor(selected ? Theme.Contrast : Theme.ContrastSoft);
+            // The console tab can never be closed
+            if (i == 0)
+            {
+                continue;
+            }
 
             var close = ui.Node(20, 20).Image(Icon(ui, "CaptionClose", 9), selected ? Theme.Contrast : Theme.ContrastSoft);
 
@@ -1202,20 +1209,6 @@ internal sealed partial class ViewerApp : UiApp
                 return;
             }
         }
-    }
-
-    /// <summary>Tab label that slides open while <paramref name="shown"/> and collapses to nothing otherwise.</summary>
-    private void BuildCollapsingLabel(Ui ui, string title, bool shown)
-    {
-        const float LabelPadding = 12;
-
-        var t = ui.AnimateBool01(shown, 0.15f);
-        var textWidth = Font.Measure(title) / ui.Scale;
-
-        // The tab gap sits inside the clip so a collapsed tab is the icon and its padding only
-        ui.CurrentNode.Gap(0);
-        using var clip = ui.Node().Width((textWidth + 8 + LabelPadding) * t).Height(TabStripHeight - 2).Clip().AlignContentY(0.5f).Enter();
-        ui.Text(title).Width(textWidth).MarginLeft(8).TextColor(Rgba.WithAlpha(Theme.Contrast, t));
     }
 
     /// <summary>Opens the compiled file of a path named in a resource, if the package has it.</summary>
@@ -1917,7 +1910,6 @@ internal sealed partial class ViewerApp : UiApp
             OpenEntry(package, startEntry);
         }
 
-        StatusText = "Source 2 Viewer - " + package.Path;
         return view;
     }
 
@@ -2027,10 +2019,22 @@ internal sealed partial class ViewerApp : UiApp
         _ => KeyHints,
     };
 
+    /// <summary>The window title of a tab: the path of its file or package, or its title.</summary>
+    private string StatusText(Tab tab)
+    {
+        if (tab != StatusTab)
+        {
+            StatusTab = tab;
+            StatusLine = tab.IsConsole ? "Source 2 Viewer" : $"Source 2 Viewer - {tab.Package?.Path ?? tab.File?.Path ?? tab.Title}";
+        }
+
+        return StatusLine;
+    }
+
     private void BuildStatusBar(Ui ui)
     {
         using var bar = ui.Node().ExpandWidth().Height(30).PaddingX(12).Gap(6).AlignContentY(0.5f).Enter();
-        ui.Text(StatusText).ExpandWidth();
+        ui.Text(StatusText(Tabs[SelectedTab])).ExpandWidth();
 
         foreach (var (keys, action) in KeyHintsFor(Tabs[SelectedTab]))
         {
