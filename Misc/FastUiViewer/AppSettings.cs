@@ -60,6 +60,20 @@ internal static class AppSettings
     public static (int X, int Y, int Width, int Height) WindowBounds { get; set; }
     public static bool WindowMaximized { get; set; }
 
+    public static bool CheckForUpdates { get; set; } = true;
+
+    /// <summary>Update channel: 0 for stable releases, 1 for dev builds.</summary>
+    public static int UpdateChannel { get; set; }
+
+    /// <summary>When the next automatic update check is due, as a UTC sortable date.</summary>
+    public static string UpdateNextCheck { get; set; } = string.Empty;
+
+    /// <summary>Latest stable release seen by the last update check, empty when unknown.</summary>
+    public static string LatestStableVersion { get; set; } = string.Empty;
+
+    /// <summary>Latest dev build number seen by the last update check, 0 when unknown.</summary>
+    public static int LatestDevBuild { get; set; }
+
     private static readonly List<string> SearchPaths = [];
 
     /// <summary>Folders, packages and gameinfo.gi files searched for files a resource refers to.</summary>
@@ -230,6 +244,11 @@ internal static class AppSettings
             case "save_dir": SaveDirectory = value; break;
             case "window_maximized": WindowMaximized = ValueParsing.ParseBool(value, WindowMaximized); break;
             case "window": WindowBounds = ParseBounds(value); break;
+            case "check_updates": CheckForUpdates = ValueParsing.ParseBool(value, CheckForUpdates); break;
+            case "update_channel" when ValueParsing.TryParseInt(value, out var channel): UpdateChannel = Math.Clamp(channel, 0, 1); break;
+            case "update_next_check": UpdateNextCheck = value; break;
+            case "latest_stable": LatestStableVersion = value; break;
+            case "latest_dev" when ValueParsing.TryParseInt(value, out var devBuild): LatestDevBuild = devBuild; break;
             case "camera": AddCameraLine(value); break;
             case "explorer_on_start": OpenExplorerOnStart = ValueParsing.ParseBool(value, OpenExplorerOnStart); break;
             case "quick_preview": QuickFilePreview = ValueParsing.ParseBool(value, QuickFilePreview); break;
@@ -332,6 +351,11 @@ internal static class AppSettings
             "open_dir=" + OpenDirectory,
             "save_dir=" + SaveDirectory,
             "window_maximized=" + Flag(WindowMaximized),
+            "check_updates=" + Flag(CheckForUpdates),
+            string.Create(CultureInfo.InvariantCulture, $"update_channel={UpdateChannel}"),
+            "update_next_check=" + UpdateNextCheck,
+            "latest_stable=" + LatestStableVersion,
+            string.Create(CultureInfo.InvariantCulture, $"latest_dev={LatestDevBuild}"),
         };
 
         if (WindowBounds.Width > 0)

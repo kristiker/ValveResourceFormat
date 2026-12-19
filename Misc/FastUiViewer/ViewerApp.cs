@@ -319,6 +319,7 @@ internal sealed class ViewerApp : UiApp
         Sidebar.BodyFont = font;
         Theme.Apply(Theme.WantsLight(AppSettings.Theme));
         Ipc.Listen(OpenForwarded);
+        UpdateCheck.StartIfDue(Wake);
         Icons = new IconSet(font.Atlas);
         Icons.SetLight(Theme.IsLight);
         Sidebar.Icons = Icons;
@@ -1934,6 +1935,16 @@ internal sealed class ViewerApp : UiApp
         {
             ui.Text(keys).Padding(5, 1).Border(Theme.Border, 1, 3).Background(Theme.AppSoft, 3);
             ui.Text(action).MarginLeft(2).TextColor(Theme.ContrastSoft);
+        }
+
+        if (UpdateCheck.IsUpdateAvailable)
+        {
+            var update = ui.Text("Update available").MarginLeft(10).Padding(5, 1).TextColor(Theme.Contrast).Background(Theme.Accent, 3);
+
+            if (update.OnClick())
+            {
+                ShowAbout();
+            }
         }
 
         ui.Text(AboutView.ShortVersion).MarginLeft(10).TextColor(Theme.ContrastSoft);

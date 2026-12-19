@@ -87,14 +87,21 @@ internal static class AboutView
                 UpdateCheck.Start(wake);
             }
 
-            if (UpdateCheck.Last is { } result)
+            if (UpdateCheck.Status.Length > 0)
             {
-                ui.Text(result.Text).TextColor(Theme.ContrastSoft);
+                ui.Text(UpdateCheck.Status).TextColor(Theme.ContrastSoft);
+            }
 
-                if (result.ReleaseNotesUrl is { } notes && Sidebar.Button(ui, "View release notes"))
+            if (UpdateCheck.Newer is { } build)
+            {
+                if (Sidebar.Button(ui, "Download from s2v.app"))
                 {
-                    OpenUrl(notes);
+                    OpenUrl(build.Url);
                 }
+            }
+            else if (UpdateCheck.ReleaseNotesUrl is { } notes && Sidebar.Button(ui, "View release notes"))
+            {
+                OpenUrl(notes);
             }
         }
 
