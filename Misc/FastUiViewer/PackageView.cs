@@ -145,20 +145,27 @@ internal sealed partial class PackageView : IDisposable
         BuildPrompt(ui);
     }
 
+    private void UpdateVisibleRows()
+    {
+        if (!VisibleRowsDirty)
+        {
+            return;
+        }
+
+        VisibleRows.Clear();
+        AddVisible(Tree.Root);
+
+        if (DeletedRoot != null)
+        {
+            AddVisible(DeletedRoot);
+        }
+
+        VisibleRowsDirty = false;
+    }
+
     private void BuildTree(Ui ui)
     {
-        if (VisibleRowsDirty)
-        {
-            VisibleRows.Clear();
-            AddVisible(Tree.Root);
-
-            if (DeletedRoot != null)
-            {
-                AddVisible(DeletedRoot);
-            }
-
-            VisibleRowsDirty = false;
-        }
+        UpdateVisibleRows();
 
         using var pane = ui.Node().Width(TreeWidth).ExpandHeight().FlowDir(Axis.Y).Enter();
         ui.DrawBackground(Theme.AppMiddle);
@@ -173,6 +180,12 @@ internal sealed partial class PackageView : IDisposable
         }
 
         var scroll = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(2).ScrollY();
+
+        if (scroll.Focusable(FocusKind.Keys))
+        {
+            HandleTreeKeys(ui, ListKeys.PageRows(ui, scroll, TreeRowHeight));
+        }
+
         var (first, last) = ui.VisibleRows(scroll, VisibleRows.Count, TreeRowHeight);
 
         if (RevealSelection && scroll.Rect.Height > 0)
@@ -204,6 +217,93 @@ internal sealed partial class PackageView : IDisposable
         }
 
         ui.Node(1, (VisibleRows.Count - last) * TreeRowHeight);
+    }
+
+    /// <summary>
+    /// Keys of the focused tree: arrows, Page Up, Page Down, Home and End move the selection, Left collapses a folder or
+    /// goes to its parent, Right expands a folder or goes to its first child, and Enter opens a file or toggles a folder.
+    /// </summary>
+    private void HandleTreeKeys(Ui ui, int pageRows)
+    {
+        foreach (var key in ui.Input.Keys)
+        {
+            var index = FindSelectedRow();
+
+            if (ListKeys.TryMove(key, index, VisibleRows.Count, pageRows, out var target))
+            {
+                SelectRow(target);
+            }
+            else if (index >= 0)
+            {
+                HandleTreeRowKey(key, index);
+            }
+
+            UpdateVisibleRows();
+        }
+    }
+
+    private void HandleTreeRowKey(UiKey key, int index)
+    {
+        var row = VisibleRows[index];
+        var folder = row.Folder;
+        var isFolderRow = row.File == null;
+        var canToggle = isFolderRow && folder.Parent != null;
+
+        switch (key)
+        {
+            case UiKey.Left when canToggle && folder.Expanded:
+                Toggle(folder);
+                break;
+            case UiKey.Left:
+                SelectRow(ParentRow(index));
+                break;
+            case UiKey.Right when canToggle && !folder.Expanded && (folder.Folders.Count > 0 || folder.Files.Count > 0):
+                Toggle(folder);
+                break;
+            case UiKey.Right when isFolderRow && folder.Expanded && index + 1 < VisibleRows.Count && RowDepth(VisibleRows[index + 1]) > RowDepth(row):
+                SelectRow(index + 1);
+                break;
+            case UiKey.Enter when row.File != null:
+                OpenEntry?.Invoke(row.File.Entry!);
+                break;
+            case UiKey.Enter when canToggle:
+                Toggle(folder);
+                break;
+        }
+    }
+
+    private static int RowDepth(TreeRow row) => row.File == null ? row.Folder.Depth : row.Folder.Depth + 1;
+
+    /// <summary>The closest folder row above <paramref name="index"/> that holds it, or <paramref name="index"/> for a top row.</summary>
+    private int ParentRow(int index)
+    {
+        var depth = RowDepth(VisibleRows[index]);
+
+        for (var i = index - 1; i >= 0; i--)
+        {
+            if (VisibleRows[i].File == null && VisibleRows[i].Folder.Depth < depth)
+            {
+                return i;
+            }
+        }
+
+        return index;
+    }
+
+    private void SelectRow(int index)
+    {
+        var row = VisibleRows[index];
+
+        if (row.File != null)
+        {
+            SelectFile(row.Folder, row.File.Entry!);
+        }
+        else
+        {
+            SelectFolder(row.Folder);
+        }
+
+        RevealSelection = true;
     }
 
     private int FindSelectedRow()

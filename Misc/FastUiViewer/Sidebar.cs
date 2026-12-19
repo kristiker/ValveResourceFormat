@@ -79,13 +79,17 @@ internal static class Sidebar
         return row;
     }
 
-    /// <summary>A label beside a row of choices in one pill, the selected one filled; returns true when the selection changed.</summary>
+    /// <summary>
+    /// A label beside a row of choices in one pill, the selected one filled, which the arrow keys step through while
+    /// focused; returns true when the selection changed.
+    /// </summary>
     public static bool Segmented(Ui ui, string label, ReadOnlySpan<string> options, ref int selected)
     {
         using var row = LabeledRow(ui, label);
-        var changed = false;
+        var pill = ui.Node().ExpandWidth().Height(ControlHeight).Padding(2).Gap(2).Background(Theme.AppSoft, 6);
+        var changed = pill.Focusable(FocusKind.Keys) && StepByKeys(ui, options.Length, ref selected);
 
-        using var pill = ui.Node().ExpandWidth().Height(ControlHeight).Padding(2).Gap(2).Background(Theme.AppSoft, 6).Enter();
+        using var scope = pill.Enter();
         ui.SetFont(SmallFont);
 
         for (var i = 0; i < options.Length; i++)
@@ -108,11 +112,39 @@ internal static class Sidebar
                 changed = true;
             }
 
-            using var scope = segment.Enter();
+            using var content = segment.Enter();
             ui.Text(options[i]).TextColor(active ? Theme.Contrast : Theme.ContrastSoft);
         }
 
         return changed;
+    }
+
+    /// <summary>Steps <paramref name="selected"/> among <paramref name="count"/> choices with the arrow keys, Home and End; returns true when it changed.</summary>
+    private static bool StepByKeys(Ui ui, int count, ref int selected)
+    {
+        var index = selected;
+
+        foreach (var key in ui.Input.Keys)
+        {
+            index = key switch
+            {
+                UiKey.Left or UiKey.Up => index - 1,
+                UiKey.Right or UiKey.Down => index + 1,
+                UiKey.Home => 0,
+                UiKey.End => count - 1,
+                _ => index,
+            };
+        }
+
+        index = Math.Clamp(index, 0, count - 1);
+
+        if (index == selected)
+        {
+            return false;
+        }
+
+        selected = index;
+        return true;
     }
 
     /// <summary>
@@ -127,7 +159,8 @@ internal static class Sidebar
 
     /// <summary>
     /// A box showing the selected option that opens the options in a list over everything, scrolling when long;
-    /// options flagged in <paramref name="headers"/> are captions that cannot be picked.
+    /// options flagged in <paramref name="headers"/> are captions that cannot be picked. While focused, the arrow keys,
+    /// Home and End change the selection, Enter, Space and Alt+Down open or close the list, and Escape closes it.
     /// </summary>
     public static bool DropdownField(Ui ui, ReadOnlySpan<string> options, ReadOnlySpan<bool> headers, ref int selected, ref bool open, Size width)
     {
@@ -137,6 +170,7 @@ internal static class Sidebar
 
         var field = ui.Node().Width(width).Height(ControlHeight).PaddingX(8).AlignContentY(0.5f).Background(Theme.AppSoft, 4);
         field.Border(open ? Theme.Accent : Theme.Border, 1, 4);
+        var changed = field.Focusable(FocusKind.Keys) && HandleDropdownKeys(ui, options.Length, headers, ref selected, ref open);
 
         if (field.OnClick())
         {
@@ -151,7 +185,7 @@ internal static class Sidebar
 
         if (!open || field.Rect.Width == 0)
         {
-            return false;
+            return changed;
         }
 
         var rect = field.Rect;
@@ -166,7 +200,11 @@ internal static class Sidebar
 
         var list = ui.Overlay(new Vector2(rect.X, top)).Width(Math.Max(rect.Width / ui.Scale, 160)).Height(listHeight).FlowDir(Axis.Y).Padding(3)
             .ScrollY().Clip().Background(Theme.AppMiddle, 4).Border(Theme.Border, 1, 4).Shadow(0x80000000, 12, 4, 4);
-        var changed = false;
+
+        if (changed)
+        {
+            list.ScrollIntoView(ui.Px(3 + (selected * ControlHeight)), ui.Px(ControlHeight));
+        }
 
         using (list.Enter())
         {
@@ -195,9 +233,12 @@ internal static class Sidebar
 
                 if (option.OnClick())
                 {
-                    changed = i != selected;
+                    changed |= i != selected;
                     selected = i;
                     open = false;
+
+                    // The press on the list moved focus off the field, so give it back for the arrow keys
+                    ui.Focus(field);
                 }
 
                 using var scope = option.Enter();
@@ -214,11 +255,68 @@ internal static class Sidebar
         return changed;
     }
 
-    /// <summary>A checkbox with its label to the right; returns true when it was toggled.</summary>
+    /// <summary>Applies the keys of a focused dropdown; returns true when the selection changed.</summary>
+    private static bool HandleDropdownKeys(Ui ui, int count, ReadOnlySpan<bool> headers, ref int selected, ref bool open)
+    {
+        var input = ui.Input;
+        var index = selected;
+
+        foreach (var key in input.Keys)
+        {
+            switch (key)
+            {
+                case UiKey.Down when input.Alt:
+                case UiKey.Enter:
+                case UiKey.Space:
+                    open = !open;
+                    break;
+                case UiKey.Escape:
+                case UiKey.Tab:
+                    open = false;
+                    break;
+                case UiKey.Up:
+                    index = PickableOption(headers, count, index, -1);
+                    break;
+                case UiKey.Down:
+                    index = PickableOption(headers, count, index, 1);
+                    break;
+                case UiKey.Home:
+                    index = PickableOption(headers, count, -1, 1);
+                    break;
+                case UiKey.End:
+                    index = PickableOption(headers, count, count, -1);
+                    break;
+            }
+        }
+
+        if (index == selected)
+        {
+            return false;
+        }
+
+        selected = index;
+        return true;
+    }
+
+    /// <summary>Next option from <paramref name="from"/> in the direction of <paramref name="step"/> that is not a header, or <paramref name="from"/> when there is none.</summary>
+    private static int PickableOption(ReadOnlySpan<bool> headers, int count, int from, int step)
+    {
+        for (var i = from + step; i >= 0 && i < count; i += step)
+        {
+            if (i >= headers.Length || !headers[i])
+            {
+                return i;
+            }
+        }
+
+        return from;
+    }
+
+    /// <summary>A checkbox with its label to the right, toggled by a click or by Enter or Space while focused; returns true when it was toggled.</summary>
     public static bool Checkbox(Ui ui, string label, ref bool value)
     {
         var row = ui.Node().ExpandWidth().Height(22).Gap(8).AlignContentY(0.5f);
-        var changed = row.OnClick();
+        var changed = row.OnActivate();
 
         if (changed)
         {
@@ -245,8 +343,8 @@ internal static class Sidebar
     }
 
     /// <summary>
-    /// A label, a slider snapping to <paramref name="count"/> ticks and the current value's text on one line; returns
-    /// true when the value changed.
+    /// A label, a slider snapping to <paramref name="count"/> ticks and the current value's text on one line, which the
+    /// arrow keys step while focused; returns true when the value changed.
     /// </summary>
     public static bool Slider(Ui ui, string label, string valueText, ref int value, int count)
     {
@@ -254,7 +352,7 @@ internal static class Sidebar
         var slider = ui.Node().ExpandWidth().Height(22);
         ValueText(ui, valueText);
         var steps = Math.Max(1, count - 1);
-        var changed = false;
+        var changed = slider.Focusable(FocusKind.Keys) && StepByKeys(ui, count, ref value);
 
         if (slider.OnDrag(out _) && slider.Rect.Width > 0)
         {
@@ -324,13 +422,16 @@ internal static class Sidebar
         return dragged;
     }
 
-    /// <summary>A button filling its row; returns true when clicked. Build several inside <see cref="ButtonRow"/> to share the row.</summary>
+    /// <summary>
+    /// A button filling its row; returns true when clicked, or on Enter or Space while focused. Build several inside
+    /// <see cref="ButtonRow"/> to share the row.
+    /// </summary>
     public static bool Button(Ui ui, string text)
     {
         // Longer labels get a larger share of the row
         var button = ui.Node().Width(Size.Expand(text.Length + 4)).Height(ControlHeight).PaddingX(4).AlignContent(0.5f).Background(Theme.AppSoft, 4);
         button.Border(button.OnHover() ? Theme.ContrastSoft : Theme.Border, 1, 4);
-        var clicked = button.OnClick();
+        var clicked = button.OnActivate();
 
         using var scope = button.Enter();
         ui.SetFont(BodyFont);

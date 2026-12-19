@@ -373,6 +373,7 @@ internal sealed class ViewerApp : UiApp
 
         ui.SetFont(Font);
         ui.SetTextColor(Theme.Contrast);
+        ui.FocusRingColor = Theme.Accent;
         ui.CurrentNode.FlowDir(Axis.Y);
 
         if (RenderView.FullscreenView is { } fullscreen)
@@ -535,7 +536,12 @@ internal sealed class ViewerApp : UiApp
             OpenFromDisk(path);
         }
 
-        if (input.CtrlPressed(UiKey.O))
+        if (input.CtrlPressed(UiKey.Tab))
+        {
+            var step = input.Shift ? -1 : 1;
+            SelectedTab = (SelectedTab + step + Tabs.Count) % Tabs.Count;
+        }
+        else if (input.CtrlPressed(UiKey.O))
         {
             ShowOpenDialog(ui);
         }

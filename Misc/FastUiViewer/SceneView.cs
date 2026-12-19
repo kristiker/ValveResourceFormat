@@ -325,7 +325,8 @@ internal abstract partial class SceneView : RenderView
             Post(Selection.Clear);
         }
 
-        if (keys.Contains(UiKey.Tab))
+        // Taken so it does not also move the keyboard focus
+        if (!input.Ctrl && input.Take(UiKey.Tab))
         {
             PerfDisplayIndex = (PerfDisplayIndex + 1) % PerfDisplayNames.Length;
             ShownPerf = (PerfDisplay)PerfDisplayIndex;
@@ -492,7 +493,7 @@ internal abstract partial class SceneView : RenderView
             Wheel += input.WheelY;
         }
 
-        if (node.OnHover() && !ui.TextFocused)
+        if (node.OnHover() && !ui.KeysTaken)
         {
             HandleSceneKeys(input);
         }

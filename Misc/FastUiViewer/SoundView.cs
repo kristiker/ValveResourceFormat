@@ -578,7 +578,7 @@ internal sealed class SoundView : IResourceViewer
 
     private void HandleKeys(Ui ui)
     {
-        if (ui.TextFocused)
+        if (ui.KeysTaken)
         {
             return;
         }

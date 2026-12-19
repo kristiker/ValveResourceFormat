@@ -131,7 +131,7 @@ internal sealed class GridView : IResourceViewer
 
     private void HandleKeys(Ui ui)
     {
-        if (ui.TextFocused || Rows.Length == 0)
+        if (ui.KeysTaken || Rows.Length == 0)
         {
             return;
         }

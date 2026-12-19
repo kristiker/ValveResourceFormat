@@ -522,7 +522,7 @@ internal sealed class CodeView
             FocusFind = true;
         }
 
-        if (ui.TextFocused)
+        if (ui.KeysTaken)
         {
             return;
         }

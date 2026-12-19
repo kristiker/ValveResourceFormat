@@ -41,6 +41,9 @@ internal sealed class InputState
     /// <summary>Whether <paramref name="key"/> was pressed this frame with exactly Ctrl among the modifiers.</summary>
     public bool CtrlPressed(UiKey key) => Ctrl && !Alt && Keys.Contains(key);
 
+    /// <summary>Removes a pressed key so later handlers do not see it; returns whether it was pressed.</summary>
+    public bool Take(UiKey key) => Keys.Remove(key);
+
     public void EndFrame()
     {
         MousePressed = false;
@@ -168,6 +171,22 @@ internal enum BoxFlags : byte
     Clip = 1 << 2,
     Scroll = 1 << 3,
     Overlay = 1 << 4,
+    Focusable = 1 << 5,
+}
+
+/// <summary>What a focused node does with the keyboard, which decides whether views still see key presses.</summary>
+internal enum FocusKind : byte
+{
+    None,
+
+    /// <summary>Takes only Enter and Space, and only after Tab moved focus to it.</summary>
+    Control,
+
+    /// <summary>Reads arrows and other keys, like a list or a dropdown.</summary>
+    Keys,
+
+    /// <summary>Takes typed text.</summary>
+    Text,
 }
 
 /// <summary>Layout settings recorded by the <see cref="Node"/> setters and applied to the layout tree at the end of the frame.</summary>
@@ -275,6 +294,9 @@ internal sealed class Box
     /// <summary>Scrollbar hover emphasis from 0 to 1, eased.</summary>
     public float ScrollbarHover;
 
+    /// <summary>How the node takes the keyboard, kept across frames so focus is known before the node is built.</summary>
+    public FocusKind FocusKind;
+
     private string? text;
 
     public Box(ulong key)
@@ -296,6 +318,7 @@ internal sealed class Box
         ScrollTo = 0;
         ScrollElapsed = 0;
         ScrollbarHover = 0;
+        FocusKind = FocusKind.None;
         Text = null;
     }
 
@@ -620,18 +643,22 @@ internal readonly struct Node(Ui ui, Box box)
         return ui.IsHot(box) && ui.Input.DoubleClick;
     }
 
-    /// <summary>Scrolls the least distance that shows the given band of content, in framebuffer pixels.</summary>
-    public void ScrollIntoView(float top, float height)
+    /// <summary>
+    /// Makes the node a stop for Tab and Shift+Tab that a press inside it also focuses; returns true while it has the
+    /// keyboard focus. Build stops in reading order, which is the order Tab visits them.
+    /// </summary>
+    public bool Focusable(FocusKind kind = FocusKind.Control) => ui.SetFocusable(box, kind);
+
+    /// <summary>True when clicked, or when Enter or Space is pressed while the node has the keyboard focus.</summary>
+    public bool OnActivate()
     {
-        if (top < box.ScrollTarget)
-        {
-            box.ScrollTarget = top;
-        }
-        else if (top + height > box.ScrollTarget + box.Rect.Height)
-        {
-            box.ScrollTarget = top + height - box.Rect.Height;
-        }
+        var focused = Focusable();
+        var clicked = OnClick();
+        return clicked || (focused && ui.TakeActivation());
     }
+
+    /// <summary>Scrolls the least distance that shows the given band of content, in framebuffer pixels.</summary>
+    public void ScrollIntoView(float top, float height) => Ui.ScrollIntoView(box, top, height);
 
     public void ResetScroll()
     {
@@ -696,10 +723,19 @@ internal sealed class Ui
     private ulong ScrollbarKey;
     private ulong DraggedScrollbarKey;
 
-    /// <summary>Node that takes typed text, and its caret as a char index.</summary>
+    /// <summary>Node with the keyboard focus, and the caret as a char index when it takes text.</summary>
     private ulong FocusKey;
     private int Caret;
     private bool SelectedAll;
+
+    /// <summary>Focusable nodes built this frame in build order, the order Tab visits them.</summary>
+    private readonly List<ulong> FocusOrder = [];
+
+    /// <summary>Innermost focusable node under the cursor, which a press focuses.</summary>
+    private ulong HotFocusKey;
+
+    /// <summary>Whether focus last moved by keyboard, which shows the focus ring until the next press.</summary>
+    private bool FocusVisible;
 
     /// <summary>Node held since a press through <see cref="Node.OnDrag"/>, and the cursor position at that press.</summary>
     private ulong DragKey;
@@ -718,6 +754,9 @@ internal sealed class Ui
 
     public InputState Input { get; } = new();
     public float Scale { get; set; } = 1f;
+
+    /// <summary>Color of the ring around the node that Tab focused.</summary>
+    public uint FocusRingColor { get; set; } = 0xFFFFFFFF;
 
     /// <summary>Set during a build when pixels changed outside the draw list, such as an external texture re-rendered.</summary>
     public bool ForcePresent { get; set; }
@@ -781,6 +820,7 @@ internal sealed class Ui
         BuiltThisFrame.Clear();
         Occurrences.Clear();
         Scopes.Clear();
+        FocusOrder.Clear();
         IdSalt = 0;
 
         // A touch tap moves the cursor and presses in one batch, so hit test the press against the last layout
@@ -922,16 +962,44 @@ internal sealed class Ui
 
     internal bool IsHot(Box box) => HotKey == box.Key;
 
-    /// <summary>Whether any text field takes the keyboard, so views leave keys alone.</summary>
-    public bool TextFocused => FocusKey != 0;
+    private FocusKind FocusedKind => FocusKey != 0 && Boxes.TryGetValue(FocusKey, out var box) ? box.FocusKind : FocusKind.None;
 
-    /// <summary>Gives a text field the keyboard, with all its text selected.</summary>
+    /// <summary>Whether a text field has the keyboard focus.</summary>
+    public bool TextFocused => FocusedKind == FocusKind.Text;
+
+    /// <summary>
+    /// Whether the focused node takes key presses, so views leave keys alone: a text field, a control that reads
+    /// arrows, or any control that Tab moved focus to.
+    /// </summary>
+    public bool KeysTaken => FocusedKind switch
+    {
+        FocusKind.Text or FocusKind.Keys => true,
+        FocusKind.Control => FocusVisible,
+        _ => false,
+    };
+
+    /// <summary>Gives a node the keyboard focus, with all of its text selected when it takes text.</summary>
     public void Focus(Node node)
     {
         FocusKey = node.Box.Key;
         SelectedAll = true;
         Caret = int.MaxValue;
     }
+
+    internal bool SetFocusable(Box box, FocusKind kind)
+    {
+        if ((box.Flags & BoxFlags.Focusable) == 0)
+        {
+            box.Flags |= BoxFlags.Focusable;
+            FocusOrder.Add(box.Key);
+        }
+
+        box.FocusKind = kind;
+        return FocusKey == box.Key;
+    }
+
+    /// <summary>Takes a pressed Enter or Space while the focus ring shows, which activate the focused control.</summary>
+    internal bool TakeActivation() => FocusVisible && (Input.Take(UiKey.Enter) | Input.Take(UiKey.Space));
 
     /// <summary>
     /// A single line text input; returns true when <paramref name="text"/> changed. A press focuses it, a press elsewhere
@@ -944,6 +1012,7 @@ internal sealed class Ui
         var box = field.Box;
         box.Flags |= BoxFlags.Clickable;
         box.Cursor = UiCursor.Text;
+        SetFocusable(box, FocusKind.Text);
         var font = CurrentFont ?? throw new InvalidOperationException("Call SetFont before building a text field.");
 
         if (Input.MousePressed)
@@ -1205,6 +1274,7 @@ internal sealed class Ui
         Root.Node.CalculateLayout(RootWidth, RootHeight);
         PlaceRects(Root, 0, 0);
         UpdateHot();
+        UpdateFocus();
         UpdateScroll();
         PruneAnimations();
         Draw(Root, drawList);
@@ -1447,6 +1517,7 @@ internal sealed class Ui
         var previousHot = HotKey;
         HotKey = 0;
         HotIsClickable = false;
+        HotFocusKey = 0;
         ScrollKey = 0;
         ScrollbarKey = 0;
         var window = new RectI(0, 0, RootWidth, RootHeight);
@@ -1461,6 +1532,7 @@ internal sealed class Ui
 
             HotKey = 0;
             HotIsClickable = false;
+            HotFocusKey = 0;
             ScrollKey = 0;
             ScrollbarKey = 0;
             FindHotIn(child, window);
@@ -1500,6 +1572,11 @@ internal sealed class Ui
             HotIsClickable = (box.Flags & BoxFlags.Clickable) != 0;
         }
 
+        if ((box.Flags & BoxFlags.Focusable) != 0)
+        {
+            HotFocusKey = box.Key;
+        }
+
         if ((box.Flags & BoxFlags.Scroll) != 0)
         {
             ScrollKey = box.Key;
@@ -1522,6 +1599,87 @@ internal sealed class Ui
         foreach (var child in box.Children)
         {
             FindHot(child, clip);
+        }
+    }
+
+    /// <summary>Focuses the node under a press or the next Tab stop, and drops focus from a node no longer built.</summary>
+    private void UpdateFocus()
+    {
+        if (Input.MousePressed || Input.RightPressed)
+        {
+            FocusKey = HotFocusKey;
+            FocusVisible = false;
+        }
+        else if (FocusKey != 0 && !FocusOrder.Contains(FocusKey))
+        {
+            FocusKey = 0;
+        }
+
+        if (Input.Ctrl || Input.Alt || FocusOrder.Count == 0 || !Input.Take(UiKey.Tab))
+        {
+            return;
+        }
+
+        var step = Input.Shift ? -1 : 1;
+        var index = FocusOrder.IndexOf(FocusKey);
+
+        if (index < 0)
+        {
+            index = step > 0 ? -1 : FocusOrder.Count;
+        }
+
+        FocusKey = FocusOrder[(index + step + FocusOrder.Count) % FocusOrder.Count];
+        FocusVisible = true;
+        WantsAnotherFrame = true;
+
+        if (FocusedKind == FocusKind.Text)
+        {
+            SelectedAll = true;
+            Caret = int.MaxValue;
+        }
+
+        RevealFocused(Root, null);
+    }
+
+    /// <summary>Scrolls the innermost scroll box around the focused node to show it; returns true once found.</summary>
+    private bool RevealFocused(Box box, Box? scroller)
+    {
+        if (box.Key == FocusKey)
+        {
+            if (scroller != null)
+            {
+                ScrollIntoView(scroller, box.Rect.Y - scroller.Rect.Y + scroller.ScrollY, box.Rect.Height);
+            }
+
+            return true;
+        }
+
+        if ((box.Flags & BoxFlags.Scroll) != 0)
+        {
+            scroller = box;
+        }
+
+        foreach (var child in box.Children)
+        {
+            if (RevealFocused(child, scroller))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Scrolls <paramref name="box"/> the least distance that shows the given band of content, in framebuffer pixels.</summary>
+    internal static void ScrollIntoView(Box box, float top, float height)
+    {
+        if (top < box.ScrollTarget)
+        {
+            box.ScrollTarget = top;
+        }
+        else if (top + height > box.ScrollTarget + box.Rect.Height)
+        {
+            box.ScrollTarget = top + height - box.Rect.Height;
         }
     }
 
@@ -1661,12 +1819,22 @@ internal sealed class Ui
             DrawAlignedText(box, box.Font!, text, box.TextColor, box.TextAlignX, box.TextAlignY, list);
         }
 
-        if (box.Children.Count == 0)
+        if (box.Children.Count > 0)
         {
-            return;
+            DrawChildren(box, list);
         }
 
+        if (FocusVisible && box.Key == FocusKey)
+        {
+            list.Border(r.X, r.Y, r.Width, r.Height, FocusRingColor, Px(2), Px(4));
+        }
+    }
+
+    private void DrawChildren(Box box, DrawList list)
+    {
+        var r = box.Rect;
         var clip = (box.Flags & BoxFlags.Clip) != 0;
+
         if (clip)
         {
             list.PushClip(r);

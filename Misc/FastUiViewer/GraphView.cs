@@ -438,7 +438,7 @@ internal abstract partial class GraphView : IResourceViewer
             OpenContextMenu(HitTest(graphPoint).Node, mouse);
         }
 
-        if (hovered && !ui.TextFocused && input.Keys.Contains(UiKey.Home))
+        if (hovered && !ui.KeysTaken && input.Keys.Contains(UiKey.Home))
         {
             NeedsFit = true;
         }

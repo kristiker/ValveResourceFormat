@@ -309,6 +309,12 @@ internal sealed class ShaderView : IResourceViewer
     private void BuildTree(Ui ui)
     {
         var list = ui.Node().Expand().FlowDir(Axis.Y).ScrollY();
+
+        if (list.Focusable(FocusKind.Keys) && HandleTreeKeys(ui, ListKeys.PageRows(ui, list, RowHeight)))
+        {
+            list.ScrollIntoView(ui.Px(Visible.IndexOf(Selected!) * RowHeight), ui.Px(RowHeight));
+        }
+
         var (first, last) = ui.VisibleRows(list, Visible.Count, RowHeight);
 
         using var scope = list.Enter();
@@ -327,6 +333,76 @@ internal sealed class ShaderView : IResourceViewer
         }
 
         ui.Node(1, (Visible.Count - last) * RowHeight);
+    }
+
+    /// <summary>
+    /// Keys of the focused tree: arrows, Page Up, Page Down, Home and End move the selection, Left collapses an item or
+    /// goes to its parent, Right expands an item or goes to its first child, and Enter toggles an item. Returns true
+    /// when the selection moved.
+    /// </summary>
+    private bool HandleTreeKeys(Ui ui, int pageRows)
+    {
+        var moved = false;
+
+        foreach (var key in ui.Input.Keys)
+        {
+            var index = Selected == null ? -1 : Visible.IndexOf(Selected);
+
+            if (ListKeys.TryMove(key, index, Visible.Count, pageRows, out var target))
+            {
+                if (target != index)
+                {
+                    Select(Visible[target]);
+                    moved = true;
+                }
+
+                continue;
+            }
+
+            if (index < 0)
+            {
+                continue;
+            }
+
+            var item = Visible[index];
+            var hasChildren = item.Children.Count > 0;
+
+            switch (key)
+            {
+                case UiKey.Left when hasChildren && item.Expanded:
+                case UiKey.Right when hasChildren && !item.Expanded:
+                case UiKey.Enter when hasChildren:
+                    item.Expanded = !item.Expanded;
+                    UpdateVisible();
+                    break;
+                case UiKey.Left when ParentIndex(index) is var parent and >= 0:
+                    Select(Visible[parent]);
+                    moved = true;
+                    break;
+                case UiKey.Right when hasChildren:
+                    Select(Visible[index + 1]);
+                    moved = true;
+                    break;
+            }
+        }
+
+        return moved;
+    }
+
+    /// <summary>Index of the closest visible item above <paramref name="index"/> that holds it, or -1 for the root.</summary>
+    private int ParentIndex(int index)
+    {
+        var depth = Visible[index].Depth;
+
+        for (var i = index - 1; i >= 0; i--)
+        {
+            if (Visible[i].Depth < depth)
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>Builds a row, returning true when it was expanded or collapsed.</summary>

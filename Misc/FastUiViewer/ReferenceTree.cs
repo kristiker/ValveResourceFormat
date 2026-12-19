@@ -101,6 +101,12 @@ internal sealed class ReferenceTree : IResourceViewer
         }
 
         var list = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(4).ScrollY().Background(Theme.AppMiddle);
+
+        if (list.Focusable(FocusKind.Keys) && HandleKeys(ui, ListKeys.PageRows(ui, list, RowHeight)))
+        {
+            list.ScrollIntoView(ui.Px(4 + (Shown.IndexOf(Selected!) * RowHeight)), ui.Px(RowHeight));
+        }
+
         var (first, last) = ui.VisibleRows(list, Shown.Count, RowHeight);
 
         using var scope = list.Enter();
@@ -114,10 +120,100 @@ internal sealed class ReferenceTree : IResourceViewer
         ui.Node(1, (Shown.Count - last) * RowHeight);
     }
 
+    /// <summary>
+    /// Keys of the focused tree: arrows, Page Up, Page Down, Home and End move the selection, Left collapses a folder or
+    /// goes to it from a file, Right expands a folder or goes to its first file, and Enter toggles a folder or opens a
+    /// file. Returns true when the selection moved.
+    /// </summary>
+    private bool HandleKeys(Ui ui, int pageRows)
+    {
+        var moved = false;
+
+        foreach (var key in ui.Input.Keys)
+        {
+            if (ShownDirty)
+            {
+                UpdateShown();
+            }
+
+            var index = Selected == null ? -1 : Shown.IndexOf(Selected);
+
+            if (ListKeys.TryMove(key, index, Shown.Count, pageRows, out var target))
+            {
+                moved |= target != index;
+                Selected = Shown[target];
+                continue;
+            }
+
+            if (index < 0)
+            {
+                continue;
+            }
+
+            var row = Shown[index];
+            var isFolder = row.Path == null;
+            var collapsed = isFolder && CollapsedFolders.Contains(row.Text);
+
+            switch (key)
+            {
+                case UiKey.Left when isFolder && !collapsed:
+                case UiKey.Right when collapsed:
+                case UiKey.Enter when isFolder:
+                    ToggleFolder(row.Text);
+                    break;
+                case UiKey.Left when IsNested(row) && FolderAbove(index) is var folder and >= 0:
+                    Selected = Shown[folder];
+                    moved = true;
+                    break;
+                case UiKey.Right when isFolder && index + 1 < Shown.Count && IsNested(Shown[index + 1]):
+                    Selected = Shown[index + 1];
+                    moved = true;
+                    break;
+                case UiKey.Enter:
+                    OpenFile?.Invoke(row.Path!);
+                    break;
+            }
+        }
+
+        if (ShownDirty)
+        {
+            UpdateShown();
+        }
+
+        return moved;
+    }
+
+    /// <summary>Whether a file row sits under a folder heading.</summary>
+    private static bool IsNested(Row row) => row.Path != null && row.Text.Contains('/', StringComparison.Ordinal);
+
+    /// <summary>Index of the closest folder heading above <paramref name="index"/>, or -1 when there is none.</summary>
+    private int FolderAbove(int index)
+    {
+        for (var i = index - 1; i >= 0; i--)
+        {
+            if (Shown[i].Path == null)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private void ToggleFolder(string folder)
+    {
+        if (!CollapsedFolders.Remove(folder))
+        {
+            CollapsedFolders.Add(folder);
+        }
+
+        ShownDirty = true;
+    }
+
     private void BuildRow(Ui ui, Row row)
     {
         var isFolder = row.Path == null;
-        var nested = !isFolder && row.Text.Contains('/', StringComparison.Ordinal);
+        var nested = IsNested(row);
         var node = ui.Node().ExpandWidth().Height(RowHeight).MarginX(4).PaddingLeft(nested ? 8 + Indent : 8).Gap(6).AlignContentY(0.5f);
 
         if (row == Selected)
@@ -136,12 +232,7 @@ internal sealed class ReferenceTree : IResourceViewer
 
         if (isFolder && node.OnClick())
         {
-            if (!CollapsedFolders.Remove(row.Text))
-            {
-                CollapsedFolders.Add(row.Text);
-            }
-
-            ShownDirty = true;
+            ToggleFolder(row.Text);
         }
         else if (!isFolder && node.OnDoubleClick())
         {

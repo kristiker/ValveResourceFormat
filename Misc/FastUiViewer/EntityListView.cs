@@ -312,10 +312,10 @@ internal sealed class EntityListView : IResourceViewer
         return ui.TextField(field, ref text, placeholder, Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out _);
     }
 
-    /// <summary>Moves the selection with the arrow keys while no text field has the keyboard.</summary>
+    /// <summary>Moves the selection with the arrow keys while no focused control takes keys.</summary>
     private void HandleListKeys(Ui ui)
     {
-        if (ui.TextFocused || Rows.Count == 0)
+        if (ui.KeysTaken || Rows.Count == 0)
         {
             return;
         }
