@@ -10,6 +10,7 @@ namespace ValveResourceFormat.Renderer.Input;
 public class UserInput
 {
     private const float DefaultMoveSpeed = 250f; // WASD movement, per second
+    private const float WalkExitMoveSpeed = 1000f; // Free-flight speed after leaving walk mode, per second
     private const float SceneCrossingTime = 8f; // Seconds to fly across the scene at its crossing speed
     private const float MinCrossingSpeed = 8f;
     private const float MaxCrossingSpeed = 4000f;
@@ -406,6 +407,9 @@ public class UserInput
             // Straight up in the world, not along the view, which tilts with pitch
             SaveCameraForTransition();
             Camera.Location += Vector3.UnitZ * 32f;
+
+            var steps = (int)MathF.Round(MathF.Log(WalkExitMoveSpeed / StartMoveSpeed, SpeedStepFactor));
+            SpeedSteps = Math.Clamp(steps, MinSpeedSteps, MaxSpeedSteps);
         }
     }
 

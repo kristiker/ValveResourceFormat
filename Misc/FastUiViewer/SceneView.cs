@@ -938,7 +938,8 @@ internal abstract partial class SceneView : RenderView
             Picker!.Resize(target.Width, target.Height);
         }
 
-        if (RenderWheel != 0)
+        // The wheel jumps while walking, so it leaves the fly speed alone
+        if (RenderWheel != 0 && !input.WalkMode)
         {
             input.OnMouseWheel(RenderWheel * 120);
         }
