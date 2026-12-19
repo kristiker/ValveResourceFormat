@@ -551,6 +551,8 @@ internal abstract partial class SceneView : RenderView
             action();
         }
 
+        BeginPerfFrame();
+
         var input = Input!;
         var camera = Renderer.Camera;
 
@@ -622,8 +624,10 @@ internal abstract partial class SceneView : RenderView
         Renderer.Render(renderContext);
         toolsPass.Render(Renderer, SelectionVisuals, OverlayShapes, Text!);
         toolsPass.Present(target);
+        AddDebugText(camera);
         Text!.Render(camera);
         Picker.DispatchResults();
+        Renderer.PerfStats.MarkFrameEnd();
         OnFrameRendered();
 
         // The UI context composites the target next, with its own state

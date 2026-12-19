@@ -1,5 +1,7 @@
 using System.Collections.Frozen;
+using System.Globalization;
 using System.Linq;
+using ValveResourceFormat.Blocks;
 using ValveResourceFormat.Renderer;
 using ValveResourceFormat.Renderer.Editor;
 using ValveResourceFormat.Renderer.SceneEnvironment;
@@ -26,6 +28,28 @@ internal abstract partial class SceneView
     private sealed record DebugChoices(CheckList? Collision, bool HasToolsShapes, CheckList? ToolBrushGroups, (string Group, string? EntityClass)[] ToolBrushItems, bool HasLightProbes);
 
     private static readonly string[] LightProbeGridModes = ["Off", "Closest", "Closest and keep", "All"];
+    private static readonly string[] PerfDisplayNames = ["Off", "Stats", "Timings", "Allocations"];
+
+    private enum PerfDisplay
+    {
+        Off,
+        Stats,
+        Timings,
+        Allocations,
+    }
+
+    // Chosen on the UI thread, read by the render thread
+    private volatile PerfDisplay ShownPerf;
+    private volatile bool ShowVisDebugFlag;
+    private int PerfDisplayIndex;
+    private bool PerfDisplayOpen;
+    private bool ShowVisDebug;
+
+    // Vis debug text, made again only when the cluster or visible count changes
+    private int VisDebugCluster = int.MinValue;
+    private int VisDebugVisible = -1;
+    private string VisDebugClusterText = string.Empty;
+    private string VisDebugVisibleText = string.Empty;
     private static readonly string[] LightProbeSurfaces = ["Diffuse", "Mirror"];
 
     private volatile DebugChoices? DebugInfo;
@@ -235,6 +259,11 @@ internal abstract partial class SceneView
             Post(() => Renderer.Settings.OcclusionDebugEnabled = show);
         }
 
+        if (HasOcclusionDebug && HasVoxelVisibility && Sidebar.Checkbox(ui, "Show Vis Debug", ref ShowVisDebug))
+        {
+            ShowVisDebugFlag = ShowVisDebug;
+        }
+
         if (Sidebar.Checkbox(ui, "Debug Sound Sources", ref ShowSoundDebug))
         {
             var show = ShowSoundDebug;
@@ -246,6 +275,84 @@ internal abstract partial class SceneView
             var parallel = !DisableThreadedSimulation;
             Post(() => Renderer.ParallelSimulation = parallel);
         }
+
+        if (Sidebar.Dropdown(ui, "Debug Performance", PerfDisplayNames, ref PerfDisplayIndex, ref PerfDisplayOpen))
+        {
+            ShownPerf = (PerfDisplay)PerfDisplayIndex;
+        }
+    }
+
+    /// <summary>Whether the scene has voxel visibility for the vis debug text, published once loaded.</summary>
+    private volatile bool HasVoxelVisibility;
+
+    /// <summary>Starts collecting the counters the chosen performance display shows, on the render thread.</summary>
+    private void BeginPerfFrame()
+    {
+        var perf = ShownPerf;
+        Renderer.PerfStats.Capture = perf == PerfDisplay.Stats;
+        Renderer.PerfStats.Timings.Capture = perf == PerfDisplay.Timings;
+        Renderer.PerfStats.Allocations.Capture = perf == PerfDisplay.Allocations;
+        Renderer.PerfStats.MarkFrameBegin();
+        HasVoxelVisibility = Scene.VoxelVisibility != null;
+    }
+
+    /// <summary>Queues the vis debug and performance text, before the text renderer draws.</summary>
+    private void AddDebugText(Camera camera)
+    {
+        if (ShowVisDebugFlag && Scene.VoxelVisibility is { } visibility)
+        {
+            AddVisDebugText(visibility, camera);
+        }
+
+        switch (ShownPerf)
+        {
+            case PerfDisplay.Stats:
+                Renderer.PerfStats.DisplayStats(Text!, camera, Renderer.Scenes, Renderer.MainViewState?.LightBinner);
+                break;
+            case PerfDisplay.Timings:
+                Renderer.PerfStats.Timings.DisplayTimings(Text!, camera);
+                break;
+            case PerfDisplay.Allocations:
+                Renderer.PerfStats.Allocations.DisplayAllocations(Text!, camera);
+                break;
+        }
+    }
+
+    private void AddVisDebugText(IWorldVisibility visibility, Camera camera)
+    {
+        var position = Renderer.LockedCullPosition ?? camera.Location;
+        var cluster = visibility.GetClusterForPosition(position);
+
+        if (cluster != VisDebugCluster)
+        {
+            VisDebugCluster = cluster;
+            VisDebugClusterText = cluster < 0 ? "No PVS at this position" : string.Create(CultureInfo.InvariantCulture, $"PVS cluster {cluster}");
+        }
+
+        var color = cluster < 0 ? new Color32(255, 0, 0) : Color32.White;
+        Text!.AddText(new TextRenderer.TextRenderRequest { X = 4f, Y = 18f, Scale = 14f, Color = color, Text = VisDebugClusterText });
+
+        var pvs = Renderer.MainViewState?.Pvs ?? default;
+
+        if (pvs.IsEmpty)
+        {
+            return;
+        }
+
+        var visible = 0;
+
+        foreach (var bits in pvs.Span)
+        {
+            visible += BitOperations.PopCount(bits);
+        }
+
+        if (visible != VisDebugVisible)
+        {
+            VisDebugVisible = visible;
+            VisDebugVisibleText = string.Create(CultureInfo.InvariantCulture, $"PVS visible: {visible}/{visibility.ClusterCount} clusters");
+        }
+
+        Text.AddText(new TextRenderer.TextRenderRequest { X = 4f, Y = 34f, Scale = 14f, Color = Color32.White, Text = VisDebugVisibleText });
     }
 
     /// <summary>Shows or hides tools and the layers only tools use, on the render thread.</summary>
