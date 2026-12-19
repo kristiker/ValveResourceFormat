@@ -174,10 +174,25 @@ internal static class Sidebar
     /// A label beside a box showing the selected option, which opens the options in a list over the view; returns true
     /// when the selection changed. The caller keeps <paramref name="open"/> between frames.
     /// </summary>
-    public static bool Dropdown(Ui ui, string label, ReadOnlySpan<string> options, ref int selected, ref bool open)
+    public static bool Dropdown(Ui ui, string label, ReadOnlySpan<string> options, ref int selected, ref bool open, bool enabled = true)
     {
         using var row = LabeledRow(ui, label);
-        return DropdownField(ui, options, default, ref selected, ref open, Size.Expand());
+
+        if (enabled)
+        {
+            return DropdownField(ui, options, default, ref selected, ref open, Size.Expand());
+        }
+
+        open = false;
+        ui.SetFont(BodyFont);
+
+        using (ui.Node().ExpandWidth().Height(ControlHeight).PaddingX(8).AlignContentY(0.5f).Background(Theme.AppSoft, 4).Border(Theme.Border, 1, 4).Enter())
+        {
+            ui.Text(options[selected]).ExpandWidth().TextColor(Theme.ContrastSoft);
+            ui.Node(10, 10).Image(Icons.Get("ChevronDown", (int)ui.Px(10)), Theme.Disabled);
+        }
+
+        return false;
     }
 
     /// <summary>

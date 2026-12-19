@@ -33,6 +33,9 @@ internal sealed class InputState
     /// <summary>Point between the two fingers of the last gesture.</summary>
     public Vector2 GestureCenter;
 
+    /// <summary>Whether a two-finger gesture is under way, during which the first finger's mouse input is not a drag.</summary>
+    public bool GestureActive;
+
     public bool Ctrl;
     public bool Shift;
     public bool Alt;
@@ -744,6 +747,11 @@ internal sealed class Ui
     private ulong ActiveKey;
     private ulong ScrollKey;
 
+    /// <summary>Node last pressed in scrolling content, its scroll box, and its top in framebuffer pixels when pressed; 0 when none.</summary>
+    private ulong AnchorKey;
+    private ulong AnchorScrollKey;
+    private int AnchorY;
+
     /// <summary>Scroll box whose scrollbar strip is under the cursor, and the one whose thumb is being dragged.</summary>
     private ulong ScrollbarKey;
     private ulong DraggedScrollbarKey;
@@ -874,6 +882,7 @@ internal sealed class Ui
         if (Input.MousePressed || Input.RightPressed)
         {
             UpdateHot();
+            StartAnchor();
         }
 
         Root = GetOrCreate(RootKey);
@@ -1341,6 +1350,12 @@ internal sealed class Ui
         SyncTree();
         Root.Node.CalculateLayout(RootWidth, RootHeight);
         PlaceRects(Root, 0, 0);
+
+        if (KeepAnchor())
+        {
+            PlaceRects(Root, 0, 0);
+        }
+
         UpdateHot();
         UpdateFocus();
         UpdateScroll();
@@ -1613,6 +1628,13 @@ internal sealed class Ui
             HotIsClickable = false;
         }
 
+        // A finger hovers only what it holds or just released, and nothing while it pans
+        if (Input.Touch && (Panning || !(Input.MouseDown || Input.MouseReleased)))
+        {
+            HotKey = 0;
+            HotIsClickable = false;
+        }
+
         // This frame was built against the old hot node, rebuild so hover shows without waiting for the next event
         WantsAnotherFrame |= previousHot != HotKey;
     }
@@ -1751,6 +1773,56 @@ internal sealed class Ui
         }
     }
 
+    /// <summary>Remembers where the node under a press sits in its scroll box, unless that box is still easing.</summary>
+    private void StartAnchor()
+    {
+        AnchorKey = 0;
+
+        if (!Boxes.TryGetValue(HotKey, out var hot) || !Boxes.TryGetValue(ScrollKey, out var scroller) || scroller.ScrollY != scroller.ScrollTarget)
+        {
+            return;
+        }
+
+        AnchorKey = hot.Key;
+        AnchorScrollKey = scroller.Key;
+        AnchorY = hot.Rect.Y;
+    }
+
+    /// <summary>
+    /// Scrolls so the last pressed node stays where it was on screen while content above it changes, as far as the
+    /// content allows; returns whether it scrolled. Scrolling by hand ends this.
+    /// </summary>
+    private bool KeepAnchor()
+    {
+        if (AnchorKey == 0)
+        {
+            return false;
+        }
+
+        if (Input.WheelY != 0 || Panning || DraggedScrollbarKey != 0
+            || !Boxes.TryGetValue(AnchorKey, out var anchor) || anchor.LastFrame != Frame
+            || !Boxes.TryGetValue(AnchorScrollKey, out var scroller) || scroller.LastFrame != Frame
+            || scroller.ScrollTarget != scroller.ScrollY)
+        {
+            AnchorKey = 0;
+            return false;
+        }
+
+        var maxScroll = Math.Max(0, scroller.ContentHeight - scroller.Rect.Height);
+        var scroll = Math.Clamp(scroller.ScrollY + anchor.Rect.Y - AnchorY, 0, maxScroll);
+
+        if (scroll == scroller.ScrollY)
+        {
+            return false;
+        }
+
+        scroller.ScrollY = scroll;
+        scroller.ScrollTarget = scroll;
+        scroller.ScrollFrom = scroll;
+        scroller.ScrollTo = scroll;
+        return true;
+    }
+
     private void UpdateScroll()
     {
         Box? preciseScrolled = null;
@@ -1856,6 +1928,7 @@ internal sealed class Ui
         if (!Input.MouseDown || !Boxes.TryGetValue(PanKey, out var box))
         {
             PanKey = 0;
+            Panning = false;
             return null;
         }
 

@@ -193,6 +193,11 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             BuildSidebarColumn(ui);
         }
 
+        if (sidebar)
+        {
+            BuildDividerGrip(ui, rowNode.Rect.Width / ui.Scale);
+        }
+
         if (rect.Width > 0 && rect.Height > 0 && (rect.Width != RequestedWidth || rect.Height != RequestedHeight))
         {
             lock (Sync)
@@ -415,10 +420,24 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         }
     }
 
-    /// <summary>The edge between the sidebar and the view, which resizes the sidebar when dragged and shows a line only then or on hover.</summary>
-    private void BuildSidebarDivider(Ui ui)
+    /// <summary>Width of the gap between the sidebar and the view, in logical pixels.</summary>
+    private const float DividerWidth = 5;
+
+    /// <summary>Logical pixels of the view's edge beside the divider that also grab it, wide enough for a finger.</summary>
+    private const float DividerReach = 12;
+
+    private static void BuildSidebarDivider(Ui ui) => ui.Node().Width(DividerWidth).ExpandHeight().Background(Theme.AppMiddle);
+
+    /// <summary>
+    /// Grab strip over the divider and the edge of the view, built after both so it takes the cursor there. Dragging it
+    /// resizes the sidebar, and it shows a line at the view's edge only then or on hover.
+    /// </summary>
+    private void BuildDividerGrip(Ui ui, float rowWidth)
     {
-        var divider = ui.Node().Width(5).ExpandHeight().AlignContentX(SidebarOnLeft ? 1 : 0).Background(Theme.AppMiddle).Cursor(UiCursor.ResizeHorizontal);
+        var dividerLeft = SidebarOnLeft ? CurrentSidebarWidth : rowWidth - CurrentSidebarWidth - DividerWidth;
+        var gripLeft = SidebarOnLeft ? dividerLeft : dividerLeft - DividerReach;
+        var lineAlign = SidebarOnLeft ? (DividerWidth - 1) / (DividerWidth + DividerReach - 1) : DividerReach / (DividerWidth + DividerReach - 1);
+        var divider = ui.Node().Absolute(left: gripLeft, top: 0, bottom: 0).Width(DividerWidth + DividerReach).AlignContentX(lineAlign).Cursor(UiCursor.ResizeHorizontal);
         var active = divider.OnHover();
 
         if (divider.OnDrag(out var delta))
@@ -427,7 +446,6 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
             // A sidebar on the right grows as the divider moves left
             var change = SidebarOnLeft ? delta.X : -delta.X;
-            var rowWidth = ui.CurrentNode.Rect.Width / ui.Scale;
             var maxWidth = MathF.Max(MinSidebarWidth, rowWidth - MinViewWidth);
             DraggedSidebarWidth = Math.Clamp(DragStartSidebarWidth.Value + change, MinSidebarWidth, maxWidth);
             active = true;

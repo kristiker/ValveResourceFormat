@@ -44,12 +44,19 @@ internal static unsafe partial class AppHost
 
     private const uint ZoomGesture = 3;
     private const uint PanGesture = 4;
+    private const uint RotateGesture = 5;
+    private const uint PointerUpdate = 0x0245;
+    private const uint PointerDown = 0x0246;
+    private const uint PointerUp = 0x0247;
 
-    /// <summary>Gesture location and finger distance last seen, in client pixels.</summary>
-    private static Vector2 LastGestureLocation;
-    private static float LastGestureDistance;
+    /// <summary>Touch contacts held on the window by pointer id, in client pixels; the first two make a pinch.</summary>
+    private static readonly Dictionary<uint, Vector2> TouchContacts = [];
 
-    /// <summary>Asks for pinch and two-finger pan gestures, leaving one finger to arrive as the mouse.</summary>
+    /// <summary>Point between the two pinching fingers and their distance at the last pointer message, 0 between pinches.</summary>
+    private static Vector2 LastPinchCenter;
+    private static float LastPinchDistance;
+
+    /// <summary>Leaves one finger to arrive as the mouse, which a single-finger pan gesture would take over.</summary>
     private static void EnableTouchGestures(nint window)
     {
         const uint Want = 1;
@@ -61,39 +68,88 @@ internal static unsafe partial class AppHost
         _ = SetGestureConfig(window, 0, 2, configs, (uint)sizeof(GestureConfig));
     }
 
-    /// <summary>Adds a pinch or two-finger pan to the input; returns false for gestures left to the default handling.</summary>
-    private static bool HandleGesture(nint window, nint gesture)
+    /// <summary>
+    /// Takes the pinch, pan and rotate gestures Windows recognizes, which arrive only after a delay and would otherwise
+    /// turn into wheel and scroll input; <see cref="TrackTouch"/> reads the fingers instead.
+    /// </summary>
+    private static bool SwallowGesture(nint gesture)
     {
-        const uint GestureBegin = 1;
-
         var info = new GestureInfo { Size = (uint)sizeof(GestureInfo) };
 
-        if (!GetGestureInfo(gesture, &info) || info.Id is not (ZoomGesture or PanGesture))
+        if (!GetGestureInfo(gesture, &info) || info.Id is not (ZoomGesture or PanGesture or RotateGesture))
         {
             return false;
         }
 
-        var point = new Point { X = info.X, Y = info.Y };
-        _ = ScreenToClient(window, &point);
-        var location = new Vector2(point.X, point.Y);
-        var distance = (float)(uint)info.Arguments;
-        var input = Ui.Input;
-
-        if ((info.Flags & GestureBegin) == 0)
-        {
-            input.GesturePan += location - LastGestureLocation;
-
-            if (info.Id == ZoomGesture && LastGestureDistance > 0)
-            {
-                input.GestureZoom *= distance / LastGestureDistance;
-            }
-        }
-
-        LastGestureLocation = location;
-        LastGestureDistance = distance;
-        input.GestureCenter = location;
         _ = CloseGestureInfoHandle(gesture);
         return true;
+    }
+
+    /// <summary>Follows touch contacts from pointer messages, adding the travel and spread of two fingers to the input.</summary>
+    private static void TrackTouch(nint window, uint message, nint wParam, nint lParam)
+    {
+        const uint TouchPointer = 2;
+
+        var id = (uint)(wParam & 0xFFFF);
+
+        if (!GetPointerType(id, out var type) || type != TouchPointer)
+        {
+            return;
+        }
+
+        var point = new Point { X = (short)(lParam & 0xFFFF), Y = (short)((lParam >> 16) & 0xFFFF) };
+        _ = ScreenToClient(window, &point);
+
+        if (message == PointerUp)
+        {
+            TouchContacts.Remove(id);
+        }
+        else
+        {
+            TouchContacts[id] = new Vector2(point.X, point.Y);
+        }
+
+        var input = Ui.Input;
+
+        if (TouchContacts.Count < 2)
+        {
+            input.GestureActive = false;
+            LastPinchDistance = 0;
+            return;
+        }
+
+        Vector2 first = default;
+        Vector2 second = default;
+        var index = 0;
+
+        foreach (var contact in TouchContacts.Values)
+        {
+            if (index == 0)
+            {
+                first = contact;
+            }
+            else if (index == 1)
+            {
+                second = contact;
+            }
+
+            index++;
+        }
+
+        var center = (first + second) / 2;
+        var distance = Vector2.Distance(first, second);
+
+        // A finger landing or lifting moves the pair, which is no pinch
+        if (message == PointerUpdate && LastPinchDistance > 0 && distance > 0)
+        {
+            input.GesturePan += center - LastPinchCenter;
+            input.GestureZoom *= distance / LastPinchDistance;
+        }
+
+        input.GestureActive = true;
+        input.GestureCenter = center;
+        LastPinchCenter = center;
+        LastPinchDistance = distance;
     }
 
     /// <summary>Gives the window the icon embedded in the exe, which GLFW leaves as the system default for the taskbar.</summary>
@@ -127,11 +183,22 @@ internal static unsafe partial class AppHost
         const uint StyleChanging = 0x007C;
         const uint NonClientCalcSize = 0x0083;
         const uint Gesture = 0x0119;
+        const uint QuerySystemGestureStatus = 0x02CC;
+        const nint NoPressAndHoldOrFlicks = 0x01 | 0x08 | 0x10 | 0x100 | 0x10000;
 
         switch (message)
         {
-            case Gesture when HandleGesture(window, lParam):
+            // Pointer messages go on to the default handling, which still turns one finger into the mouse
+            case PointerUpdate or PointerDown or PointerUp:
+                TrackTouch(window, message, wParam, lParam);
+                break;
+
+            case Gesture when SwallowGesture(lParam):
                 return 0;
+
+            // A resting finger would otherwise wait for press and hold, and a quick swipe would flick
+            case QuerySystemGestureStatus:
+                return NoPressAndHoldOrFlicks;
 
             // GLFW rewrites the style when leaving fullscreen, which would drop the frame styles again
             case StyleChanging when wParam == StyleIndex:
@@ -377,6 +444,11 @@ internal static unsafe partial class AppHost
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool ScreenToClient(nint window, Point* point);
+
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetPointerType(uint pointerId, out uint type);
 
     [LibraryImport("shell32.dll", EntryPoint = "ExtractIconExW", StringMarshalling = StringMarshalling.Utf16)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

@@ -55,6 +55,10 @@ internal static unsafe partial class AppHost
     private static (int X, int Y, int Width, int Height) DragStartRect;
     private static double LastFrameTime;
     private static double LastPressTime;
+    private static Vector2 LastPressPosition;
+
+    /// <summary>Logical pixels the second press of a double-click may land from the first, and a press may move.</summary>
+    private const float DoubleClickSlop = 8;
     private static int PresentedWidth;
     private static int PresentedHeight;
     private static double LastFrameMicroseconds;
@@ -431,10 +435,18 @@ internal static unsafe partial class AppHost
                     Ui.Input.MouseDown = true;
                     Ui.Input.MousePressed = true;
                     Ui.Input.Touch = IsTouchMessage();
-                    Ui.Input.DoubleClick = now - LastPressTime < 0.4;
+                    var position = new Vector2(Ui.Input.MouseX, Ui.Input.MouseY);
+                    Ui.Input.DoubleClick = now - LastPressTime < 0.4 && Vector2.Distance(position, LastPressPosition) < Ui.Px(DoubleClickSlop);
                     LastPressTime = Ui.Input.DoubleClick ? 0 : now;
+                    LastPressPosition = position;
                     break;
                 case MouseButton.Left when action == InputAction.Release:
+                    // A press that moved, such as a swipe, starts no double-click
+                    if (Vector2.Distance(new Vector2(Ui.Input.MouseX, Ui.Input.MouseY), LastPressPosition) >= Ui.Px(DoubleClickSlop))
+                    {
+                        LastPressTime = 0;
+                    }
+
                     Moving = false;
                     ResizingEdges = Edges.None;
                     Ui.Input.MouseDown = false;

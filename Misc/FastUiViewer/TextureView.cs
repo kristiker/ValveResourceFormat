@@ -142,9 +142,8 @@ internal sealed partial class TextureView : RenderView
     private TextureCodec DecodeFlags;
     private bool SoftwareDecode;
     private readonly bool ForceSoftwareDecode;
+    private int ProjectionBeforeSoftwareDecode = (int)CubemapProjection.Equirectangular;
     private bool ShowTiling;
-    private string ZoomText = string.Empty;
-    private float ZoomTextScale;
     private bool LoggedFirstFrame;
 
     public TextureView(RenderThread thread, Resource resource) : base(thread)
@@ -267,16 +266,16 @@ internal sealed partial class TextureView : RenderView
                 changed |= Sidebar.Slider(ui, "Depth", DepthNames[DepthIndex], ref DepthIndex, Depth);
             }
 
-            if (IsCube && !SoftwareDecode && Sidebar.Dropdown(ui, "Projection type", ProjectionNames, ref Projection, ref ProjectionOpen))
+            if (IsCube && Sidebar.Dropdown(ui, "Projection type", ProjectionNames, ref Projection, ref ProjectionOpen, enabled: !SoftwareDecode))
             {
                 // Projections lay the faces out at a different size
                 Fit();
                 changed = true;
             }
 
-            if (IsCube && Projection == (int)CubemapProjection.None)
+            if (IsCube)
             {
-                changed |= Sidebar.Dropdown(ui, "Cube face", CubeFaceNames, ref CubeFace, ref CubeFaceOpen);
+                changed |= Sidebar.Dropdown(ui, "Cube face", CubeFaceNames, ref CubeFace, ref CubeFaceOpen, enabled: Projection == (int)CubemapProjection.None);
             }
         }
 
@@ -298,10 +297,15 @@ internal sealed partial class TextureView : RenderView
 
             if (Resource?.DataBlock is Texture && !ForceSoftwareDecode && Sidebar.Checkbox(ui, "Software decode", ref SoftwareDecode))
             {
-                // Software decoding makes a single 2D image, so cubemaps show one face
+                // Software decoding makes a single 2D image, so cubemaps show one face until it is turned off
                 if (SoftwareDecode && IsCube)
                 {
+                    ProjectionBeforeSoftwareDecode = Projection;
                     Projection = (int)CubemapProjection.None;
+                }
+                else if (IsCube)
+                {
+                    Projection = ProjectionBeforeSoftwareDecode;
                 }
 
                 Fit();
@@ -325,14 +329,6 @@ internal sealed partial class TextureView : RenderView
 
     private void BuildZoom(Ui ui)
     {
-        if (ZoomTextScale != Scale)
-        {
-            ZoomTextScale = Scale;
-            ZoomText = string.Create(CultureInfo.InvariantCulture, $"{Scale * 100:0.0}%");
-        }
-
-        Sidebar.Info(ui, "Zoom", ZoomText);
-
         if (Sidebar.Button(ui, "Reset zoom"))
         {
             ResetZoom();
@@ -492,18 +488,21 @@ internal sealed partial class TextureView : RenderView
             changed = Fitted;
         }
 
-        if (node.OnDoubleClick())
+        // The first finger of a pinch also arrives as the mouse
+        var mouseInput = !ui.Input.GestureActive;
+
+        if (mouseInput && node.OnDoubleClick())
         {
             Fitted = true;
             changed = true;
         }
-        else if (node.OnPress())
+        else if (mouseInput && node.OnPress())
         {
             Dragging = true;
             LastMouse = mouse;
         }
 
-        if (!ui.Input.MouseDown)
+        if (!ui.Input.MouseDown || !mouseInput)
         {
             Dragging = false;
         }
