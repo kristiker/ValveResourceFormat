@@ -79,22 +79,14 @@ public sealed class TempEntities
 
     private const string WaterSplashSound = "Physics.WaterSplash";
 
-    // Splash particles by size, small to large
-    private static readonly string[] WaterSplashParticles =
-    [
-        "particles/water_impact/water_splash_01.vpcf",
-        "particles/water_impact/water_splash_02.vpcf",
-        "particles/water_impact/water_splash_03.vpcf",
-    ];
-
     // The splash always goes straight up, whatever the surface normal
     private void GunshotSplash(in EffectData data)
     {
         var particleName = data.Scale switch
         {
-            < 4f => WaterSplashParticles[0],
-            < 8f => WaterSplashParticles[1],
-            _ => WaterSplashParticles[2],
+            < 4f => "particles/water_impact/water_splash_01.vpcf",
+            < 8f => "particles/water_impact/water_splash_02.vpcf",
+            _ => "particles/water_impact/water_splash_03.vpcf",
         };
 
         DispatchParticleEffect(particleName, data.Scene, data.Origin, Vector3.UnitZ);
@@ -154,13 +146,6 @@ public sealed class TempEntities
             {
                 effects.Add(effect);
             }
-        }
-
-        // A first shot into water would otherwise load its splashes and sound mid-frame
-        if (entitySystem.Entities.Any(static entity => entity is FuncWater))
-        {
-            effects.UnionWith(WaterSplashParticles);
-            Sound.Cache(WaterSplashSound);
         }
 
         foreach (var effect in effects)
