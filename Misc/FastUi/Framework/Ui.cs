@@ -626,8 +626,17 @@ internal readonly struct Node(Ui ui, Box box)
     /// <summary>True while the node is held after being pressed, with the cursor travel since the press in logical pixels.</summary>
     public bool OnDrag(out Vector2 delta) => ui.IsDragged(box, out delta);
 
+    /// <summary>
+    /// True on the frame the node is pressed. A touch in scrolling content acts on release instead, as a tap, so a
+    /// finger that pans the content presses nothing.
+    /// </summary>
     public bool OnPress()
     {
+        if (ui.Input.Touch && ui.IsOverScrollable)
+        {
+            return ui.IsClicked(box);
+        }
+
         box.Flags |= BoxFlags.Clickable;
         return ui.IsHot(box) && ui.Input.MousePressed;
     }
@@ -744,6 +753,12 @@ internal sealed class Ui
     /// <summary>Node held since a press through <see cref="Node.OnDrag"/>, and the cursor position at that press.</summary>
     private ulong DragKey;
     private Vector2 DragStart;
+
+    /// <summary>Whether a touch drag in scrolling content waits for the finger to move sideways before the node takes it.</summary>
+    private bool DragAwaitsDirection;
+
+    /// <summary>Finger travel in logical pixels that tells a drag or pan from a tap.</summary>
+    private const float TouchSlop = 8;
 
     /// <summary>Cursor distance below the dragged thumb's top edge, in pixels.</summary>
     private float ThumbGrabOffset;
@@ -972,6 +987,9 @@ internal sealed class Ui
 
     internal bool IsHot(Box box) => HotKey == box.Key;
 
+    /// <summary>Whether the cursor is over content that scrolls.</summary>
+    internal bool IsOverScrollable => ScrollKey != 0;
+
     private FocusKind FocusedKind => FocusKey != 0 && Boxes.TryGetValue(FocusKey, out var box) ? box.FocusKind : FocusKind.None;
 
     /// <summary>Whether a text field has the keyboard focus.</summary>
@@ -1179,16 +1197,34 @@ internal sealed class Ui
         {
             DragKey = box.Key;
             DragStart = new Vector2(Input.MouseX, Input.MouseY);
+            DragAwaitsDirection = Input.Touch && ScrollKey != 0;
         }
 
-        if (DragKey != box.Key || !Input.MouseDown)
+        if (DragKey != box.Key)
         {
             delta = default;
             return false;
         }
 
         delta = (new Vector2(Input.MouseX, Input.MouseY) - DragStart) / Scale;
-        return true;
+
+        // A tap still counts once, a sideways move takes the drag, and a vertical one is left to PanTouch
+        if (DragAwaitsDirection)
+        {
+            if (Input.MouseReleased)
+            {
+                return true;
+            }
+
+            if (MathF.Abs(delta.X) < TouchSlop)
+            {
+                return false;
+            }
+
+            DragAwaitsDirection = false;
+        }
+
+        return Input.MouseDown;
     }
 
     internal bool IsClicked(Box box)
@@ -1779,10 +1815,10 @@ internal sealed class Ui
     /// </summary>
     private Box? PanTouch()
     {
-        const float Slop = 8;
+        // A drag a node has taken, such as a slider moved sideways, keeps the finger
+        var dragTaken = DragKey != 0 && !DragAwaitsDirection;
 
-        // A drag claimed by a node, such as a slider, keeps the finger
-        if (Input.MousePressed && Input.Touch && ScrollKey != 0 && ScrollbarKey == 0 && DragKey == 0)
+        if (Input.MousePressed && Input.Touch && ScrollKey != 0 && ScrollbarKey == 0 && !dragTaken)
         {
             PanKey = ScrollKey;
             PanStartY = Input.MouseY;
@@ -1801,10 +1837,11 @@ internal sealed class Ui
             return null;
         }
 
-        if (!Panning && MathF.Abs(Input.MouseY - PanStartY) >= Px(Slop))
+        if (!Panning && !dragTaken && MathF.Abs(Input.MouseY - PanStartY) >= Px(TouchSlop))
         {
             Panning = true;
             ActiveKey = 0;
+            DragKey = 0;
         }
 
         if (!Panning)

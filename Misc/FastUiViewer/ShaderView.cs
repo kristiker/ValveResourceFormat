@@ -14,9 +14,9 @@ namespace FastUi;
 /// </summary>
 internal sealed class ShaderView : IResourceViewer
 {
-    private const float RowHeight = 22;
+    private const float RowHeight = 26;
     private const float IndentWidth = 16;
-    private const float IconSize = 16;
+    private const float IconSize = 20;
 
     /// <summary>A tree row; <see cref="Tag"/> is what selecting it shows.</summary>
     private sealed class TreeItem(string label, string icon, int depth, object? tag)
