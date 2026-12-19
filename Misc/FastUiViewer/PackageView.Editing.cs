@@ -40,6 +40,7 @@ internal sealed partial class PackageView
 {
     // Client width of Source 2 Viewer's prompt form
     private const float PromptWidth = 406;
+    private const float PromptHeight = 127;
     private const float JobWidth = 420;
 
     private enum PromptAction
@@ -49,9 +50,8 @@ internal sealed partial class PackageView
     }
 
     private PackageJob? Job;
-    private bool PromptOpen;
+    private readonly Dialog PromptDialog = new();
     private bool FocusPrompt;
-    private string PromptTitle = string.Empty;
     private string PromptLabel = string.Empty;
     private string PromptText = string.Empty;
     private PromptAction PromptKind;
@@ -682,62 +682,51 @@ internal sealed partial class PackageView
 
     private void OpenPrompt(string title, string text, PromptAction kind, PackageFolder? folder, PackageEntry? entry)
     {
-        PromptOpen = true;
         FocusPrompt = true;
-        PromptTitle = title;
         PromptLabel = title + ":";
         PromptText = text;
         PromptKind = kind;
         PromptFolder = folder;
         PromptEntry = entry;
+        PromptDialog.Open(title, PromptWidth, PromptHeight, BuildPrompt);
     }
 
-    /// <summary>Asks for a folder name or a new name over the view.</summary>
+    /// <summary>Asks for a folder name or a new name, laid out like Source 2 Viewer's prompt form.</summary>
     private void BuildPrompt(Ui ui)
     {
-        if (!PromptOpen)
-        {
-            return;
-        }
-
-        // Laid out like Source 2 Viewer's prompt form: a label, the field, then Cancel and Submit
-        var cancelled = !Dialog.Begin(ui, PromptTitle, PromptWidth, out var body);
+        var cancelled = false;
         var accepted = false;
 
-        using (body)
+        ui.Text(PromptLabel).TextColor(Theme.Contrast);
+
+        var field = ui.Node().ExpandWidth().Height(Sidebar.ControlHeight).PaddingX(8).AlignContentY(0.5f).Clip()
+            .Background(Theme.AppSoft, 4).Border(Theme.Border, 1, 4);
+
+        if (FocusPrompt)
         {
-            ui.SetFont(Sidebar.SmallFont);
-            ui.Text(PromptLabel).TextColor(Theme.Contrast);
+            FocusPrompt = false;
+            ui.Focus(field);
+        }
 
-            var field = ui.Node().ExpandWidth().Height(Sidebar.ControlHeight).PaddingX(8).AlignContentY(0.5f).Clip()
-                .Background(Theme.AppSoft, 4).Border(Theme.Border, 1, 4);
+        ui.TextField(field, ref PromptText, string.Empty, Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out accepted);
 
-            if (FocusPrompt)
-            {
-                FocusPrompt = false;
-                ui.Focus(field);
-            }
+        using var buttons = ui.Node().ExpandWidth().Height(31).Enter();
 
-            ui.TextField(field, ref PromptText, string.Empty, Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out accepted);
+        using (ui.Node().Width(88).Enter())
+        {
+            cancelled |= Sidebar.Button(ui, "Cancel");
+        }
 
-            using var buttons = ui.Node().ExpandWidth().Height(31).Enter();
+        ui.Node().ExpandWidth();
 
-            using (ui.Node().Width(88).Enter())
-            {
-                cancelled |= Sidebar.Button(ui, "Cancel");
-            }
-
-            ui.Node().ExpandWidth();
-
-            using (ui.Node().Width(88).Enter())
-            {
-                accepted |= Sidebar.Button(ui, "Submit");
-            }
+        using (ui.Node().Width(88).Enter())
+        {
+            accepted |= Sidebar.Button(ui, "Submit");
         }
 
         if (cancelled)
         {
-            PromptOpen = false;
+            PromptDialog.Close();
             return;
         }
 
@@ -746,7 +735,7 @@ internal sealed partial class PackageView
             return;
         }
 
-        PromptOpen = false;
+        PromptDialog.Close();
         var text = PromptText.Trim();
 
         if (text.Length == 0)

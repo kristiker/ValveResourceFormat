@@ -43,89 +43,83 @@ internal static class AboutView
     }
 
     // Client size of Source 2 Viewer's About form
-    private const float DialogWidth = 684;
+    public const float DialogWidth = 684;
+    public const float DialogHeight = 361;
     private const float LabelWidth = 134;
 
     private static bool ChannelOpen;
 
     /// <summary>
-    /// Builds the About dialog over the app; returns true when Licenses was clicked. Clears <paramref name="open"/>
-    /// when it is closed. <paramref name="wake"/> is called when an update check finishes.
+    /// Builds the About dialog; returns true when Licenses was clicked. <paramref name="wake"/> is called when an
+    /// update check finishes.
     /// </summary>
-    public static bool Build(Ui ui, Action wake, ref bool open)
+    public static bool Build(Ui ui, Action wake)
     {
         var licenses = false;
 
-        open = Dialog.Begin(ui, "About", DialogWidth, out var body);
-
-        using (body)
+        using (ui.Node().ExpandWidth().Gap(6).Enter())
         {
-            ui.SetFont(Sidebar.SmallFont);
-
-            using (ui.Node().ExpandWidth().Gap(6).Enter())
+            using (Sidebar.Section(ui, "Source 2 Viewer"))
             {
-                using (Sidebar.Section(ui, "Source 2 Viewer"))
+                ui.Text("This is open-source software under the MIT license.").TextColor(Theme.Contrast);
+                ui.Text("This project is not affiliated with Valve Corporation.").TextColor(Theme.Contrast);
+                ui.Text("Source is a trademark and/or registered trademark of Valve Corporation.").TextColor(Theme.Contrast);
+
+                using var buttons = ui.Node().ExpandWidth().Height(30).MarginTop(8).Gap(6).Enter();
+
+                foreach (var (label, url) in Links)
                 {
-                    ui.Text("This is open-source software under the MIT license.").TextColor(Theme.Contrast);
-                    ui.Text("This project is not affiliated with Valve Corporation.").TextColor(Theme.Contrast);
-                    ui.Text("Source is a trademark and/or registered trademark of Valve Corporation.").TextColor(Theme.Contrast);
-
-                    using var buttons = ui.Node().ExpandWidth().Height(30).MarginTop(8).Gap(6).Enter();
-
-                    foreach (var (label, url) in Links)
+                    if (Sidebar.Button(ui, label))
                     {
-                        if (Sidebar.Button(ui, label))
-                        {
-                            OpenUrl(url);
-                        }
+                        OpenUrl(url);
                     }
-
-                    licenses = Sidebar.Button(ui, "Licenses");
                 }
 
-                ui.Node(148, 148).Image(Sidebar.Icons.Get("Logo", (int)ui.Px(148)));
+                licenses = Sidebar.Button(ui, "Licenses");
             }
 
-            using (Sidebar.Section(ui, "Version"))
+            ui.Node(148, 148).Image(Sidebar.Icons.Get("Logo", (int)ui.Px(148)));
+        }
+
+        using (Sidebar.Section(ui, "Version"))
+        {
+            BuildVersionRow(ui, "Current version:", Version, copy: true);
+            BuildVersionRow(ui, "New version:", UpdateCheck.Newer?.Text ?? UpdateCheck.Status, copy: false);
+
+            using (ui.Node().ExpandWidth().Height(30).Gap(6).Enter())
             {
-                BuildVersionRow(ui, "Current version:", Version, copy: true);
-                BuildVersionRow(ui, "New version:", UpdateCheck.Newer?.Text ?? UpdateCheck.Status, copy: false);
-
-                using (ui.Node().ExpandWidth().Height(30).Gap(6).Enter())
+                if (Sidebar.Button(ui, "Download new version", enabled: UpdateCheck.Newer != null))
                 {
-                    if (Sidebar.Button(ui, "Download new version", enabled: UpdateCheck.Newer != null))
-                    {
-                        OpenUrl(UpdateCheck.Newer!.Url);
-                    }
+                    OpenUrl(UpdateCheck.Newer!.Url);
+                }
 
-                    if (Sidebar.Button(ui, "View release notes", enabled: UpdateCheck.ReleaseNotesUrl != null))
+                if (Sidebar.Button(ui, "View release notes", enabled: UpdateCheck.ReleaseNotesUrl != null))
+                {
+                    OpenUrl(UpdateCheck.ReleaseNotesUrl!);
+                }
+            }
+
+            using (ui.Node().ExpandWidth().Gap(16).AlignContentY(0.5f).Enter())
+            {
+                using (ui.Node().ExpandWidth().Enter())
+                {
+                    var check = AppSettings.CheckForUpdates;
+
+                    if (Sidebar.Checkbox(ui, "Automatically check for updates daily", ref check))
                     {
-                        OpenUrl(UpdateCheck.ReleaseNotesUrl!);
+                        AppSettings.CheckForUpdates = check;
+                        UpdateCheck.Refresh();
                     }
                 }
 
-                using (ui.Node().ExpandWidth().Gap(16).AlignContentY(0.5f).Enter())
+                using (ui.Node().Width(310).Enter())
                 {
-                    using (ui.Node().ExpandWidth().Enter())
+                    var channel = AppSettings.UpdateChannel;
+
+                    if (Sidebar.Dropdown(ui, "Update channel:", SettingsView.UpdateChannelNames, ref channel, ref ChannelOpen))
                     {
-                        var check = AppSettings.CheckForUpdates;
-
-                        if (Sidebar.Checkbox(ui, "Automatically check for updates daily", ref check))
-                        {
-                            AppSettings.CheckForUpdates = check;
-                            UpdateCheck.Refresh();
-                        }
-                    }
-
-                    using (ui.Node().Width(310).Enter())
-                    {
-                        var channel = AppSettings.UpdateChannel;
-
-                        if (Sidebar.Dropdown(ui, "Update channel:", SettingsView.UpdateChannelNames, ref channel, ref ChannelOpen))
-                        {
-                            AppSettings.UpdateChannel = channel;
-                            UpdateCheck.Refresh();
-                        }
+                        AppSettings.UpdateChannel = channel;
+                        UpdateCheck.Refresh();
                     }
                 }
             }

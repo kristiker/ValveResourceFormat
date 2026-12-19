@@ -47,7 +47,7 @@ internal sealed partial class ViewerApp : UiApp
     // The tab the status line was made for, so it is not rebuilt every frame
     private Tab? StatusTab;
 
-    private bool AboutOpen;
+    private readonly Dialog AboutDialog = new();
     private string StatusLine = string.Empty;
 
     private const string MinimizeSvg = """<svg viewBox="0 0 10 10"><path d="M0 5.5H10" stroke="white"/></svg>""";
@@ -451,12 +451,6 @@ internal sealed partial class ViewerApp : UiApp
 
         BuildStatusBar(ui);
 
-        if (AboutOpen && AboutView.Build(ui, Wake, ref AboutOpen))
-        {
-            AboutOpen = false;
-            ShowText("Third-party licenses", "About", AboutView.ReadLicenses);
-        }
-
         BuildMenus(ui);
         HandleShortcuts(ui);
         DrainRenderThreads();
@@ -845,7 +839,16 @@ internal sealed partial class ViewerApp : UiApp
 
     private void ShowSettings() => ShowTab(static tab => tab.Settings != null, static () => new Tab("Settings", "Settings", isExtensionIcon: false) { Settings = new SettingsView() });
 
-    private void ShowAbout() => AboutOpen = true;
+    private void ShowAbout() => AboutDialog.Open("About", AboutView.DialogWidth, AboutView.DialogHeight, BuildAbout);
+
+    private void BuildAbout(Ui ui)
+    {
+        if (AboutView.Build(ui, Wake))
+        {
+            AboutDialog.Close();
+            ShowText("Third-party licenses", "About", AboutView.ReadLicenses);
+        }
+    }
 
     /// <summary>Runs a command picked from the window menu, which Windows reports while it pumps messages.</summary>
     private void OnSystemMenuCommand(int command)

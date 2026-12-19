@@ -149,7 +149,6 @@ internal sealed partial class PackageView : IDisposable
         BuildSplitter(ui);
         BuildContents(ui);
         BuildContextMenus(ui);
-        BuildPrompt(ui);
     }
 
     private void UpdateVisibleRows()
@@ -849,6 +848,8 @@ internal sealed partial class PackageView : IDisposable
 
     public void Dispose()
     {
+        FindDialog.Close();
+        PromptDialog.Close();
         SearchCancel?.Cancel();
         SearchCancel?.Dispose();
         Previews?.Dispose();

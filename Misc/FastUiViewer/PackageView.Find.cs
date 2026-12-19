@@ -13,7 +13,7 @@ internal sealed partial class PackageView
     /// <summary>A finished search, handed from the search thread to the UI.</summary>
     private sealed record SearchResult(FolderItem[] Items, string Summary);
 
-    private bool FindOpen;
+    private readonly Dialog FindDialog = new();
     private bool FocusFind;
     private string FindText = string.Empty;
     private int FindType;
@@ -65,8 +65,14 @@ internal sealed partial class PackageView
     /// <summary>Opens the Find dialog with its text field focused.</summary>
     public void ShowFind()
     {
-        FindOpen = true;
+        PrepareFind();
         FocusFind = true;
+        FindDialog.Open("Find", 427, 381, BuildFindDialog);
+    }
+
+    /// <summary>Lists the package's extensions for the filter, and loads asset info for it once.</summary>
+    private void PrepareFind()
+    {
         ClosePreview();
         OnlyInFolderLabel = SelectedFolder.Parent == null ? "Search only in: no folder selected" : $"Search only in: {SelectedFolder.FullPath}/";
 
@@ -94,10 +100,10 @@ internal sealed partial class PackageView
         thread.Start();
     }
 
-    /// <summary>Opens Find and searches file names for <paramref name="text"/>.</summary>
+    /// <summary>Searches file names for <paramref name="text"/>.</summary>
     public void Find(string text)
     {
-        ShowFind();
+        PrepareFind();
         FindText = text;
         StartSearch();
     }
@@ -125,64 +131,59 @@ internal sealed partial class PackageView
         {
             BuildSearchProgress(ui);
         }
+    }
 
-        if (!FindOpen)
-        {
-            return;
-        }
-
-        // Laid out like Source 2 Viewer's Find form, whose controls are 400 pixels wide
-        FindOpen = Dialog.Begin(ui, "Find", 427, out var body);
+    /// <summary>Builds the Find dialog, laid out like Source 2 Viewer's Find form.</summary>
+    private void BuildFindDialog(Ui ui)
+    {
         var submitted = false;
 
-        using (body)
+        var field = ui.Node().ExpandWidth().Height(Sidebar.ControlHeight).PaddingX(8).AlignContentY(0.5f).Clip()
+            .Background(Theme.AppSoft, 4).Border(Theme.Border, 1, 4);
+
+        if (FocusFind)
         {
-            ui.SetFont(Sidebar.SmallFont);
+            FocusFind = false;
+            ui.Focus(field);
+        }
 
-            var field = ui.Node().ExpandWidth().Height(Sidebar.ControlHeight).PaddingX(8).AlignContentY(0.5f).Clip()
-                .Background(Theme.AppSoft, 4).Border(Theme.Border, 1, 4);
+        ui.TextField(field, ref FindText, string.Empty, Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out submitted);
+        Sidebar.DropdownField(ui, SearchTypeNames, default, ref FindType, ref FindTypeOpen, Size.Expand());
 
-            if (FocusFind)
+        using (ui.Node().ExpandWidth().Enter())
+        {
+            BuildFindOption(ui, "Match case", ref MatchCase, 112);
+            BuildFindOption(ui, "Whole word", ref WholeWord, 117);
+            BuildFindOption(ui, "Regex", ref UseRegex, 80);
+            BuildFindOption(ui, "All words", ref AllWords, 91);
+        }
+
+        Sidebar.Checkbox(ui, OnlyInFolderLabel, ref OnlyInFolder, enabled: SelectedFolder.Parent != null);
+
+        BuildFilters(ui);
+
+        if (FindError != null)
+        {
+            ui.Text(FindError).TextColor(Theme.ContrastSoft);
+        }
+
+        // The buttons sit at the bottom of the form
+        ui.Node().ExpandWidth().ExpandHeight();
+
+        using (ui.Node().ExpandWidth().Height(31).Enter())
+        {
+            using (ui.Node().Width(88).Enter())
             {
-                FocusFind = false;
-                ui.Focus(field);
+                submitted |= Sidebar.Button(ui, "Find", enabled: !Searching);
             }
 
-            ui.TextField(field, ref FindText, string.Empty, Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out submitted);
-            Sidebar.DropdownField(ui, SearchTypeNames, default, ref FindType, ref FindTypeOpen, Size.Expand());
+            ui.Node().ExpandWidth();
 
-            using (ui.Node().ExpandWidth().Enter())
+            using (ui.Node().Width(88).Enter())
             {
-                BuildFindOption(ui, "Match case", ref MatchCase, 112);
-                BuildFindOption(ui, "Whole word", ref WholeWord, 117);
-                BuildFindOption(ui, "Regex", ref UseRegex, 80);
-                BuildFindOption(ui, "All words", ref AllWords, 91);
-            }
-
-            Sidebar.Checkbox(ui, OnlyInFolderLabel, ref OnlyInFolder, enabled: SelectedFolder.Parent != null);
-
-            BuildFilters(ui);
-
-            if (FindError != null)
-            {
-                ui.Text(FindError).TextColor(Theme.ContrastSoft);
-            }
-
-            using (ui.Node().ExpandWidth().Height(31).MarginTop(8).Enter())
-            {
-                using (ui.Node().Width(88).Enter())
+                if (Sidebar.Button(ui, "Cancel"))
                 {
-                    submitted |= Sidebar.Button(ui, "Find", enabled: !Searching);
-                }
-
-                ui.Node().ExpandWidth();
-
-                using (ui.Node().Width(88).Enter())
-                {
-                    if (Sidebar.Button(ui, "Cancel"))
-                    {
-                        FindOpen = false;
-                    }
+                    FindDialog.Close();
                 }
             }
         }
@@ -192,7 +193,10 @@ internal sealed partial class PackageView
             StartSearch();
 
             // The form closes once a search starts, and stays open to show why one could not
-            FindOpen = FindError != null;
+            if (FindError == null)
+            {
+                FindDialog.Close();
+            }
         }
     }
 
