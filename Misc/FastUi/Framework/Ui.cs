@@ -783,6 +783,12 @@ internal sealed class Ui
         Scopes.Clear();
         IdSalt = 0;
 
+        // A touch tap moves the cursor and presses in one batch, so hit test the press against the last layout
+        if (Input.MousePressed || Input.RightPressed)
+        {
+            UpdateHot();
+        }
+
         Root = GetOrCreate(RootKey);
         Root.Reset();
         Root.LastFrame = Frame;
