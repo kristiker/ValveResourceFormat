@@ -92,7 +92,7 @@ internal sealed class TextureView : RenderView
 
     protected override void BuildSidebar(Ui ui)
     {
-        using (Sidebar.Section(ui, "TEXTURE"))
+        using (ui.Node().ExpandWidth().FlowDir(Axis.Y).Gap(8).Enter())
         {
             foreach (var (label, value) in InfoRows)
             {
