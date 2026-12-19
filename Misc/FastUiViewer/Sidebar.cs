@@ -11,6 +11,9 @@ internal static class Sidebar
     public const float ControlHeight = 24;
     private const float SliderInset = 6;
 
+    /// <summary>Wheel notches over a focused control not yet taken as a step, as touchpads scroll by fractions.</summary>
+    private static float WheelRemainder;
+
     /// <summary>Fonts for captions and labels, and for values, set once at startup.</summary>
     public static Font SmallFont { get; set; } = null!;
     public static Font BodyFont { get; set; } = null!;
@@ -98,7 +101,9 @@ internal static class Sidebar
     {
         using var row = LabeledRow(ui, label);
         var pill = ui.Node().ExpandWidth().Height(ControlHeight).Padding(2).Gap(2).Background(Theme.AppSoft, 6);
-        var changed = pill.Focusable(FocusKind.Keys) && StepByKeys(ui, options.Length, ref selected);
+        var focused = pill.Focusable(FocusKind.Keys);
+        var changed = focused && StepByKeys(ui, options.Length, ref selected);
+        changed |= StepByWheel(ui, pill, focused, options.Length, ref selected);
 #if DEBUG
         if (ControlProbe.IsActive)
         {
@@ -165,6 +170,43 @@ internal static class Sidebar
     }
 
     /// <summary>
+    /// Steps <paramref name="selected"/> among <paramref name="count"/> choices by the wheel notches over a focused
+    /// control; returns true when it changed.
+    /// </summary>
+    private static bool StepByWheel(Ui ui, Node control, bool focused, int count, ref int selected)
+    {
+        var index = Math.Clamp(selected + TakeWheelSteps(ui, control, focused), 0, count - 1);
+
+        if (index == selected)
+        {
+            return false;
+        }
+
+        selected = index;
+        return true;
+    }
+
+    /// <summary>
+    /// Whole wheel notches over a focused control, positive downwards, taken from the scroll box under it. An
+    /// unfocused control leaves the wheel to scroll, so scrolling a sidebar never changes a value by accident.
+    /// </summary>
+    private static int TakeWheelSteps(Ui ui, Node control, bool focused)
+    {
+        var input = ui.Input;
+
+        if (!focused || input.WheelY == 0 || !control.Rect.Contains(input.MouseX, input.MouseY))
+        {
+            return 0;
+        }
+
+        WheelRemainder -= input.WheelY;
+        input.WheelY = 0;
+        var steps = (int)WheelRemainder;
+        WheelRemainder -= steps;
+        return steps;
+    }
+
+    /// <summary>
     /// A label beside a box showing the selected option, which opens the options in a list over the view; returns true
     /// when the selection changed. The caller keeps <paramref name="open"/> between frames.
     /// </summary>
@@ -202,7 +244,13 @@ internal static class Sidebar
 
         var field = ui.Node().Width(width).Height(ControlHeight).PaddingX(8).AlignContentY(0.5f).Background(Theme.AppSoft, 4);
         field.Border(open ? Theme.Accent : Theme.Border, 1, 4);
-        var changed = field.Focusable(FocusKind.Keys) && HandleDropdownKeys(ui, options.Length, headers, ref selected, ref open);
+        var focused = field.Focusable(FocusKind.Keys);
+        var changed = focused && HandleDropdownKeys(ui, options.Length, headers, ref selected, ref open);
+
+        if (!open)
+        {
+            changed |= StepDropdownByWheel(ui, field, focused, options.Length, headers, ref selected);
+        }
 #if DEBUG
         if (ControlProbe.IsActive)
         {
@@ -336,6 +384,31 @@ internal static class Sidebar
         return true;
     }
 
+    /// <summary>Steps a closed dropdown's selection by the wheel notches over it while focused, skipping headers; returns true when it changed.</summary>
+    private static bool StepDropdownByWheel(Ui ui, Node field, bool focused, int count, ReadOnlySpan<bool> headers, ref int selected)
+    {
+        var steps = TakeWheelSteps(ui, field, focused);
+        var index = selected;
+
+        for (; steps > 0; steps--)
+        {
+            index = PickableOption(headers, count, index, 1);
+        }
+
+        for (; steps < 0; steps++)
+        {
+            index = PickableOption(headers, count, index, -1);
+        }
+
+        if (index == selected)
+        {
+            return false;
+        }
+
+        selected = index;
+        return true;
+    }
+
     /// <summary>Next option from <paramref name="from"/> in the direction of <paramref name="step"/> that is not a header, or <paramref name="from"/> when there is none.</summary>
     private static int PickableOption(ReadOnlySpan<bool> headers, int count, int from, int step)
     {
@@ -400,7 +473,9 @@ internal static class Sidebar
         var slider = ui.Node().ExpandWidth().Height(22);
         ValueText(ui, valueText);
         var steps = Math.Max(1, count - 1);
-        var changed = slider.Focusable(FocusKind.Keys) && StepByKeys(ui, count, ref value);
+        var focused = slider.Focusable(FocusKind.Keys);
+        var changed = focused && StepByKeys(ui, count, ref value);
+        changed |= StepByWheel(ui, slider, focused, count, ref value);
 #if DEBUG
         if (ControlProbe.IsActive)
         {
