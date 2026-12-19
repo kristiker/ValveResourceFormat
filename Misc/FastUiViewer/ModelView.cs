@@ -25,7 +25,27 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
         bool[] ActiveMeshGroups,
         string[] MaterialGroups,
         int ActiveMaterialGroup,
-        bool HasSkeleton);
+        bool HasSkeleton,
+        string[] Attachments,
+        bool[] AttachmentsShown,
+        string[] HitboxSets,
+        bool HasParticles,
+        RangeControl[] PoseParameters,
+        RangeControl[] FlexControllers);
+
+    /// <summary>A pose parameter or flex controller slider, with the value text rebuilt only when it changes.</summary>
+    private sealed class RangeControl(string name, float min, float max, float value)
+    {
+        public string Name { get; } = name;
+        public float Min { get; } = min;
+        public float Max { get; } = max;
+        public float Slider = max > min ? (value - min) / (max - min) : 0;
+        public string ValueText = value.ToString("0.##", CultureInfo.InvariantCulture);
+
+        public float Value => Min + (Slider * (Max - Min));
+
+        public void UpdateText() => ValueText = Value.ToString("0.##", CultureInfo.InvariantCulture);
+    }
 
     /// <summary>A body group with more than one choice, shown as a dropdown of its choices.</summary>
     private sealed class BodyGroupSelection(string name, string[] texts, string[] meshGroups, int selected)
@@ -53,6 +73,16 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
     private int MaterialGroup;
     private bool MaterialGroupOpen;
     private bool ShowSkeleton;
+    private bool ShowAttachments;
+    private bool ShowParticles = true;
+    private int HitboxSet;
+    private bool HitboxSetOpen;
+    private bool Additive;
+    private HitboxSetSceneNode? Hitboxes;
+    private List<ParticleSceneNode> Particles = [];
+
+    // Whether the playing animation can be applied additively, published by the render thread
+    private volatile bool AdditiveAvailable;
 
     // Playback published by the render thread each frame
     private volatile int CurrentFrame;
@@ -96,10 +126,22 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
             Scene.Add(Skeleton, true);
         }
 
-        foreach (var particleNode in ParticleSceneNode.CreateModelParticles(Scene, model, Node))
+        if (hasSkeleton && model.HitboxSets is { Count: > 0 })
+        {
+            Hitboxes = new HitboxSetSceneNode(Scene, Node.AnimationController, model.HitboxSets);
+            Scene.Add(Hitboxes, true);
+        }
+
+        Particles = [.. ParticleSceneNode.CreateModelParticles(Scene, model, Node)];
+
+        foreach (var particleNode in Particles)
         {
             Scene.Add(particleNode, true);
         }
+
+        var attachments = model.Attachments.Keys.ToArray();
+        Skeleton?.SelectedAttachments.UnionWith(attachments);
+        var controller = Node.AnimationController;
 
         var (animations, headers, names) = ListAnimations(Node);
         var active = Node.GetActiveMeshGroups();
@@ -125,7 +167,13 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
             [.. meshGroups.Select(active.Contains)],
             materialGroups,
             Math.Max(0, Array.IndexOf(materialGroups, Node.ActiveMaterialGroup)),
-            hasSkeleton);
+            hasSkeleton,
+            attachments,
+            [.. attachments.Select(static _ => true)],
+            Hitboxes == null ? [] : ["", .. model.HitboxSets!.Keys],
+            Particles.Count > 0,
+            [.. controller.PoseParameters.Select(parameter => new RangeControl(parameter.Name, parameter.Min, parameter.Max, controller.GetPoseParameter(parameter.Name)))],
+            [.. model.FlexControllers.Select(static flex => new RangeControl(flex.Name, flex.Min, flex.Max, Math.Clamp(0f, flex.Min, flex.Max)))]);
     }
 
     private static int FindActiveChoice(BodyGroup group, ICollection<string> active)
@@ -249,11 +297,19 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
             BuildAnimation(ui, choices);
         }
 
+        BuildRanges(ui, "POSE PARAMETERS", choices.PoseParameters, flex: false);
+        BuildModel(ui, choices);
+        BuildRanges(ui, "FLEX CONTROLLERS", choices.FlexControllers, flex: true);
+    }
+
+    private void BuildModel(Ui ui, Choices choices)
+    {
         var hasLods = choices.Lods.Length > 0;
         var hasMeshGroups = choices.MeshGroups.Length > 1 || choices.BodyGroups.Length > 0;
         var hasMaterialGroups = choices.MaterialGroups.Length > 1;
+        var hasExtras = choices.Attachments.Length > 0 || choices.HitboxSets.Length > 0 || choices.HasParticles;
 
-        if (!hasLods && !hasMeshGroups && !hasMaterialGroups && !choices.HasSkeleton)
+        if (!hasLods && !hasMeshGroups && !hasMaterialGroups && !choices.HasSkeleton && !hasExtras)
         {
             return;
         }
@@ -264,6 +320,23 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
         {
             var show = ShowSkeleton;
             Post(() => Skeleton!.ShowBones = show);
+        }
+
+        if (choices.Attachments.Length > 0)
+        {
+            BuildAttachments(ui, choices);
+        }
+
+        if (choices.HasParticles && Sidebar.Checkbox(ui, "Show particles", ref ShowParticles))
+        {
+            var show = ShowParticles;
+            Post(() => Particles.ForEach(particle => particle.Visible = show));
+        }
+
+        if (choices.HitboxSets.Length > 0 && Sidebar.Dropdown(ui, "Hitbox Set", choices.HitboxSets, ref HitboxSet, ref HitboxSetOpen))
+        {
+            string? set = HitboxSet == 0 ? null : choices.HitboxSets[HitboxSet];
+            Post(() => Hitboxes!.SetHitboxSet(set));
         }
 
         if (hasLods && Sidebar.Dropdown(ui, "Level of Detail", choices.Lods, ref Lod, ref LodOpen))
@@ -281,6 +354,81 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
         if (hasMeshGroups)
         {
             BuildMeshGroups(ui, choices);
+        }
+    }
+
+    private void BuildAttachments(Ui ui, Choices choices)
+    {
+        if (Sidebar.Checkbox(ui, "Show attachments", ref ShowAttachments))
+        {
+            var show = ShowAttachments;
+            Post(() => Skeleton!.ShowAttachments = show);
+        }
+
+        if (!ShowAttachments)
+        {
+            return;
+        }
+
+        for (var i = 0; i < choices.Attachments.Length; i++)
+        {
+            using var id = ui.PushId(i);
+            using var row = ui.Node().ExpandWidth().PaddingLeft(16).Enter();
+
+            if (Sidebar.Checkbox(ui, choices.Attachments[i], ref choices.AttachmentsShown[i]))
+            {
+                var name = choices.Attachments[i];
+                var shown = choices.AttachmentsShown[i];
+                Post(() => SetAttachmentShown(name, shown));
+            }
+        }
+    }
+
+    private void SetAttachmentShown(string name, bool shown)
+    {
+        if (shown)
+        {
+            Skeleton!.SelectedAttachments.Add(name);
+        }
+        else
+        {
+            Skeleton!.SelectedAttachments.Remove(name);
+        }
+    }
+
+    /// <summary>Sliders for pose parameters, or for flex controllers when <paramref name="flex"/> is set.</summary>
+    private void BuildRanges(Ui ui, string title, RangeControl[] controls, bool flex)
+    {
+        if (controls.Length == 0)
+        {
+            return;
+        }
+
+        using var section = Sidebar.Section(ui, title);
+
+        for (var i = 0; i < controls.Length; i++)
+        {
+            using var id = ui.PushId(i);
+            var control = controls[i];
+
+            if (!Sidebar.SliderContinuous(ui, control.Name, control.ValueText, ref control.Slider))
+            {
+                continue;
+            }
+
+            control.UpdateText();
+            var value = control.Value;
+
+            if (flex)
+            {
+                var index = i;
+                Post(() => Node!.SetFlexControllerOverride(index, value));
+            }
+            else
+            {
+                var name = control.Name;
+                Post(() => Node!.AnimationController.SetPoseParameter(name, value));
+            }
         }
     }
 
@@ -328,6 +476,12 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
         {
             var speed = Speed;
             Post(() => Node!.AnimationController.FrametimeMultiplier = speed);
+        }
+
+        if (AdditiveAvailable && Sidebar.Checkbox(ui, "Additive (over bind pose)", ref Additive))
+        {
+            var additive = Additive;
+            Post(() => Node!.AnimationController.ApplyAdditive = additive);
         }
     }
 
@@ -388,5 +542,8 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
 
         CycleFrames = controller.ActiveAnimation?.CycleFrames ?? 0;
         CurrentFrame = controller.Frame;
+
+        var active = controller.ActiveAnimation;
+        AdditiveAvailable = active is not null && (active is not ClipAnimation || active.IsAdditive);
     }
 }
