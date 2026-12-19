@@ -801,7 +801,7 @@ internal sealed class ViewerApp : UiApp
 
         SceneView? scene = resource.ResourceType switch
         {
-            ResourceType.Model when resource.DataBlock is Model model => new ModelView(TakeRenderThread(), vpk, path, model),
+            ResourceType.Model when resource.DataBlock is Model model => new ModelView(TakeRenderThread(), vpk, path, model) { OpenFile = openFile },
             ResourceType.Mesh when resource.DataBlock is Mesh mesh => new MeshView(TakeRenderThread(), vpk, path, mesh),
             ResourceType.Particle when resource.DataBlock is ParticleSystem system => new ParticleView(TakeRenderThread(), vpk, path, system),
             ResourceType.ParticleSnapshot when resource.GetBlockByType(BlockType.SNAP) is ParticleSnapshot snapshot && SnapshotParticleSystem.CanPreview(snapshot)

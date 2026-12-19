@@ -1,6 +1,7 @@
 using System.Globalization;
 using ValvePak;
 using ValveResourceFormat.IO;
+using ValveResourceFormat.Renderer.Editor.Picking;
 using ValveResourceFormat.Renderer.SceneNodes;
 using ValveResourceFormat.ResourceTypes;
 using ValveResourceFormat.ResourceTypes.ModelAnimation;
@@ -58,6 +59,12 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
     }
 
     private volatile Choices? Loaded;
+
+    /// <summary>Opens a mesh picked with Ctrl+double-click.</summary>
+    public Action<string>? OpenFile { get; init; }
+
+    // Mesh name picked on the render thread, opened by the UI thread
+    private volatile string? PendingOpen;
     private ModelSceneNode? Node;
     private SkeletonSceneNode? Skeleton;
 
@@ -285,8 +292,44 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
         return string.Create(CultureInfo.InvariantCulture, $"LOD {level} ({min:0.#}+)");
     }
 
+    protected override void OnPicked(PickResult result)
+    {
+        if (result.HitNothing)
+        {
+            Selection.Clear();
+            return;
+        }
+
+        if (result.Intent == PickIntent.Select)
+        {
+            Selection.Select(Scene.Find(result.Pixel.ObjectId));
+            return;
+        }
+
+        if (result.Intent != PickIntent.Open)
+        {
+            return;
+        }
+
+        foreach (var mesh in Node!.GetReferenceMeshes())
+        {
+            if (mesh.MeshIndex == result.Pixel.MeshId && mesh.MeshName != null)
+            {
+                PendingOpen = mesh.MeshName;
+                Thread.WakeUi();
+                return;
+            }
+        }
+    }
+
     protected override void BuildSceneSidebar(Ui ui)
     {
+        if (PendingOpen is { } open)
+        {
+            PendingOpen = null;
+            OpenFile?.Invoke(open);
+        }
+
         if (Loaded is not { } choices)
         {
             return;
