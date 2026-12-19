@@ -1,11 +1,12 @@
 using System.Diagnostics;
+using System.Globalization;
 using OpenTK.Graphics.OpenGL;
-using ValveResourceFormat.Renderer.Shaders;
-using ValveResourceFormat.Renderer;
-using ValveResourceFormat.ResourceTypes;
-using ValveResourceFormat.TextureDecoders;
 using ValveResourceFormat;
 using ValveResourceFormat.CompiledShader;
+using ValveResourceFormat.Renderer;
+using ValveResourceFormat.Renderer.Shaders;
+using ValveResourceFormat.ResourceTypes;
+using ValveResourceFormat.TextureDecoders;
 
 namespace FastUi;
 
@@ -16,8 +17,20 @@ internal sealed class TextureView : RenderView
     private const float MaxScale = 64;
     private const float ZoomStep = 1.2f;
 
+    private static readonly string[] ChannelNames = ["RGB", "RGBA", "R", "G", "B", "A"];
+    private static readonly ChannelMapping[] ChannelOptions = [ChannelMapping.RGB, ChannelMapping.RGBA, ChannelMapping.R, ChannelMapping.G, ChannelMapping.B, ChannelMapping.A];
+    private static readonly string[] FilteringNames = ["Point", "Linear"];
+
     private readonly Resource Resource;
     private readonly Vector2 ImageSize;
+    private readonly int MipCount;
+    private readonly string[] MipNames;
+    private readonly (string Label, string Value)[] InfoRows;
+
+    // Sidebar state on the UI thread
+    private int ChannelIndex;
+    private int Mip;
+    private int FilteringIndex;
 
     // UI thread state, in framebuffer pixels: the image pixel at view pixel p is (p + Position) / Scale
     private Vector2 Position;
@@ -30,11 +43,14 @@ internal sealed class TextureView : RenderView
     // Render thread copies
     private Vector2 RenderPosition;
     private float RenderScale;
+    private ChannelMapping RenderChannels = ChannelMapping.RGB;
+    private int RenderMip;
+    private bool RenderLinear;
+    private bool? AppliedLinear;
 
     private RenderTexture? Texture;
     private Shader? Shader;
     private TextureCodec DecodeFlags;
-    private ChannelMapping Channels = ChannelMapping.RGB;
     private Vector2 UvScale = Vector2.One;
     private bool LoggedFirstFrame;
 
@@ -43,6 +59,46 @@ internal sealed class TextureView : RenderView
         Resource = resource;
         var data = (Texture)resource.DataBlock!;
         ImageSize = new Vector2(data.ActualWidth, data.ActualHeight);
+        MipCount = data.NumMipLevels;
+        MipNames = new string[MipCount];
+
+        for (var i = 0; i < MipCount; i++)
+        {
+            MipNames[i] = i.ToString(CultureInfo.InvariantCulture);
+        }
+
+        ChannelIndex = Math.Max(0, Array.IndexOf(ChannelOptions, GetDefaultChannels(resource, data, preview: false)));
+        InfoRows =
+        [
+            ("Size", string.Create(CultureInfo.InvariantCulture, $"{data.ActualWidth} x {data.ActualHeight}")),
+            ("Format", data.Format.ToString()),
+            ("Mips", MipNames.Length.ToString(CultureInfo.InvariantCulture)),
+            ("Depth", data.Depth.ToString(CultureInfo.InvariantCulture)),
+            ("Flags", data.Flags.ToString()),
+        ];
+    }
+
+    protected override void BuildSidebar(Ui ui)
+    {
+        using (Sidebar.Group(ui, "Texture"))
+        {
+            foreach (var (label, value) in InfoRows)
+            {
+                Sidebar.Info(ui, label, value);
+            }
+        }
+
+        using (Sidebar.Group(ui, "View"))
+        {
+            var changed = Sidebar.Segmented(ui, "Channels", ChannelNames, ref ChannelIndex);
+            changed |= Sidebar.Segmented(ui, "Filtering", FilteringNames, ref FilteringIndex);
+            changed |= Sidebar.Stepper(ui, "Mip level", MipNames[Mip], ref Mip, 0, MipCount - 1);
+
+            if (changed)
+            {
+                Invalidate();
+            }
+        }
     }
 
     protected override void HandleInput(Ui ui, Node node)
@@ -111,7 +167,6 @@ internal sealed class TextureView : RenderView
         var start = Stopwatch.GetTimestamp();
         var data = (Texture)Resource.DataBlock!;
         Texture = context.MaterialLoader.LoadTexture(Resource);
-        Texture.SetFiltering(TextureMinFilter.NearestMipmapNearest, TextureMagFilter.Nearest);
 
         // Sample only the actual rect of a block padded upload
         if (Texture.Width == data.Width && Texture.Height == data.Height)
@@ -120,7 +175,6 @@ internal sealed class TextureView : RenderView
         }
 
         DecodeFlags = data.RetrieveCodecFromResourceEditInfo();
-        Channels = GetDefaultChannels(Resource, data, preview: false);
         Shader = context.ShaderLoader.LoadShader("texture_decode", (GetTextureTypeDefine(Texture.Target), 1));
         Thread.Log("texture uploaded and shader requested", start);
     }
@@ -154,6 +208,9 @@ internal sealed class TextureView : RenderView
     {
         RenderPosition = Position;
         RenderScale = Scale;
+        RenderChannels = ChannelOptions[ChannelIndex];
+        RenderMip = Mip;
+        RenderLinear = FilteringIndex == 1;
     }
 
     protected override void Render(RendererContext context, Framebuffer target)
@@ -167,6 +224,21 @@ internal sealed class TextureView : RenderView
 
         var shader = Shader!;
         var texture = Texture!;
+
+        if (AppliedLinear != RenderLinear)
+        {
+            AppliedLinear = RenderLinear;
+
+            if (RenderLinear)
+            {
+                texture.SetFiltering(TextureMinFilter.LinearMipmapNearest, TextureMagFilter.Linear);
+            }
+            else
+            {
+                texture.SetFiltering(TextureMinFilter.NearestMipmapNearest, TextureMagFilter.Nearest);
+            }
+        }
+
         shader.Use();
         shader.SetUniform("g_bTextureViewer", true);
         shader.SetUniform("g_vViewportSize", new Vector2(target.Width, target.Height));
@@ -177,10 +249,10 @@ internal sealed class TextureView : RenderView
         shader.SetTexture("g_tInputTexture", texture);
         shader.SetUniform("g_vInputTextureSize", new Vector4(ImageSize.X, ImageSize.Y, texture.Depth, texture.NumMipLevels));
         shader.SetUniform("g_vTextureUvScale", UvScale);
-        shader.SetUniform("g_nSelectedMip", 0);
+        shader.SetUniform("g_nSelectedMip", RenderMip);
         shader.SetUniform("g_nSelectedDepth", 0);
         shader.SetUniform("g_nSelectedCubeFace", 0);
-        shader.SetUniform("g_nSelectedChannels", Channels.PackedValue);
+        shader.SetUniform("g_nSelectedChannels", RenderChannels.PackedValue);
         shader.SetUniform("g_bVisualizeTiling", false);
         shader.SetUniform("g_nChannelSplitMode", 0);
         shader.SetUniform("g_nCubemapProjectionType", 0);

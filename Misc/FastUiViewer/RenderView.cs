@@ -56,9 +56,21 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
             return;
         }
 
+        using var row = ui.Node().Expand().Enter();
+
+        if (SidebarOnLeft)
+        {
+            BuildSidebarColumn(ui);
+        }
+
         var node = ui.Node().Expand();
         var rect = node.Rect;
         HandleInput(ui, node);
+
+        if (!SidebarOnLeft)
+        {
+            BuildSidebarColumn(ui);
+        }
 
         if (rect.Width > 0 && rect.Height > 0 && (rect.Width != RequestedWidth || rect.Height != RequestedHeight))
         {
@@ -140,6 +152,30 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
 
         Thread.Signal();
     }
+
+    /// <summary>Puts the sidebar left of the view, as in a tab of its own, instead of right as in a package preview.</summary>
+    public bool SidebarOnLeft { get; init; }
+
+    private void BuildSidebarColumn(Ui ui)
+    {
+        if (!SidebarOnLeft)
+        {
+            Sidebar.Divider(ui);
+        }
+
+        using (Sidebar.Begin(ui))
+        {
+            BuildSidebar(ui);
+        }
+
+        if (SidebarOnLeft)
+        {
+            Sidebar.Divider(ui);
+        }
+    }
+
+    /// <summary>Builds the controls in the sidebar, on the UI thread.</summary>
+    protected abstract void BuildSidebar(Ui ui);
 
     /// <summary>Reads input on the UI thread, calling <see cref="Invalidate"/> when the view changed.</summary>
     protected abstract void HandleInput(Ui ui, Node node);

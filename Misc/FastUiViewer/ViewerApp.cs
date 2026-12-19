@@ -339,7 +339,13 @@ internal sealed class ViewerApp : UiApp
             return null;
         }
 
-        return new TextureView(thread ?? TakeRenderThread(), resource);
+        // Viewers in tabs of their own get their own thread and the sidebar on the left; previews share the package view's thread
+        if (thread == null)
+        {
+            return new TextureView(TakeRenderThread(), resource) { SidebarOnLeft = true };
+        }
+
+        return new TextureView(thread, resource);
     }
 
     private void CloseTab(int index)
