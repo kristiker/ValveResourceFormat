@@ -52,32 +52,40 @@ internal sealed partial class TextureView
 
         if (Sidebar.Button(ui, "Save to disk"))
         {
-            var name = Path.GetFileNameWithoutExtension(Resource?.FileName) ?? Name.ToLowerInvariant();
-            var filter = ImageFilter;
-            var extension = "png";
-
-            if (IsHdr)
-            {
-                filter = HdrImageFilter;
-                extension = "exr";
-            }
-
-            var path = FileDialog.Save(ui.Window.NativeHandle, name, filter, extension);
-
-            if (path != null)
-            {
-                var size = LayoutSize / (1 << Mip);
-                Saving = true;
-                PendingSave = new SaveRequest(path, Math.Max(1, (int)size.X), Math.Max(1, (int)size.Y));
-                SaveStatus = "Saving\u2026";
-                Invalidate();
-            }
+            SaveToDisk(ui);
         }
 
         if (SaveStatus is { } status)
         {
             Sidebar.Label(ui, status);
         }
+    }
+
+    /// <summary>Asks where to save the image as the view shows it, and saves it on the render thread.</summary>
+    private void SaveToDisk(Ui ui)
+    {
+        var name = Path.GetFileNameWithoutExtension(Resource?.FileName) ?? Name.ToLowerInvariant();
+        var filter = ImageFilter;
+        var extension = "png";
+
+        if (IsHdr)
+        {
+            filter = HdrImageFilter;
+            extension = "exr";
+        }
+
+        var path = FileDialog.Save(ui.Window.NativeHandle, name, filter, extension);
+
+        if (path == null)
+        {
+            return;
+        }
+
+        var size = LayoutSize / (1 << Mip);
+        Saving = true;
+        PendingSave = new SaveRequest(path, Math.Max(1, (int)size.X), Math.Max(1, (int)size.Y));
+        SaveStatus = "Saving\u2026";
+        Invalidate();
     }
 
     /// <summary>Format and resolution choices for a vector image, as Source 2 Viewer's SVG export dialog offers them.</summary>
@@ -189,7 +197,7 @@ internal sealed partial class TextureView
         var hdr = extension == ".exr";
         var colorType = SKColorType.Bgra8888;
         var framebufferFormat = ImageFormat.RGBA8888;
-        var decodeFlags = DecodeFlags;
+        var decodeFlags = RenderDecodeFlags;
 
         if (hdr)
         {

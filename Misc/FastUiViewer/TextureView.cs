@@ -94,6 +94,12 @@ internal sealed partial class TextureView : RenderView
     private Vector2 RenderPosition;
     private float RenderScale;
     private ChannelMapping RenderChannels = ChannelMapping.RGB;
+    private bool RenderSoftwareDecode;
+    private bool RenderTiling;
+    private TextureCodec RenderDecodeFlags;
+
+    /// <summary>Software decoded mip, depth slice and cube face of the uploaded texture, or null for the GPU upload.</summary>
+    private (int Mip, int Depth, int Face, TextureCodec Flags)? UploadedSoftware;
     private ChannelSplitting RenderSplit;
     private int RenderMip;
     private int RenderDepth;
@@ -101,14 +107,28 @@ internal sealed partial class TextureView : RenderView
     private CubemapProjection RenderProjection;
     private bool RenderLinear;
     private bool? AppliedLinear;
+    private bool? AppliedTiling;
 
     // Decoded image uploaded in place of a texture resource, owned until the render thread uploads it
     private SKBitmap? Bitmap;
 
     private RenderTexture? Texture;
     private Shader? Shader;
-    private TextureCodec DecodeFlags;
     private Vector2 UvScale = Vector2.One;
+
+    /// <summary>Codec flags that can be toggled, as single bits.</summary>
+    private static readonly TextureCodec[] CodecFlags = [.. Enum.GetValues<TextureCodec>().Where(static flag => flag is not (TextureCodec.None or TextureCodec.Auto) && (flag & (flag - 1)) == 0)];
+    private static readonly string[] CodecFlagNames = [.. CodecFlags.Select(static flag => Enum.GetName(flag)!)];
+
+    // Decoded on the CPU like images, with codec flags only the CPU decoder applies
+    private const TextureCodec SoftwareDecodeOnlyFlags = TextureCodec.ForceLDR;
+
+    private TextureCodec DecodeFlags;
+    private bool SoftwareDecode;
+    private readonly bool ForceSoftwareDecode;
+    private bool ShowTiling;
+    private string ZoomText = string.Empty;
+    private float ZoomTextScale;
     private bool LoggedFirstFrame;
 
     public TextureView(RenderThread thread, Resource resource) : base(thread)
@@ -147,6 +167,9 @@ internal sealed partial class TextureView : RenderView
         }
 
         ChannelIndex = Array.IndexOf(ChannelOptions, (GetDefaultChannels(resource, data, preview: false), ChannelSplitting.None));
+        DecodeFlags = data.RetrieveCodecFromResourceEditInfo();
+        ForceSoftwareDecode = data.IsRawAnyImage;
+        SoftwareDecode = ForceSoftwareDecode;
         var info = new List<(string, string)>
         {
             ("Size", MipNames[0]),
@@ -236,7 +259,25 @@ internal sealed partial class TextureView : RenderView
                 changed |= Sidebar.Slider(ui, "Depth", DepthNames[DepthIndex], ref DepthIndex, Depth);
             }
 
-            if (IsCube)
+            if (Resource?.DataBlock is Texture && !ForceSoftwareDecode && Sidebar.Checkbox(ui, "Software decode", ref SoftwareDecode))
+            {
+                // Software decoding makes a single 2D image, so cubemaps show one face
+                if (SoftwareDecode && IsCube)
+                {
+                    Projection = (int)CubemapProjection.None;
+                }
+
+                Fit();
+                changed = true;
+            }
+
+            if (Sidebar.Checkbox(ui, "Show UV Tiling", ref ShowTiling))
+            {
+                Fit();
+                changed = true;
+            }
+
+            if (IsCube && !SoftwareDecode)
             {
                 if (Sidebar.Dropdown(ui, "Projection type", ProjectionNames, ref Projection, ref ProjectionOpen))
                 {
@@ -251,14 +292,69 @@ internal sealed partial class TextureView : RenderView
                 }
             }
 
+            if (IsCube && SoftwareDecode)
+            {
+                changed |= Sidebar.Dropdown(ui, "Cube face", CubeFaceNames, ref CubeFace, ref CubeFaceOpen);
+            }
+
+            BuildZoom(ui);
+
             if (changed)
             {
                 Invalidate();
             }
         }
 
+        if (Resource?.DataBlock is Texture)
+        {
+            BuildDecodeFlags(ui);
+        }
+
         BuildSpriteSheet(ui);
         BuildSave(ui);
+    }
+
+    private void BuildZoom(Ui ui)
+    {
+        if (ZoomTextScale != Scale)
+        {
+            ZoomTextScale = Scale;
+            ZoomText = string.Create(CultureInfo.InvariantCulture, $"{Scale * 100:0.0}%");
+        }
+
+        Sidebar.Info(ui, "Zoom", ZoomText);
+
+        if (Sidebar.Button(ui, "Reset zoom"))
+        {
+            ResetZoom();
+        }
+    }
+
+    private void ResetZoom()
+    {
+        Fitted = true;
+        Fit();
+        Invalidate();
+    }
+
+    /// <summary>Codec flags applied when decoding, read from the texture's edit info and changeable here.</summary>
+    private void BuildDecodeFlags(Ui ui)
+    {
+        using var section = Sidebar.Section(ui, "TEXTURE CONVERSION");
+
+        for (var i = 0; i < CodecFlags.Length; i++)
+        {
+            var flag = CodecFlags[i];
+            var set = (DecodeFlags & flag) != 0;
+
+            using var id = ui.PushId(i);
+
+            if (Sidebar.Checkbox(ui, CodecFlagNames[i], ref set))
+            {
+                DecodeFlags ^= flag;
+                Invalidate();
+            }
+        }
     }
 
     /// <summary>Size of the image laid out for display, with split channels side by side along its shorter axis.</summary>
@@ -276,6 +372,18 @@ internal sealed partial class TextureView : RenderView
             else if (Projection == (int)CubemapProjection.Cubic)
             {
                 size *= new Vector2(4, 3);
+            }
+
+            // Tiling shows the image twice along each axis
+            if (ShowTiling)
+            {
+                size *= 2;
+                count = Math.Max(count, 2);
+            }
+
+            if (count == 1)
+            {
+                return size;
             }
 
             if (size.X > size.Y)
@@ -338,9 +446,35 @@ internal sealed partial class TextureView : RenderView
             changed = true;
         }
 
-        if (node.OnHover() && ui.Input.WheelY != 0)
+        var wheel = node.OnHover() ? ui.Input.WheelY : 0;
+
+        if (!ui.TextFocused && node.OnHover())
         {
-            var scale = Math.Clamp(Scale * MathF.Pow(ZoomStep, ui.Input.WheelY), MinScale, MaxScale);
+            // Keys zoom about the middle of the view
+            if (ui.Input.CtrlPressed(UiKey.Plus))
+            {
+                wheel = 1;
+                mouse = size / 2;
+            }
+            else if (ui.Input.CtrlPressed(UiKey.Minus))
+            {
+                wheel = -1;
+                mouse = size / 2;
+            }
+            else if (ui.Input.CtrlPressed(UiKey.Zero))
+            {
+                Fitted = true;
+                changed = true;
+            }
+            else if (ui.Input.CtrlPressed(UiKey.S) && Resource?.DataBlock is not PostProcessing)
+            {
+                SaveToDisk(ui);
+            }
+        }
+
+        if (wheel != 0)
+        {
+            var scale = Math.Clamp(Scale * MathF.Pow(ZoomStep, wheel), MinScale, MaxScale);
 
             // Keep the image pixel under the cursor in place
             Position = ((mouse + Position) / Scale * scale) - mouse;
@@ -386,8 +520,6 @@ internal sealed partial class TextureView : RenderView
             {
                 UvScale = ImageSize / new Vector2(Texture.Width, Texture.Height);
             }
-
-            DecodeFlags = data.RetrieveCodecFromResourceEditInfo();
         }
 
         Shader = context.ShaderLoader.LoadShader("texture_decode", (GetTextureTypeDefine(Texture.Target), 1));
@@ -428,6 +560,9 @@ internal sealed partial class TextureView : RenderView
         RenderDepth = DepthIndex;
         RenderCubeFace = CubeFace;
         RenderProjection = (CubemapProjection)Projection;
+        RenderSoftwareDecode = SoftwareDecode;
+        RenderTiling = ShowTiling;
+        RenderDecodeFlags = DecodeFlags;
         SnapshotSprites();
         RenderLinear = FilteringIndex == 1;
     }
@@ -437,6 +572,7 @@ internal sealed partial class TextureView : RenderView
         var start = Stopwatch.GetTimestamp();
 
         SavePending(context);
+        UploadForDecodeMode(context);
 
         var texture = Texture!;
 
@@ -454,14 +590,60 @@ internal sealed partial class TextureView : RenderView
             }
         }
 
+        if (AppliedTiling != RenderTiling)
+        {
+            AppliedTiling = RenderTiling;
+            texture.SetWrapMode(RenderTiling ? RsTextureAddressMode.Wrap : RsTextureAddressMode.Clamp);
+        }
+
         target.BindAndClear();
-        DrawImage(context, target, RenderPosition, RenderScale, capture: false, DecodeFlags);
+        DrawImage(context, target, RenderPosition, RenderScale, capture: false, RenderDecodeFlags);
 
         if (!LoggedFirstFrame)
         {
             LoggedFirstFrame = true;
             Thread.Log("first texture frame submitted (includes shader link)", start);
         }
+    }
+
+    /// <summary>Uploads the texture again when software decoding was turned on or off, or decodes another part of it.</summary>
+    private void UploadForDecodeMode(RendererContext context)
+    {
+        if (Resource?.DataBlock is not Texture data)
+        {
+            return;
+        }
+
+        (int, int, int, TextureCodec)? wanted = null;
+
+        if (RenderSoftwareDecode)
+        {
+            wanted = (RenderMip, RenderDepth, RenderCubeFace, RenderDecodeFlags & SoftwareDecodeOnlyFlags);
+        }
+
+        if (wanted == UploadedSoftware)
+        {
+            return;
+        }
+
+        Texture?.Delete();
+        AppliedLinear = null;
+        AppliedTiling = null;
+        UploadedSoftware = wanted;
+
+        if (wanted is var (mip, depth, face, flags))
+        {
+            using var bitmap = data.GenerateBitmap((uint)depth, (Texture.CubemapFace)face, (uint)mip, flags);
+            Texture = MaterialLoader.LoadBitmapTexture(bitmap);
+            UvScale = Vector2.One;
+        }
+        else
+        {
+            Texture = context.MaterialLoader.LoadTexture(Resource);
+            UvScale = Texture.Width == data.Width && Texture.Height == data.Height ? ImageSize / new Vector2(Texture.Width, Texture.Height) : Vector2.One;
+        }
+
+        Shader = context.ShaderLoader.LoadShader("texture_decode", (GetTextureTypeDefine(Texture.Target), 1));
     }
 
     /// <summary>Draws the image as the view shows it, or for <paramref name="capture"/> at its full size without the checkerboard.</summary>
@@ -489,13 +671,15 @@ internal sealed partial class TextureView : RenderView
         shader.SetUniform("g_vViewportPosition", position);
         shader.SetUniform("g_flScale", scale);
         shader.SetTexture("g_tInputTexture", texture);
+        // A software decoded texture holds only the selected mip, slice and face
+        var software = UploadedSoftware != null;
         shader.SetUniform("g_vInputTextureSize", new Vector4(ImageSize.X, ImageSize.Y, texture.Depth, texture.NumMipLevels));
         shader.SetUniform("g_vTextureUvScale", UvScale);
-        shader.SetUniform("g_nSelectedMip", RenderMip);
-        shader.SetUniform("g_nSelectedDepth", RenderDepth);
-        shader.SetUniform("g_nSelectedCubeFace", RenderCubeFace);
+        shader.SetUniform("g_nSelectedMip", software ? 0 : RenderMip);
+        shader.SetUniform("g_nSelectedDepth", software ? 0 : RenderDepth);
+        shader.SetUniform("g_nSelectedCubeFace", software ? 0 : RenderCubeFace);
         shader.SetUniform("g_nSelectedChannels", RenderChannels.PackedValue);
-        shader.SetUniform("g_bVisualizeTiling", false);
+        shader.SetUniform("g_bVisualizeTiling", RenderTiling);
         shader.SetUniform("g_nChannelSplitMode", (int)RenderSplit);
         shader.SetUniform("g_nCubemapProjectionType", (int)RenderProjection);
         shader.SetUniform("g_nSpriteSheetMode", (int)spriteDisplay);

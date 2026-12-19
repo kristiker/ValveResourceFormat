@@ -278,6 +278,11 @@ internal abstract partial class SceneView
             ShowVisDebugFlag = ShowVisDebug;
         }
 
+        if (HasPhysicsWorld && Sidebar.Checkbox(ui, "Debug Physics Traces", ref ShowPhysicsTraces))
+        {
+            ShowPhysicsTracesFlag = ShowPhysicsTraces;
+        }
+
         if (Sidebar.Checkbox(ui, "Debug Sound Sources", ref ShowSoundDebug))
         {
             var show = ShowSoundDebug;
@@ -299,6 +304,12 @@ internal abstract partial class SceneView
     /// <summary>Whether the scene has voxel visibility for the vis debug text, published once loaded.</summary>
     private volatile bool HasVoxelVisibility;
 
+    /// <summary>Whether the scene has physics to trace against, published once loaded.</summary>
+    private volatile bool HasPhysicsWorld;
+
+    private bool ShowPhysicsTraces;
+    private volatile bool ShowPhysicsTracesFlag;
+
     /// <summary>Starts collecting the counters the chosen performance display shows, on the render thread.</summary>
     private void BeginPerfFrame()
     {
@@ -308,6 +319,7 @@ internal abstract partial class SceneView
         Renderer.PerfStats.Allocations.Capture = perf == PerfDisplay.Allocations;
         Renderer.PerfStats.MarkFrameBegin();
         HasVoxelVisibility = Scene.VoxelVisibility != null;
+        HasPhysicsWorld = !Renderer.EntitySystem.PhysicsWorld.IsEmpty;
     }
 
     private void ApplyCubemapColors()

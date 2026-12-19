@@ -716,6 +716,12 @@ internal abstract partial class SceneView : RenderView
         }
 
         OverlayContext.Reset();
+
+        if (ShowPhysicsTracesFlag && !Renderer.EntitySystem.PhysicsWorld.IsEmpty)
+        {
+            PhysicsTraceDebugRenderer.Draw(OverlayContext, Renderer.EntitySystem.PhysicsWorld, PlayerInput, Renderer.Camera);
+        }
+
         UpdateOverlayShapes(OverlayContext);
 
         var toolsPass = ToolsPass!;
