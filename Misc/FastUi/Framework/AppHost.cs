@@ -795,6 +795,16 @@ internal static unsafe class AppHost
 
         public bool IsFullscreen => Windowed != null;
 
+        public void Activate()
+        {
+            if (GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Iconified))
+            {
+                GLFW.RestoreWindow(MainWindow);
+            }
+
+            GLFW.FocusWindow(MainWindow);
+        }
+
         public void SetFullscreen(bool fullscreen)
         {
             if (fullscreen == IsFullscreen)

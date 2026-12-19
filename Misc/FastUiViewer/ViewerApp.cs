@@ -313,6 +313,7 @@ internal sealed class ViewerApp : UiApp
         Sidebar.SmallFont = SmallFont;
         Sidebar.BodyFont = font;
         Theme.Apply(Theme.WantsLight(AppSettings.Theme));
+        Ipc.Listen(OpenForwarded);
         Icons = new IconSet(font.Atlas);
         Icons.SetLight(Theme.IsLight);
         Sidebar.Icons = Icons;
@@ -329,6 +330,21 @@ internal sealed class ViewerApp : UiApp
         {
             ShowExplorer();
         }
+    }
+
+    /// <summary>Opens the files a later launch handed over, and brings the window to the front.</summary>
+    private void OpenForwarded(string[] paths)
+    {
+        PendingActions.Enqueue(() =>
+        {
+            foreach (var path in paths)
+            {
+                OpenFromDisk(path);
+            }
+
+            Ui!.Window.Activate();
+        });
+        Wake();
     }
 
     public override void Build(Ui ui)

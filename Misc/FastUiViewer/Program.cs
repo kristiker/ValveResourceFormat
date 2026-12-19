@@ -12,6 +12,12 @@ internal static class Program
             return 0;
         }
 
+        // Files opened while the app runs go to its window, as in Source 2 Viewer
+        if (Ipc.AreForwardable(args) && Ipc.TryForwardToExistingInstance(args))
+        {
+            return 0;
+        }
+
         return AppHost.Run(new ViewerApp(), args);
     }
 }

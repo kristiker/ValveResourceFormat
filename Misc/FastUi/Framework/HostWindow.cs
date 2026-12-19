@@ -16,6 +16,9 @@ internal interface IHostWindow
 
     void Close();
 
+    /// <summary>Restores the window if minimized and brings it to the front.</summary>
+    void Activate();
+
     /// <summary>Moves the window with the cursor until the mouse button is released. Call from a press handler.</summary>
     void BeginMove();
 
