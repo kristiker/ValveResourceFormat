@@ -25,7 +25,9 @@ namespace FastUi;
 internal sealed partial class WorldView(RenderThread thread, Package? package, string packagePath, Resource resource) : SceneView(thread, package, packagePath)
 {
     /// <summary>A switch of the World section, read and written on the render thread.</summary>
-    private sealed record Toggle(string Label, Func<Renderer, bool> Get, Action<Renderer, bool> Set, Func<Renderer, bool> Shown);
+    private sealed record Toggle(string Label, Func<Renderer, bool> Get, Action<Renderer, bool> Set, Func<Renderer, bool> Shown, bool NeedsGpuCulling = false);
+
+    private static readonly Toggle GpuCulling = new("GPU Culling", static r => r.Settings.EnableIndirectDraws, static (r, v) => r.Settings.EnableIndirectDraws = v, static _ => true);
 
     private static readonly Toggle[] Toggles =
     [
@@ -35,8 +37,8 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
         new("Color Correction", static r => r.Postprocess.ColorCorrectionEnabled, static (r, v) => r.Postprocess.ColorCorrectionEnabled = v, static _ => true),
         new("PVS Culling", static r => r.Settings.EnablePvsCulling, static (r, v) => r.Settings.EnablePvsCulling = v, static r => r.Scene.VoxelVisibility != null),
         new("Visibility Boxes", static r => r.Settings.EnableVisBoxCulling, static (r, v) => r.Settings.EnableVisBoxCulling = v, static r => r.Scenes.Any(static scene => scene.VisibilityBoxes.Count > 0)),
-        new("GPU Culling", static r => r.Settings.EnableIndirectDraws, static (r, v) => r.Settings.EnableIndirectDraws = v, static _ => true),
-        new("GPU Occlusion Culling", static r => r.Settings.EnableOcclusionCulling, static (r, v) => r.Settings.EnableOcclusionCulling = v, static _ => true),
+        GpuCulling,
+        new("GPU Occlusion Culling", static r => r.Settings.EnableOcclusionCulling, static (r, v) => r.Settings.EnableOcclusionCulling = v, static _ => true, NeedsGpuCulling: true),
         new("Depth Prepass", static r => r.Settings.EnableDepthPrepass, static (r, v) => r.Settings.EnableDepthPrepass = v, static _ => true),
         new("Ambient Occlusion", static r => r.Settings.EnableScreenSpaceAo, static (r, v) => r.Settings.EnableScreenSpaceAo = v, static _ => true),
         new("Barn Lights", static r => r.Settings.EnableBarnLights, static (r, v) => r.Settings.EnableBarnLights = v, static _ => true),
@@ -169,6 +171,11 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
     protected override void LoadScene(GameFileLoader fileLoader)
     {
         InitializeSoundPlayer();
+
+        if (GLEnvironment.SlowMultiDrawIndirect)
+        {
+            Renderer.Settings.EnableIndirectDraws = false;
+        }
 
         var world = resource.DataBlock as World;
         ResourceExtRefList? references = null;
@@ -672,11 +679,14 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
 
         using (Sidebar.Section(ui, "World"))
         {
+            var gpuCulling = choices.Values[Array.IndexOf(choices.Toggles, GpuCulling)];
+
             for (var i = 0; i < choices.Toggles.Length; i++)
             {
                 using var id = ui.PushId(i);
+                var enabled = !choices.Toggles[i].NeedsGpuCulling || gpuCulling;
 
-                if (Sidebar.Checkbox(ui, choices.Toggles[i].Label, ref choices.Values[i]))
+                if (Sidebar.Checkbox(ui, choices.Toggles[i].Label, ref choices.Values[i], enabled))
                 {
                     var toggle = choices.Toggles[i];
                     var value = choices.Values[i];

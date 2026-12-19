@@ -23,6 +23,16 @@ internal sealed class InputState
     public bool MiddleDown;
     public bool MiddlePressed;
     public float WheelY;
+
+    /// <summary>Two-finger pinch since the last frame as a scale factor, 1 when none.</summary>
+    public float GestureZoom = 1;
+
+    /// <summary>Travel of the point between two fingers since the last frame.</summary>
+    public Vector2 GesturePan;
+
+    /// <summary>Point between the two fingers of the last gesture.</summary>
+    public Vector2 GestureCenter;
+
     public bool Ctrl;
     public bool Shift;
     public bool Alt;
@@ -57,6 +67,8 @@ internal sealed class InputState
         DoubleClick = false;
         MiddlePressed = false;
         WheelY = 0;
+        GestureZoom = 1;
+        GesturePan = Vector2.Zero;
         Keys.Clear();
         Typed.Clear();
         Dropped.Clear();

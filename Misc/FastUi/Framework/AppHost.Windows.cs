@@ -3,7 +3,7 @@ using OpenTK.Windowing.GraphicsLibraryFramework;
 
 namespace FastUi;
 
-/// <summary>Windows integration of the borderless window: system frame behavior, DWM corners and touch input.</summary>
+/// <summary>Windows integration of the borderless window: system frame behavior, DWM corners, touch input and gestures.</summary>
 internal static unsafe partial class AppHost
 {
     private const int StyleIndex = -16;
@@ -39,6 +39,61 @@ internal static unsafe partial class AppHost
         var style = (uint)GetWindowLongPtr(window, StyleIndex);
         _ = SetWindowLongPtr(window, StyleIndex, (nint)(style | SystemFrameStyles));
         _ = SetWindowPos(window, 0, 0, 0, 0, 0, FrameChanged | NoSizeMoveZOrderActivate);
+        EnableTouchGestures(window);
+    }
+
+    private const uint ZoomGesture = 3;
+    private const uint PanGesture = 4;
+
+    /// <summary>Gesture location and finger distance last seen, in client pixels.</summary>
+    private static Vector2 LastGestureLocation;
+    private static float LastGestureDistance;
+
+    /// <summary>Asks for pinch and two-finger pan gestures, leaving one finger to arrive as the mouse.</summary>
+    private static void EnableTouchGestures(nint window)
+    {
+        const uint Want = 1;
+        const uint SingleFingerPanAndInertia = 0x02 | 0x04 | 0x08 | 0x10;
+
+        var configs = stackalloc GestureConfig[2];
+        configs[0] = new GestureConfig { Id = ZoomGesture, Want = Want };
+        configs[1] = new GestureConfig { Id = PanGesture, Want = Want, Block = SingleFingerPanAndInertia };
+        _ = SetGestureConfig(window, 0, 2, configs, (uint)sizeof(GestureConfig));
+    }
+
+    /// <summary>Adds a pinch or two-finger pan to the input; returns false for gestures left to the default handling.</summary>
+    private static bool HandleGesture(nint window, nint gesture)
+    {
+        const uint GestureBegin = 1;
+
+        var info = new GestureInfo { Size = (uint)sizeof(GestureInfo) };
+
+        if (!GetGestureInfo(gesture, &info) || info.Id is not (ZoomGesture or PanGesture))
+        {
+            return false;
+        }
+
+        var point = new Point { X = info.X, Y = info.Y };
+        _ = ScreenToClient(window, &point);
+        var location = new Vector2(point.X, point.Y);
+        var distance = (float)(uint)info.Arguments;
+        var input = Ui.Input;
+
+        if ((info.Flags & GestureBegin) == 0)
+        {
+            input.GesturePan += location - LastGestureLocation;
+
+            if (info.Id == ZoomGesture && LastGestureDistance > 0)
+            {
+                input.GestureZoom *= distance / LastGestureDistance;
+            }
+        }
+
+        LastGestureLocation = location;
+        LastGestureDistance = distance;
+        input.GestureCenter = location;
+        _ = CloseGestureInfoHandle(gesture);
+        return true;
     }
 
     /// <summary>Gives the window the icon embedded in the exe, which GLFW leaves as the system default for the taskbar.</summary>
@@ -71,9 +126,13 @@ internal static unsafe partial class AppHost
     {
         const uint StyleChanging = 0x007C;
         const uint NonClientCalcSize = 0x0083;
+        const uint Gesture = 0x0119;
 
         switch (message)
         {
+            case Gesture when HandleGesture(window, lParam):
+                return 0;
+
             // GLFW rewrites the style when leaving fullscreen, which would drop the frame styles again
             case StyleChanging when wParam == StyleIndex:
                 ((StyleChange*)lParam)->New |= SystemFrameStyles;
@@ -207,6 +266,37 @@ internal static unsafe partial class AppHost
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct Point
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GestureConfig
+    {
+        public uint Id;
+        public uint Want;
+        public uint Block;
+    }
+
+    /// <summary>GESTUREINFO, with the location in screen pixels.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GestureInfo
+    {
+        public uint Size;
+        public uint Flags;
+        public uint Id;
+        public nint Target;
+        public short X;
+        public short Y;
+        public uint Instance;
+        public uint Sequence;
+        public ulong Arguments;
+        public uint ExtraArgumentsSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct MonitorInfo
     {
         public int Size;
@@ -267,6 +357,26 @@ internal static unsafe partial class AppHost
     [LibraryImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static partial short GetAsyncKeyState(int key);
+
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetGestureConfig(nint window, uint reserved, uint count, GestureConfig* configs, uint size);
+
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetGestureInfo(nint gesture, GestureInfo* info);
+
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseGestureInfoHandle(nint gesture);
+
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ScreenToClient(nint window, Point* point);
 
     [LibraryImport("shell32.dll", EntryPoint = "ExtractIconExW", StringMarshalling = StringMarshalling.Utf16)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

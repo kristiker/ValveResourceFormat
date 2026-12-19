@@ -9,6 +9,7 @@ using ValveResourceFormat.Renderer.Materials;
 using ValveResourceFormat.Renderer.Shaders;
 using ValveResourceFormat.ResourceTypes;
 using ValveResourceFormat.TextureDecoders;
+using ValveResourceFormat.Utils;
 
 namespace FastUi;
 
@@ -86,6 +87,10 @@ internal sealed partial class TextureView : RenderView
     private Vector2 Position;
     private float Scale = 1;
     private bool Fitted = true;
+
+    /// <summary>Whether an image smaller than the view was moved off centre, after which it stays where it was left.</summary>
+    private bool MovedFromOrigin;
+
     private bool Dragging;
     private Vector2 LastMouse;
     private Vector2 ViewSize;
@@ -229,25 +234,17 @@ internal sealed partial class TextureView : RenderView
 
     protected override void BuildSidebar(Ui ui)
     {
-        using (ui.Node().ExpandWidth().FlowDir(Axis.Y).Gap(8).Enter())
+        BuildZoom(ui);
+        BuildSave(ui);
+
+        var changed = false;
+
+        using (Sidebar.Section(ui, "Texture"))
         {
             foreach (var (label, value) in InfoRows)
             {
                 Sidebar.Info(ui, label, value);
             }
-        }
-
-        using (Sidebar.Section(ui, "View"))
-        {
-            var changed = Sidebar.Dropdown(ui, "Channels", ChannelNames, ref ChannelIndex, ref ChannelsOpen);
-
-            if (changed)
-            {
-                // Split modes change the size of the laid out image
-                Fit();
-            }
-
-            changed |= Sidebar.Segmented(ui, "Filtering", FilteringNames, ref FilteringIndex);
 
             if (MipCount > 1)
             {
@@ -258,6 +255,35 @@ internal sealed partial class TextureView : RenderView
             {
                 changed |= Sidebar.Slider(ui, "Depth", DepthNames[DepthIndex], ref DepthIndex, Depth);
             }
+
+            if (IsCube && !SoftwareDecode && Sidebar.Dropdown(ui, "Projection type", ProjectionNames, ref Projection, ref ProjectionOpen))
+            {
+                // Projections lay the faces out at a different size
+                Fit();
+                changed = true;
+            }
+
+            if (IsCube && Projection == (int)CubemapProjection.None)
+            {
+                changed |= Sidebar.Dropdown(ui, "Cube face", CubeFaceNames, ref CubeFace, ref CubeFaceOpen);
+            }
+        }
+
+        if (Resource?.DataBlock is Texture)
+        {
+            BuildDecodeFlags(ui);
+        }
+
+        using (Sidebar.Section(ui, "View"))
+        {
+            if (Sidebar.Dropdown(ui, "Channels", ChannelNames, ref ChannelIndex, ref ChannelsOpen))
+            {
+                // Split modes change the size of the laid out image
+                Fit();
+                changed = true;
+            }
+
+            changed |= Sidebar.Segmented(ui, "Sampling", FilteringNames, ref FilteringIndex);
 
             if (Resource?.DataBlock is Texture && !ForceSoftwareDecode && Sidebar.Checkbox(ui, "Software decode", ref SoftwareDecode))
             {
@@ -276,42 +302,14 @@ internal sealed partial class TextureView : RenderView
                 Fit();
                 changed = true;
             }
-
-            if (IsCube && !SoftwareDecode)
-            {
-                if (Sidebar.Dropdown(ui, "Projection type", ProjectionNames, ref Projection, ref ProjectionOpen))
-                {
-                    // Projections lay the faces out at a different size
-                    Fit();
-                    changed = true;
-                }
-
-                if (Projection == (int)CubemapProjection.None)
-                {
-                    changed |= Sidebar.Dropdown(ui, "Cube face", CubeFaceNames, ref CubeFace, ref CubeFaceOpen);
-                }
-            }
-
-            if (IsCube && SoftwareDecode)
-            {
-                changed |= Sidebar.Dropdown(ui, "Cube face", CubeFaceNames, ref CubeFace, ref CubeFaceOpen);
-            }
-
-            BuildZoom(ui);
-
-            if (changed)
-            {
-                Invalidate();
-            }
         }
 
-        if (Resource?.DataBlock is Texture)
+        if (changed)
         {
-            BuildDecodeFlags(ui);
+            Invalidate();
         }
 
         BuildSpriteSheet(ui);
-        BuildSave(ui);
     }
 
     private void BuildZoom(Ui ui)
@@ -409,6 +407,37 @@ internal sealed partial class TextureView : RenderView
         Position = Vector2.Round(((size * Scale) - ViewSize) / 2);
     }
 
+    private bool IsZoomedIn => LayoutSize.X * Scale > ViewSize.X || LayoutSize.Y * Scale > ViewSize.Y;
+
+    /// <summary>
+    /// Keeps a zoomed in image covering the view and a smaller one inside it, centring a smaller one until it was moved.
+    /// </summary>
+    private void ClampPosition()
+    {
+        if (Fitted)
+        {
+            MovedFromOrigin = false;
+            return;
+        }
+
+        var scaled = LayoutSize * Scale;
+
+        if (IsZoomedIn)
+        {
+            MovedFromOrigin = false;
+        }
+        else if (!MovedFromOrigin)
+        {
+            Position = Vector2.Round((scaled - ViewSize) / 2);
+            return;
+        }
+
+        // The far bound is negative on an axis where the image is smaller than the view
+        var x = MathUtils.Clamp(Position.X, 0, scaled.X - ViewSize.X);
+        var y = MathUtils.Clamp(Position.Y, 0, scaled.Y - ViewSize.Y);
+        Position = Vector2.Round(new Vector2(x, y));
+    }
+
     protected override void HandleInput(Ui ui, Node node)
     {
         var rect = node.Rect;
@@ -442,6 +471,7 @@ internal sealed partial class TextureView : RenderView
         {
             Position -= mouse - LastMouse;
             LastMouse = mouse;
+            MovedFromOrigin |= !IsZoomedIn;
             Fitted = false;
             changed = true;
         }
@@ -472,6 +502,23 @@ internal sealed partial class TextureView : RenderView
             }
         }
 
+        var input = ui.Input;
+
+        if ((input.GestureZoom != 1 || input.GesturePan != Vector2.Zero) && rect.Contains(input.GestureCenter.X, input.GestureCenter.Y))
+        {
+            var center = input.GestureCenter - new Vector2(rect.X, rect.Y);
+            var previous = center - input.GesturePan;
+            var scale = Math.Clamp(Scale * input.GestureZoom, MinScale, MaxScale);
+
+            // Keep the image pixel between the fingers under them as they move and spread
+            Position = ((previous + Position) / Scale * scale) - center;
+            Scale = scale;
+            MovedFromOrigin |= input.GesturePan != Vector2.Zero && !IsZoomedIn;
+            Dragging = false;
+            Fitted = false;
+            changed = true;
+        }
+
         if (wheel != 0)
         {
             var scale = Math.Clamp(Scale * MathF.Pow(ZoomStep, wheel), MinScale, MaxScale);
@@ -484,6 +531,10 @@ internal sealed partial class TextureView : RenderView
         }
 
         Fit();
+
+        var unclamped = Position;
+        ClampPosition();
+        changed |= Position != unclamped;
 
         if (changed)
         {
