@@ -1117,6 +1117,7 @@ internal sealed class Ui
             {
                 var extend = FocusKey == box.Key && Input.Shift;
                 FocusKey = box.Key;
+                ActiveKey = box.Key;
                 Caret = CaretAt(font, text, Input.MouseX - textX);
 
                 DragSelecting = !Input.DoubleClick;
