@@ -117,6 +117,7 @@ internal sealed class ViewerApp : UiApp
         Font = font;
         SmallFont = new Font(Font.FindSystemFont(), font.PixelSize - (int)MathF.Round(ui.Scale), font.Atlas);
         SmallFont.Prewarm();
+        Sidebar.SmallFont = SmallFont;
         Icons = new IconSet(font.Atlas);
         Icons.Register("CaptionMinimize", MinimizeSvg);
         Icons.Register("CaptionMaximize", MaximizeSvg);
@@ -154,7 +155,7 @@ internal sealed class ViewerApp : UiApp
 
     private RenderThread StartRenderThread()
     {
-        var thread = new RenderThread(Ui!.Window, Wake);
+        var thread = new RenderThread(Ui!.Window, Wake, Ui.Scale);
         RenderThreads.Add(thread);
         return thread;
     }

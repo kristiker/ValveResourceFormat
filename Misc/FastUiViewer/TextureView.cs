@@ -17,6 +17,9 @@ internal sealed class TextureView : RenderView
     private const float MaxScale = 64;
     private const float ZoomStep = 1.2f;
 
+    /// <summary>Checkerboard cell size, in logical pixels.</summary>
+    private const float CheckerCellSize = 10;
+
     private static readonly string[] ChannelNames = ["RGB", "RGBA", "R", "G", "B", "A"];
     private static readonly ChannelMapping[] ChannelOptions = [ChannelMapping.RGB, ChannelMapping.RGBA, ChannelMapping.R, ChannelMapping.G, ChannelMapping.B, ChannelMapping.A];
     private static readonly string[] FilteringNames = ["Point", "Linear"];
@@ -64,23 +67,35 @@ internal sealed class TextureView : RenderView
 
         for (var i = 0; i < MipCount; i++)
         {
-            MipNames[i] = i.ToString(CultureInfo.InvariantCulture);
+            var width = Math.Max(1, data.ActualWidth >> i);
+            var height = Math.Max(1, data.ActualHeight >> i);
+            MipNames[i] = string.Create(CultureInfo.InvariantCulture, $"{width} x {height}");
         }
 
         ChannelIndex = Math.Max(0, Array.IndexOf(ChannelOptions, GetDefaultChannels(resource, data, preview: false)));
-        InfoRows =
-        [
-            ("Size", string.Create(CultureInfo.InvariantCulture, $"{data.ActualWidth} x {data.ActualHeight}")),
+        var info = new List<(string, string)>
+        {
+            ("Size", MipNames[0]),
             ("Format", data.Format.ToString()),
-            ("Mips", MipNames.Length.ToString(CultureInfo.InvariantCulture)),
-            ("Depth", data.Depth.ToString(CultureInfo.InvariantCulture)),
-            ("Flags", data.Flags.ToString()),
-        ];
+            ("Mip levels", MipCount.ToString(CultureInfo.InvariantCulture)),
+        };
+
+        if (data.Depth > 1)
+        {
+            info.Add(("Depth", data.Depth.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        if (data.Flags != 0)
+        {
+            info.Add(("Flags", data.Flags.ToString()));
+        }
+
+        InfoRows = [.. info];
     }
 
     protected override void BuildSidebar(Ui ui)
     {
-        using (Sidebar.Group(ui, "Texture"))
+        using (Sidebar.Section(ui, "Texture"))
         {
             foreach (var (label, value) in InfoRows)
             {
@@ -88,11 +103,15 @@ internal sealed class TextureView : RenderView
             }
         }
 
-        using (Sidebar.Group(ui, "View"))
+        using (Sidebar.Section(ui, "View"))
         {
             var changed = Sidebar.Segmented(ui, "Channels", ChannelNames, ref ChannelIndex);
             changed |= Sidebar.Segmented(ui, "Filtering", FilteringNames, ref FilteringIndex);
-            changed |= Sidebar.Stepper(ui, "Mip level", MipNames[Mip], ref Mip, 0, MipCount - 1);
+
+            if (MipCount > 1)
+            {
+                changed |= Sidebar.Slider(ui, "Mip level", MipNames[Mip], ref Mip, MipCount);
+            }
 
             if (changed)
             {
@@ -244,6 +263,9 @@ internal sealed class TextureView : RenderView
         shader.SetUniform("g_vViewportSize", new Vector2(target.Width, target.Height));
         shader.SetUniform("g_vCheckerboardTheme", Rgba.ToVector3(Theme.CheckerDark));
         shader.SetUniform("g_vCheckerboardTheme2", Rgba.ToVector3(Theme.CheckerLight));
+        shader.SetUniform("g_flCheckerboardCellSize", MathF.Round(CheckerCellSize * Thread.UiScale));
+        shader.SetUniform("g_bCheckerboardUnderImageOnly", true);
+        shader.SetUniform("g_vViewportBackground", Rgba.ToVector3(Theme.App));
         shader.SetUniform("g_bCapturingScreenshot", false);
         shader.SetUniform("g_vViewportPosition", RenderPosition);
         shader.SetUniform("g_flScale", RenderScale);
