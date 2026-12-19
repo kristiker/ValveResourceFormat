@@ -199,8 +199,18 @@ internal static unsafe class AppHost
 
         var wantsFrame = true;
 
-        while (!GLFW.WindowShouldClose(MainWindow))
+        while (true)
         {
+            if (GLFW.WindowShouldClose(MainWindow))
+            {
+                if (App.CanClose())
+                {
+                    break;
+                }
+
+                GLFW.SetWindowShouldClose(MainWindow, false);
+            }
+
             if (wantsFrame)
             {
                 GLFW.PollEvents();

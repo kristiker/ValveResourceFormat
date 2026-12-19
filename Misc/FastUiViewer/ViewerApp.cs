@@ -41,7 +41,7 @@ internal sealed class ViewerApp : UiApp
 
     private sealed class Tab(string title, string icon, bool isExtensionIcon)
     {
-        public string Title => title;
+        public string Title => Package?.Title ?? title;
         public string Icon => icon;
         public bool IsExtensionIcon => isExtensionIcon;
         public PackageTree? Package { get; init; }
@@ -52,10 +52,15 @@ internal sealed class ViewerApp : UiApp
         public bool IsAbout { get; init; }
         public TextPane? Text { get; init; }
 
-        /// <summary>Package a file tab was opened from, for exporting it.</summary>
-        public PackageTree? SourceTree { get; init; }
+        public ExportView? Export { get; init; }
 
-        public bool IsConsole => Package == null && File == null && Explorer == null && Settings == null && !IsAbout && Text == null;
+        /// <summary>Package a file tab was opened from, for exporting it.</summary>
+        public PackageTree? Owner { get; init; }
+
+        /// <summary>Whether opening a signed package for editing was confirmed or not needed.</summary>
+        public bool CheckedSignature { get; set; }
+
+        public bool IsConsole => Package == null && File == null && Explorer == null && Settings == null && !IsAbout && Text == null && Export == null;
     }
 
     private static readonly (string Keys, string Action)[] KeyHints =
@@ -79,6 +84,10 @@ internal sealed class ViewerApp : UiApp
     private static readonly MenuItem[] FileMenuItems =
     [
         new("Open", "Ctrl+O"),
+        MenuItem.Separator,
+        new("Create VPK"),
+        new("Create VPK from folder"),
+        new("Edit VPK"),
         MenuItem.Separator,
         new("Close all tabs", "Ctrl+Q"),
         new("Exit"),
@@ -134,6 +143,18 @@ internal sealed class ViewerApp : UiApp
 
     /// <summary>Console lines from other threads, moved to the console on the next build.</summary>
     private readonly ConcurrentQueue<string> PendingConsoleLines = new();
+
+    /// <summary>Work handed from other threads to run on the UI thread on the next build.</summary>
+    private readonly ConcurrentQueue<Action> PendingActions = new();
+
+    /// <summary>Closes the window once the saves started by closing it are done.</summary>
+    private bool CloseWhenSaved;
+
+    /// <summary>
+    /// Packages of closed tabs, which file tabs and render threads may still read. They keep their file open until
+    /// collected, so saving over that file disposes them first.
+    /// </summary>
+    private readonly List<(string Path, WeakReference<Package> Package)> ClosedPackages = [];
     private Font Font = null!;
     private Font SmallFont = null!;
     private string? StartFolder;
@@ -165,7 +186,7 @@ internal sealed class ViewerApp : UiApp
             return false;
         }
 
-        return (tab.Explorer == null || tab.Explorer.IsReady) && (tab.File == null || tab.File.IsReady) && (tab.View == null || tab.View.IsReady) && (tab.Text == null || tab.Text.IsReady);
+        return (tab.Explorer == null || tab.Explorer.IsReady) && (tab.File == null || tab.File.IsReady) && (tab.View == null || tab.View.IsReady) && (tab.Text == null || tab.Text.IsReady) && (tab.Export == null || tab.Export.IsReady);
     }
 
     public override void Prepare(IReadOnlyList<string> args, Action wake)
@@ -236,6 +257,12 @@ internal sealed class ViewerApp : UiApp
 
     public override void Build(Ui ui)
     {
+        // The window is only attached to the UI after Initialize
+        if (MessageDialog.Owner == 0)
+        {
+            MessageDialog.Owner = ui.Window.NativeHandle;
+        }
+
         ui.SetFont(Font);
         ui.SetTextColor(Theme.Contrast);
         ui.CurrentNode.FlowDir(Axis.Y);
@@ -265,9 +292,26 @@ internal sealed class ViewerApp : UiApp
                 ShowOpenDialog(ui);
                 break;
             case 2:
-                CloseTabs(1, Tabs.Count);
+                CreatePackageEditor(null);
                 break;
             case 3:
+                if (FileDialog.PickFolders(ui.Window.NativeHandle, "Choose which folder to pack into a VPK", multiple: false) is [var folder])
+                {
+                    CreatePackageEditor(folder);
+                }
+
+                break;
+            case 4:
+                if (FileDialog.OpenPackage(ui.Window.NativeHandle) is { } packagePath)
+                {
+                    OpenPackageEditor(packagePath, Tabs.Count);
+                }
+
+                break;
+            case 6:
+                CloseTabs(1, Tabs.Count);
+                break;
+            case 7:
                 ui.Window.Close();
                 break;
         }
@@ -294,7 +338,7 @@ internal sealed class ViewerApp : UiApp
             return scene.Muted ? MutedTabMenuItems : SoundTabMenuItems;
         }
 
-        return tab.SourceTree != null ? FileTabMenuItems : TabMenuItems;
+        return tab.Owner != null ? FileTabMenuItems : TabMenuItems;
     }
 
     private void HandleTabMenu(Ui ui, string label, int index)
@@ -304,7 +348,7 @@ internal sealed class ViewerApp : UiApp
         switch (label)
         {
             case "Close tab":
-                CloseTab(index);
+                RequestCloseTab(index);
                 break;
             case "Close all other tabs":
                 CloseTabs(index + 1, Tabs.Count);
@@ -323,10 +367,10 @@ internal sealed class ViewerApp : UiApp
                 ui.Window.SetClipboard(TabPath(tab));
                 break;
             case "Export as is":
-                ExportEntry(tab.SourceTree!, tab.File!.Entry!, false);
+                ExportEntry(tab.Owner!, tab.File!.Entry!, false);
                 break;
             case "Decompile & export":
-                ExportEntry(tab.SourceTree!, tab.File!.Entry!, true);
+                ExportEntry(tab.Owner!, tab.File!.Entry!, true);
                 break;
             case "Mute tab" or "Unmute tab":
                 var scene = (SceneView)tab.File!.Viewer!;
@@ -357,7 +401,7 @@ internal sealed class ViewerApp : UiApp
         }
         else if (input.CtrlPressed(UiKey.W) && SelectedTab > 0)
         {
-            CloseTab(SelectedTab);
+            RequestCloseTab(SelectedTab);
         }
         else if (input.CtrlPressed(UiKey.Q))
         {
@@ -415,6 +459,42 @@ internal sealed class ViewerApp : UiApp
         {
             ConsoleLines.Add($"Failed to open {entry.GetFullPath()}: {e.Message}");
             SelectedTab = 0;
+        }
+    }
+
+    /// <summary>Opens a tab to export the files of a folder and its subfolders.</summary>
+    private void ExportFolder(PackageTree package, PackageFolder folder, bool decompile)
+    {
+        var entries = new List<PackageEntry>();
+        CollectFiles(folder, entries);
+
+        if (entries.Count == 0)
+        {
+            ConsoleLines.Add("There are no files to export in " + folder.FullPath);
+            SelectedTab = 0;
+            return;
+        }
+
+        var name = folder.Parent == null ? Path.GetFileName(package.Path) : folder.FullPath;
+        var verb = decompile ? "Decompile & export" : "Export";
+        var title = string.Create(CultureInfo.InvariantCulture, $"{verb} {name} ({entries.Count} files)");
+        var export = new FolderExport(package.Package!, package.Path, entries, decompile, Wake);
+        var view = new ExportView(export, title)
+        {
+            PickFolder = () => FileDialog.PickFolders(Ui!.Window.NativeHandle, "Choose which folder to extract files to", multiple: false)?[0],
+        };
+
+        Tabs.Add(new Tab(verb, "Export", isExtensionIcon: false) { Export = view });
+        SelectedTab = Tabs.Count - 1;
+    }
+
+    private static void CollectFiles(PackageFolder folder, List<PackageEntry> entries)
+    {
+        entries.AddRange(folder.Files);
+
+        foreach (var child in folder.Folders)
+        {
+            CollectFiles(child, entries);
         }
     }
 
@@ -530,7 +610,7 @@ internal sealed class ViewerApp : UiApp
     {
         for (var i = end - 1; i >= Math.Max(start, 1); i--)
         {
-            CloseTab(i);
+            RequestCloseTab(i);
         }
     }
 
@@ -560,6 +640,11 @@ internal sealed class ViewerApp : UiApp
         while (PendingConsoleLines.TryDequeue(out var line))
         {
             ConsoleLines.Add(line);
+        }
+
+        while (PendingActions.TryDequeue(out var action))
+        {
+            action();
         }
 
         for (var i = RenderThreads.Count - 1; i >= 0; i--)
@@ -741,7 +826,7 @@ internal sealed class ViewerApp : UiApp
 
             if (close.OnClick())
             {
-                CloseTab(i);
+                RequestCloseTab(i);
                 return;
             }
         }
@@ -764,7 +849,14 @@ internal sealed class ViewerApp : UiApp
     /// <summary>Opens the compiled file of a path named in a resource, if the package has it.</summary>
     private void OpenPath(PackageTree package, string path)
     {
-        var compiled = path.EndsWith("_c", StringComparison.Ordinal) ? path : path + "_c";
+        if (VpkLink.IsVpkLink(path))
+        {
+            OpenFromDisk(path);
+            return;
+        }
+
+        // References name source files, shaders name their files as they are
+        var compiled = path.EndsWith(".vcs", StringComparison.Ordinal) || path.EndsWith("_c", StringComparison.Ordinal) ? path : path + "_c";
 
         if (package.Package!.FindEntry(compiled) is { } entry)
         {
@@ -782,8 +874,7 @@ internal sealed class ViewerApp : UiApp
         }
         else if (foundPackage is not null and not NestedPackage && foundEntry != null)
         {
-            var packagePath = foundPackage.FileName + (foundPackage.IsDirVPK ? "_dir.vpk" : ".vpk");
-            OpenFromDisk(VpkLink.Create([packagePath, foundEntry.GetFullPath()]));
+            OpenFromDisk(VpkLink.Create([PackageTree.FilePath(foundPackage), foundEntry.GetFullPath()]));
         }
         else
         {
@@ -805,7 +896,7 @@ internal sealed class ViewerApp : UiApp
                 CreateImageViewer = bitmap => CreateImageViewer(bitmap, null),
                 CreateNavViewer = nav => CreateNavViewer(nav, package.Package, package.Path, inTab: true),
             };
-            Tabs.Add(new Tab(entry.GetFileName(), entry.TypeName, isExtensionIcon: true) { File = file, SourceTree = package });
+            Tabs.Add(new Tab(entry.GetFileName(), entry.TypeName, isExtensionIcon: true) { File = file, Owner = package });
             index = Tabs.Count - 1;
         }
 
@@ -923,7 +1014,7 @@ internal sealed class ViewerApp : UiApp
             ResourceType.ParticleSnapshot when resource.GetBlockByType(BlockType.SNAP) is ParticleSnapshot snapshot && SnapshotParticleSystem.CanPreview(snapshot)
                 => new ParticleView(TakeRenderThread(), vpk, path, SnapshotParticleSystem.Create(snapshot), snapshot),
             ResourceType.Material when resource.DataBlock is Material { ShaderName: "sky.vfx" } => new SkyboxView(TakeRenderThread(), vpk, path, resource),
-            ResourceType.Material => new MaterialView(TakeRenderThread(), vpk, path, resource),
+            ResourceType.Material => new MaterialView(TakeRenderThread(), vpk, path, resource) { OpenFile = openFile },
             ResourceType.PhysicsCollisionMesh when resource.DataBlock is PhysAggregateData physics => new PhysicsView(TakeRenderThread(), vpk, path, physics, resource.FileName!),
             ResourceType.WorldNode when resource.DataBlock is WorldNode node => new WorldNodeView(TakeRenderThread(), vpk, path, node, resource.ExternalReferences),
             ResourceType.NmClip or ResourceType.NmSkeleton => new AnimationView(TakeRenderThread(), vpk, path, resource),
@@ -949,12 +1040,356 @@ internal sealed class ViewerApp : UiApp
     {
         Tabs[index].File?.Dispose();
         Tabs[index].View?.Dispose();
+        Tabs[index].Export?.Dispose();
+
+        if (Tabs[index].Package is { Package: { } package } tree)
+        {
+            ClosedPackages.RemoveAll(static closed => !closed.Package.TryGetTarget(out _));
+            ClosedPackages.Add((tree.Path, new WeakReference<Package>(package)));
+        }
+
         Tabs.RemoveAt(index);
 
         if (SelectedTab >= index)
         {
             SelectedTab = Math.Max(0, SelectedTab - 1);
         }
+    }
+
+    /// <summary>Closes a tab, asking first to save the changes of an edited package; busy packages are left open.</summary>
+    private void RequestCloseTab(int index)
+    {
+        var tab = Tabs[index];
+
+        if (tab.Package is { } package && (package.IsSaving || tab.View?.IsBusy == true))
+        {
+            return;
+        }
+
+        if (tab.Package is not { HasUnsavedChanges: true } edited)
+        {
+            CloseTab(index);
+            return;
+        }
+
+        SelectedTab = index;
+
+        switch (AskToSave(edited))
+        {
+            case DialogAnswer.No:
+                CloseTab(index);
+                break;
+            case DialogAnswer.Yes:
+                SavePackage(edited, saveAs: false, closeAfter: true);
+                break;
+        }
+    }
+
+    private static DialogAnswer AskToSave(PackageTree package)
+    {
+        var name = package.FileOnDisk != null ? Path.GetFileName(package.Path) : "the new VPK";
+        return MessageDialog.AskYesNoCancel($"Save changes to {name}?", "Unsaved changes");
+    }
+
+    /// <summary>Asks to save the changes of every edited package; saving closes the window once all saves are done.</summary>
+    public override bool CanClose()
+    {
+        var saving = false;
+        var discarded = new List<PackageTree>();
+
+        for (var i = Tabs.Count - 1; i > 0; i--)
+        {
+            var package = Tabs[i].Package;
+
+            if (package is { IsSaving: true })
+            {
+                saving = true;
+                continue;
+            }
+
+            if (package is not { HasUnsavedChanges: true })
+            {
+                continue;
+            }
+
+            SelectedTab = i;
+
+            switch (AskToSave(package))
+            {
+                case DialogAnswer.Cancel:
+                    CloseWhenSaved = false;
+                    return false;
+                case DialogAnswer.Yes:
+                    if (!SavePackage(package, saveAs: false, closeAfter: true))
+                    {
+                        CloseWhenSaved = false;
+                        return false;
+                    }
+
+                    saving = true;
+                    break;
+                case DialogAnswer.No:
+                    discarded.Add(package);
+                    break;
+            }
+        }
+
+        // Saves still running ask again when they close the window, which must not ask about these
+        foreach (var package in discarded)
+        {
+            package.HasUnsavedChanges = false;
+        }
+
+        CloseWhenSaved = saving;
+        return !saving;
+    }
+
+    /// <summary>Opens a package for editing in its own tab at <paramref name="index"/>, closing the other tabs of that file.</summary>
+    private void OpenPackageEditor(string path, int index)
+    {
+        path = Path.GetFullPath(path);
+
+        if (PackageFileNames.TryGetArchiveChunkDirectoryFile(path, out var directoryFile))
+        {
+            path = directoryFile;
+        }
+
+        var openIndex = Tabs.FindIndex(tab => tab.Package is { IsEditing: true } package && string.Equals(package.Path, path, StringComparison.OrdinalIgnoreCase));
+
+        if (openIndex >= 0)
+        {
+            SelectedTab = openIndex;
+            return;
+        }
+
+        if (Tabs.Exists(static tab => tab.Package is { IsSaving: true }))
+        {
+            MessageDialog.Warning("A VPK is being saved, open it again once that is done.", "Failed to open VPK");
+            return;
+        }
+
+        index = CloseTabsUsing(path, null, index);
+        index = Math.Clamp(index, 1, Tabs.Count);
+        Tabs.Insert(index, new Tab(string.Empty, "vpk", isExtensionIcon: true) { Package = PackageTree.Load(path, Wake, editing: true) });
+        SelectedTab = index;
+    }
+
+    /// <summary>Opens a new package for editing, with the files of <paramref name="inputFolder"/> added to its root.</summary>
+    private void CreatePackageEditor(string? inputFolder)
+    {
+        var fileName = "new.vpk";
+
+        if (inputFolder != null)
+        {
+            var folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(inputFolder));
+
+            if (folderName.Length > 0)
+            {
+                fileName = folderName + ".vpk";
+            }
+        }
+
+        var package = PackageTree.CreateNew(fileName);
+        package.PendingFolder = inputFolder;
+        Tabs.Insert(SelectedTab + 1, new Tab(string.Empty, "vpk", isExtensionIcon: true) { Package = package, CheckedSignature = true });
+        SelectedTab++;
+    }
+
+    /// <summary>
+    /// Closes the tabs of the package file at <paramref name="path"/> and of files opened from it or from
+    /// <paramref name="package"/>, without asking to save changes.
+    /// </summary>
+    /// <returns><paramref name="index"/>, moved left for each closed tab before it.</returns>
+    private int CloseTabsUsing(string path, PackageTree? package, int index)
+    {
+        for (var i = Tabs.Count - 1; i > 0; i--)
+        {
+            var tab = Tabs[i];
+            var tabPackage = tab.Package ?? tab.Owner;
+
+            if (tabPackage == null || (tabPackage == package && tab.Package != null))
+            {
+                continue;
+            }
+
+            if (tabPackage != package && !string.Equals(tabPackage.Path, path, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (i < index)
+            {
+                index--;
+            }
+
+            CloseTab(i);
+        }
+
+        return index;
+    }
+
+    /// <summary>
+    /// Writes an edited package on a worker thread, asking for a file first for Save as and for a new package, then opens
+    /// the saved file for editing again, or closes the tab when <paramref name="closeAfter"/> is set.
+    /// </summary>
+    /// <returns>Whether saving started.</returns>
+    private bool SavePackage(PackageTree tree, bool saveAs, bool closeAfter)
+    {
+        var tab = Tabs.Find(tab => tab.Package == tree)!;
+
+        if (tab.View?.IsBusy == true)
+        {
+            MessageDialog.Warning("Files are still being added to this VPK, save it once that is done.", "Failed to save VPK");
+            return false;
+        }
+
+        var package = tree.Package!;
+        var target = tree.FileOnDisk;
+        var splitIntoChunks = package.HasChunkFiles;
+
+        if (saveAs || target == null)
+        {
+            target = FileDialog.SavePackage(Ui!.Window.NativeHandle, Path.GetFileName(tree.Path), ref splitIntoChunks);
+
+            if (target == null)
+            {
+                return false;
+            }
+
+            target = Path.GetFullPath(target);
+            var error = PackageFileNames.GetPackageFileNameError(target, splitIntoChunks);
+
+            if (package.HasChunkFiles && !splitIntoChunks)
+            {
+                error = "A VPK with chunk files can only be saved split into chunk files.";
+            }
+
+            if (error != null)
+            {
+                MessageDialog.Warning(error, "Failed to save VPK");
+                return false;
+            }
+        }
+
+        var requiresRepack = package.RequiresRepack(target);
+
+        if (requiresRepack && !MessageDialog.Confirm("Saving to another file copies all chunk files of this VPK.", "Save VPK"))
+        {
+            return false;
+        }
+
+        foreach (var other in Tabs)
+        {
+            if (other.Package is { HasUnsavedChanges: true } otherPackage && otherPackage != tree && string.Equals(otherPackage.FileOnDisk, target, StringComparison.OrdinalIgnoreCase))
+            {
+                MessageDialog.Warning($"\"{Path.GetFileName(target)}\" has unsaved changes in another tab, save or close it first.", "Failed to save VPK");
+                return false;
+            }
+        }
+
+        CloseTabsUsing(target, tree, 0);
+        var released = TakeClosedPackages(target);
+
+        // The view reads the package, which must not happen while it is written
+        tab.View?.Dispose();
+        tab.View = null;
+        tree.IsSaving = true;
+        ConsoleLines.Add($"Packing to \"{target}\"\u2026");
+
+        var repack = requiresRepack || (splitIntoChunks && !package.HasChunkFiles);
+        var thread = new Thread(() =>
+        {
+            Exception? writeError = null;
+
+            try
+            {
+                // Writing replaces the file, which fails while other packages have it open
+                foreach (var closed in released)
+                {
+                    closed.Dispose();
+                }
+
+                package.Write(target, repack);
+            }
+            catch (Exception e)
+            {
+                writeError = e;
+            }
+
+            PendingActions.Enqueue(() => FinishSave(tab, target, closeAfter, writeError));
+            Wake();
+        })
+        {
+            IsBackground = true,
+            Name = "PackageSave",
+        };
+        thread.Start();
+        return true;
+    }
+
+    /// <summary>Removes the packages of closed tabs that read <paramref name="path"/> from the list and returns them.</summary>
+    private List<Package> TakeClosedPackages(string path)
+    {
+        var packages = new List<Package>();
+
+        for (var i = ClosedPackages.Count - 1; i >= 0; i--)
+        {
+            var (closedPath, reference) = ClosedPackages[i];
+
+            if (!string.Equals(closedPath, path, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            ClosedPackages.RemoveAt(i);
+
+            if (reference.TryGetTarget(out var package))
+            {
+                packages.Add(package);
+            }
+        }
+
+        return packages;
+    }
+
+    private void FinishSave(Tab tab, string target, bool closeAfter, Exception? error)
+    {
+        var tree = tab.Package!;
+        tree.IsSaving = false;
+        var index = Tabs.IndexOf(tab);
+
+        if (error != null)
+        {
+            CloseWhenSaved = false;
+            SelectedTab = index;
+
+            var message = error.Message;
+
+            if (error is IOException or UnauthorizedAccessException)
+            {
+                message += "\n\nIt may be used by another program.";
+            }
+
+            MessageDialog.Error(message, "Failed to save VPK");
+            return;
+        }
+
+        tree.Package!.Dispose();
+        ConsoleLines.Add("Saved " + target);
+
+        if (closeAfter)
+        {
+            CloseTab(index);
+
+            if (CloseWhenSaved && !Tabs.Exists(static other => other.Package is { IsSaving: true }))
+            {
+                Ui!.Window.Close();
+            }
+
+            return;
+        }
+
+        Tabs[index] = new Tab(string.Empty, "vpk", isExtensionIcon: true) { Package = PackageTree.Load(target, Wake, editing: true) };
     }
 
     private void BuildTabContent(Ui ui, Tab tab)
@@ -989,6 +1424,12 @@ internal sealed class ViewerApp : UiApp
             return;
         }
 
+        if (tab.Export != null)
+        {
+            tab.Export.Build(ui);
+            return;
+        }
+
         if (tab.Package == null)
         {
             BuildConsole(ui);
@@ -1010,6 +1451,24 @@ internal sealed class ViewerApp : UiApp
             return;
         }
 
+        if (package.IsSaving)
+        {
+            LoadingText.Build(ui, package.StartedAt, "Saving " + Path.GetFileName(package.Path));
+            return;
+        }
+
+        if (tab.View == null && package.IsEditing && !tab.CheckedSignature)
+        {
+            tab.CheckedSignature = true;
+
+            if (package.Package!.IsSigned && !MessageDialog.Confirm(
+                "This VPK is signed. Saving it writes it without the signature, so games that check signatures will not load it.", "Signed VPK"))
+            {
+                CloseTab(SelectedTab);
+                return;
+            }
+        }
+
         tab.View ??= CreatePackageView(package);
         tab.View.Build(ui);
     }
@@ -1022,6 +1481,7 @@ internal sealed class ViewerApp : UiApp
             GridMode = StartInGrid,
             OpenEntry = entry => OpenEntry(package, entry),
             ExportEntry = (entry, decompile) => ExportEntry(package, entry, decompile),
+            ExportFolder = (folder, decompile) => ExportFolder(package, folder, decompile),
             OpenEntryWithoutViewer = entry => OpenEntry(package, entry, withViewer: false),
             OpenEntryWithDefaultApp = entry => OpenWithDefaultApp(package, entry),
             ShowAssetInfo = entry => ShowText(entry.GetFileName() + " info", "Info", () => AssetInfo.Describe(package.Path, entry)),
@@ -1032,6 +1492,9 @@ internal sealed class ViewerApp : UiApp
                 RefreshExplorers();
             },
             ShowPackageMetadata = () => ShowText(Path.GetFileName(package.Path) + " metadata", "VPKMetadata", () => AssetInfo.DescribePackage(package.Package!, package.Path)),
+            EditPackage = () => OpenPackageEditor(package.Path, Tabs.FindIndex(tab => tab.Package == package)),
+            SavePackage = saveAs => SavePackage(package, saveAs, closeAfter: false),
+            LogLine = ConsoleLines.Add,
             Wake = Wake,
             StartRenderThread = TakeRenderThread,
             CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file), entry, thread), isPreview: true)
@@ -1040,6 +1503,12 @@ internal sealed class ViewerApp : UiApp
                 CreateNavViewer = nav => CreateNavViewer(nav, package.Package, package.Path, inTab: false),
             },
         };
+
+        if (package.PendingFolder is { } pendingFolder)
+        {
+            package.PendingFolder = null;
+            view.AddFilesFromFolder(pendingFolder);
+        }
 
         if (StartFolder != null)
         {

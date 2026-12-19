@@ -2,9 +2,10 @@ using System.Runtime.InteropServices;
 
 namespace FastUi;
 
-/// <summary>The Windows open and save file dialogs.</summary>
+/// <summary>The Windows open and save file dialogs and the folder picker.</summary>
 internal static partial class FileDialog
 {
+    private const int OFN_ALLOWMULTISELECT = 0x200;
     private const int OFN_FILEMUSTEXIST = 0x1000;
     private const int OFN_PATHMUSTEXIST = 0x800;
     private const int OFN_NOCHANGEDIR = 0x8;
@@ -12,9 +13,25 @@ internal static partial class FileDialog
     private const int OFN_OVERWRITEPROMPT = 0x2;
     private const int MaxPath = 32768;
 
+    // Large enough for the folder and names of many files picked at once
+    private const int MaxMultiSelect = 1 << 20;
+
     // Pairs of label and patterns, each ended by a null
     private const string OpenFilter = "Valve files (*.vpk, *_c)\0*.vpk;*_c\0All files (*.*)\0*.*\0\0";
     private const string SaveFilter = "All files (*.*)\0*.*\0\0";
+    private const string PackageFilter = "Valve Pak (*.vpk)\0*.vpk\0\0";
+    private const string SavePackageFilter = "Valve Pak\0*.vpk\0Valve Pak split into chunk files\0*_dir.vpk\0\0";
+
+    private const int FOS_NOCHANGEDIR = 0x8;
+    private const int FOS_PICKFOLDERS = 0x20;
+    private const int FOS_FORCEFILESYSTEM = 0x40;
+    private const int FOS_ALLOWMULTISELECT = 0x200;
+    private const int FOS_PATHMUSTEXIST = 0x800;
+    private const uint SIGDN_FILESYSPATH = 0x80058000;
+    private const int CLSCTX_INPROC_SERVER = 1;
+
+    private static readonly Guid FileOpenDialogClass = new("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7");
+    private static readonly Guid FileOpenDialogInterface = new("D57C7288-D4AD-4768-BE02-9D969532D960");
 
     [StructLayout(LayoutKind.Sequential)]
     private struct OpenFileName
@@ -54,13 +71,39 @@ internal static partial class FileDialog
     [return: MarshalAs(UnmanagedType.Bool)]
     private static unsafe partial bool GetSaveFileName(OpenFileName* info);
 
+    [LibraryImport("ole32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static unsafe partial int CoCreateInstance(Guid* classId, nint outer, int context, Guid* interfaceId, void** instance);
+
+    [LibraryImport("ole32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial void CoTaskMemFree(nint memory);
+
     /// <summary>Asks for a file to open; returns null when cancelled or not on Windows.</summary>
-    public static string? Open(nint owner) => Show(owner, string.Empty, save: false);
+    public static string? Open(nint owner) => Show(owner, string.Empty, OpenFilter, save: false);
+
+    /// <summary>Asks for a package to open.</summary>
+    public static string? OpenPackage(nint owner) => Show(owner, string.Empty, PackageFilter, save: false);
 
     /// <summary>Asks where to save a file, starting with <paramref name="fileName"/>; returns null when cancelled or not on Windows.</summary>
-    public static string? Save(nint owner, string fileName) => Show(owner, fileName, save: true);
+    public static string? Save(nint owner, string fileName) => Show(owner, fileName, SaveFilter, save: true);
 
-    private static unsafe string? Show(nint owner, string fileName, bool save)
+    /// <summary>Asks where to save a package; <paramref name="splitIntoChunks"/> picks the file type and returns the picked one.</summary>
+    public static string? SavePackage(nint owner, string fileName, ref bool splitIntoChunks)
+    {
+        var filterIndex = splitIntoChunks ? 2 : 1;
+        var path = Show(owner, fileName, SavePackageFilter, save: true, "vpk", ref filterIndex);
+        splitIntoChunks = filterIndex == 2;
+        return path;
+    }
+
+    private static string? Show(nint owner, string fileName, string filter, bool save)
+    {
+        var filterIndex = 1;
+        return Show(owner, fileName, filter, save, null, ref filterIndex);
+    }
+
+    private static unsafe string? Show(nint owner, string fileName, string filter, bool save, string? defaultExtension, ref int filterIndex)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -71,22 +114,170 @@ internal static partial class FileDialog
         fileName.CopyTo(buffer);
 
         fixed (char* file = buffer)
-        fixed (char* filter = save ? SaveFilter : OpenFilter)
+        fixed (char* filters = filter)
+        fixed (char* extension = defaultExtension)
         {
             var info = new OpenFileName
             {
                 StructSize = sizeof(OpenFileName),
                 Owner = owner,
-                Filter = (nint)filter,
+                Filter = (nint)filters,
+                FilterIndex = filterIndex,
                 File = (nint)file,
                 MaxFile = MaxPath,
+                DefaultExtension = (nint)extension,
                 Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER,
             };
 
             info.Flags |= save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST;
 
             var accepted = save ? GetSaveFileName(&info) : GetOpenFileName(&info);
+            filterIndex = info.FilterIndex;
             return accepted ? new string(file) : null;
+        }
+    }
+
+    /// <summary>Asks for any number of files to open; returns null when cancelled or not on Windows.</summary>
+    public static unsafe string[]? OpenFiles(nint owner)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        var buffer = new char[MaxMultiSelect];
+
+        fixed (char* file = buffer)
+        fixed (char* filter = SaveFilter)
+        {
+            var info = new OpenFileName
+            {
+                StructSize = sizeof(OpenFileName),
+                Owner = owner,
+                Filter = (nint)filter,
+                FilterIndex = 1,
+                File = (nint)file,
+                MaxFile = MaxMultiSelect,
+                Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT,
+            };
+
+            if (!GetOpenFileName(&info))
+            {
+                return null;
+            }
+        }
+
+        // One file is its full path; several are the folder followed by each name, separated and ended by nulls
+        var parts = new string(buffer, 0, buffer.AsSpan().IndexOf("\0\0")).Split('\0');
+
+        if (parts.Length == 1)
+        {
+            return parts;
+        }
+
+        var files = new string[parts.Length - 1];
+
+        for (var i = 1; i < parts.Length; i++)
+        {
+            files[i - 1] = Path.Combine(parts[0], parts[i]);
+        }
+
+        return files;
+    }
+
+    /// <summary>Asks for folders, several when <paramref name="multiple"/> is set; returns null when cancelled or not on Windows.</summary>
+    public static unsafe string[]? PickFolders(nint owner, string title, bool multiple)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        // IFileOpenDialog is called through its vtable: QueryInterface, AddRef and Release come first
+        void** dialog = null;
+        var classId = FileOpenDialogClass;
+        var interfaceId = FileOpenDialogInterface;
+
+        if (CoCreateInstance(&classId, 0, CLSCTX_INPROC_SERVER, &interfaceId, (void**)&dialog) < 0)
+        {
+            return null;
+        }
+
+        void** results = null;
+
+        try
+        {
+            var vtable = (void**)*dialog;
+            var options = FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR;
+
+            if (multiple)
+            {
+                options |= FOS_ALLOWMULTISELECT;
+            }
+
+            // SetOptions, SetTitle, Show (IModalWindow) and GetResults
+            ((delegate* unmanaged[Stdcall]<void*, int, int>)vtable[9])(dialog, options);
+
+            fixed (char* titleText = title)
+            {
+                ((delegate* unmanaged[Stdcall]<void*, char*, int>)vtable[17])(dialog, titleText);
+            }
+
+            // Show fails with ERROR_CANCELLED when the dialog is closed without picking
+            if (((delegate* unmanaged[Stdcall]<void*, nint, int>)vtable[3])(dialog, owner) < 0
+                || ((delegate* unmanaged[Stdcall]<void*, void***, int>)vtable[27])(dialog, &results) < 0)
+            {
+                return null;
+            }
+
+            return GetPaths(results);
+        }
+        finally
+        {
+            Release(results);
+            Release(dialog);
+        }
+    }
+
+    /// <summary>File system paths of the items of an IShellItemArray.</summary>
+    private static unsafe string[] GetPaths(void** items)
+    {
+        var vtable = (void**)*items;
+        uint count = 0;
+
+        // IShellItemArray.GetCount and GetItemAt
+        ((delegate* unmanaged[Stdcall]<void*, uint*, int>)vtable[7])(items, &count);
+        var paths = new List<string>((int)count);
+
+        for (uint i = 0; i < count; i++)
+        {
+            void** item = null;
+
+            if (((delegate* unmanaged[Stdcall]<void*, uint, void***, int>)vtable[8])(items, i, &item) < 0)
+            {
+                continue;
+            }
+
+            nint name = 0;
+
+            // IShellItem.GetDisplayName
+            if (((delegate* unmanaged[Stdcall]<void*, uint, nint*, int>)((void**)*item)[5])(item, SIGDN_FILESYSPATH, &name) >= 0)
+            {
+                paths.Add(Marshal.PtrToStringUni(name)!);
+                CoTaskMemFree(name);
+            }
+
+            Release(item);
+        }
+
+        return [.. paths];
+    }
+
+    private static unsafe void Release(void** instance)
+    {
+        if (instance != null)
+        {
+            ((delegate* unmanaged[Stdcall]<void*, uint>)((void**)*instance)[2])(instance);
         }
     }
 }

@@ -59,6 +59,9 @@ internal sealed partial class PackageView : IDisposable
         SmallFont = smallFont;
         SelectedFolder = tree.Root;
 
+        // Deleted files are only searched for between the files of chunk files
+        DeletedFilesRecovered = tree.Package?.HasChunkFiles != true;
+
         // Same as the GUI: the package file name with its parent folder
         var parent = Path.GetFileName(Path.GetDirectoryName(tree.Path));
         RootLabel = string.IsNullOrEmpty(parent) ? tree.Root.Name : $"{parent}/{tree.Root.Name}";
@@ -114,6 +117,17 @@ internal sealed partial class PackageView : IDisposable
 
     public void Build(Ui ui)
     {
+        if (Job is { Done: true })
+        {
+            FinishJob();
+        }
+
+        if (Job != null)
+        {
+            BuildJob(ui);
+            return;
+        }
+
         if (Mode == ContentMode.Grid && Previews == null && StartRenderThread != null)
         {
             Previews = new Thumbnails(StartRenderThread(), Tree.Package!, (int)ui.Px(GridIconSizes[^1]));
@@ -126,6 +140,7 @@ internal sealed partial class PackageView : IDisposable
         BuildSplitter(ui);
         BuildContents(ui);
         BuildContextMenus(ui);
+        BuildPrompt(ui);
     }
 
     private void BuildTree(Ui ui)
@@ -134,6 +149,12 @@ internal sealed partial class PackageView : IDisposable
         {
             VisibleRows.Clear();
             AddVisible(Tree.Root);
+
+            if (DeletedRoot != null)
+            {
+                AddVisible(DeletedRoot);
+            }
+
             VisibleRowsDirty = false;
         }
 
@@ -280,10 +301,17 @@ internal sealed partial class PackageView : IDisposable
 
         using var scope = row.Enter();
 
-        if (isRoot)
+        if (folder == Tree.Root)
         {
             ui.Node(TreeIconSize, TreeIconSize).Image(Icons.ForExtension("vpk", (int)ui.Px(TreeIconSize)));
             ui.Text(RootLabel).ExpandWidth();
+            return;
+        }
+
+        if (isRoot)
+        {
+            ui.Node(TreeIconSize, TreeIconSize).Image(Icons.Get("Recover", (int)ui.Px(TreeIconSize)));
+            ui.Text(folder.Name).ExpandWidth();
             return;
         }
 
@@ -440,6 +468,12 @@ internal sealed partial class PackageView : IDisposable
 
         var list = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(4).ScrollY();
 
+        // A press on the empty part of the list acts on the shown folder, as rows take their own presses
+        if (Tree.IsEditing && SearchResults == null && list.OnRightClick())
+        {
+            OpenFolderMenu(ui, SelectedFolder, hasItem: false);
+        }
+
         if (ResetListScroll)
         {
             list.ResetScroll();
@@ -501,7 +535,17 @@ internal sealed partial class PackageView : IDisposable
             return;
         }
 
-        var path = SelectedFolder.Parent == null ? RootLabel : SelectedFolder.FullPath;
+        var path = SelectedFolder.FullPath;
+
+        if (SelectedFolder == Tree.Root)
+        {
+            path = RootLabel;
+        }
+        else if (SelectedFolder.Parent == null)
+        {
+            path = SelectedFolder.Name;
+        }
+
         ui.Text(path).ExpandWidth().TextColor(Theme.ContrastSoft);
     }
 
@@ -649,7 +693,7 @@ internal sealed partial class PackageView : IDisposable
         PreviewThread?.Stop();
     }
 
-    public bool IsReady => !Searching && PendingResult == null && (Previews == null || !Previews.Busy) && (Preview == null || Preview.IsReady);
+    public bool IsReady => Job == null && !Searching && PendingResult == null && (Previews == null || !Previews.Busy) && (Preview == null || Preview.IsReady);
 
     /// <summary>Folder icon for null, otherwise the asset type icon of the entry.</summary>
     private void ItemIcon(Ui ui, PackageEntry? entry, float size)

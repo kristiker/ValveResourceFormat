@@ -23,29 +23,6 @@ internal sealed class MeshView(RenderThread thread, Package? package, string pac
     protected override void LoadScene(GameFileLoader fileLoader) => Scene.Add(new MeshSceneNode(Scene, mesh, 0), false);
 }
 
-/// <summary>A material on a preview quad lit by the default sky.</summary>
-internal sealed class MaterialView(RenderThread thread, Package? package, string packagePath, Resource resource) : SceneView(thread, package, packagePath)
-{
-    private const float QuadSize = 32;
-
-    public override string TabName => "MATERIAL";
-
-    protected override void LoadScene(GameFileLoader fileLoader)
-    {
-        var material = Renderer.RendererContext.MaterialLoader.LoadMaterial(resource);
-        material.Shader.EnsureLoaded();
-        material.IsOverlay = false;
-
-        var quad = MeshSceneNode.CreateMaterialPreviewQuad(Scene, material, new Vector2(QuadSize));
-        quad.Transform *= Matrix4x4.CreateRotationY(float.DegreesToRadians(90f)) * Matrix4x4.CreateRotationX(float.DegreesToRadians(90f));
-        Scene.Add(quad, false);
-    }
-
-    protected override bool ShowsSceneControls => false;
-
-    protected override void PlaceCamera(Camera camera) => camera.FrameObjectFromAngle(Vector3.Zero, 0, QuadSize, QuadSize, float.DegreesToRadians(180f), 0);
-}
-
 /// <summary>A sky material drawn as the background, with nothing culled in.</summary>
 internal sealed class SkyboxView(RenderThread thread, Package? package, string packagePath, Resource resource) : SceneView(thread, package, packagePath)
 {

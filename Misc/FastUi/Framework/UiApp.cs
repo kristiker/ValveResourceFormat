@@ -33,4 +33,7 @@ internal abstract class UiApp
 
     /// <summary>Builds the whole UI for one frame.</summary>
     public abstract void Build(Ui ui);
+
+    /// <summary>Called when the window is asked to close; returning false keeps it open.</summary>
+    public virtual bool CanClose() => true;
 }

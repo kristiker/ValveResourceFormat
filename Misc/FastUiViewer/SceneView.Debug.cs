@@ -200,7 +200,7 @@ internal abstract partial class SceneView
 
             if (changed)
             {
-                var shown = choices.Collision?.CheckedPaths() ?? FrozenSet<string>.Empty;
+                var shown = choices.Collision?.CheckedPaths() ?? [];
                 var opaque = OpaqueCollision;
                 Post(() => ApplyCollision(shown, opaque));
             }

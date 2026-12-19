@@ -1,45 +1,50 @@
+using System.Runtime.InteropServices;
 using ValvePak;
 
 namespace FastUi;
 
-/// <summary>Source 2 Viewer's context menus of package files and folders.</summary>
+/// <summary>Source 2 Viewer's context menus of package files and folders, and of an edited package.</summary>
 internal sealed partial class PackageView
 {
-    private static readonly MenuItem[] FileMenuItems =
-    [
-        new("Open"),
-        new("Open without viewer"),
-        new("Open with default app"),
-        MenuItem.Separator,
-        new("Export as is"),
-        new("Decompile & export"),
-        MenuItem.Separator,
-        new("View asset info"),
-        new("View package metadata"),
-        new("Verify package contents"),
-        MenuItem.Separator,
-        new("Add to bookmarks"),
-        new("Copy name"),
-        new("Copy path"),
-    ];
+    private enum MenuCommand
+    {
+        None,
+        Open,
+        OpenWithoutViewer,
+        OpenWithDefaultApp,
+        Export,
+        ExportFolder,
+        DecompileFolder,
+        Decompile,
+        AssetInfo,
+        PackageMetadata,
+        VerifyPackage,
+        RecoverDeleted,
+        EditPackage,
+        Bookmark,
+        CopyName,
+        CopyPath,
+        SearchInFolder,
+        CreateFolder,
+        AddFolder,
+        AddFiles,
+        Rename,
+        Remove,
+        Save,
+        SaveAs,
+    }
 
-    private static readonly MenuItem[] FolderMenuItems =
-    [
-        new("Search in this folder"),
-        new("View package metadata"),
-        new("Verify package contents"),
-        MenuItem.Separator,
-        new("Copy name"),
-        new("Copy path"),
-    ];
-
-    private readonly PopupMenu FileMenu = new();
-    private readonly PopupMenu FolderMenu = new();
+    private readonly PopupMenu ContextMenu = new();
+    private readonly List<MenuItem> ContextItems = [];
+    private readonly List<MenuCommand> ContextCommands = [];
     private PackageEntry? MenuEntry;
     private PackageFolder? MenuFolder;
 
     /// <summary>Called to save a file, decompiled when the flag is set.</summary>
     public Action<PackageEntry, bool>? ExportEntry { get; init; }
+
+    /// <summary>Called to save the files of a folder, decompiled when the flag is set.</summary>
+    public Action<PackageFolder, bool>? ExportFolder { get; init; }
 
     /// <summary>Called to open a file showing only its blocks and text.</summary>
     public Action<PackageEntry>? OpenEntryWithoutViewer { get; init; }
@@ -59,79 +64,230 @@ internal sealed partial class PackageView
     /// <summary>Called to bookmark a file.</summary>
     public Action<PackageEntry>? BookmarkEntry { get; init; }
 
+    /// <summary>Called to open this package for editing.</summary>
+    public Action? EditPackage { get; init; }
+
+    /// <summary>Called to save the edited package, asking for a file when the flag is set.</summary>
+    public Action<bool>? SavePackage { get; init; }
+
+    /// <summary>Whether this package can be opened for editing: read from a file and not edited already.</summary>
+    private bool CanEdit => !Tree.IsEditing && Tree.FileOnDisk != null && Tree.Package != null;
+
+    private void AddMenuItem(string label, MenuCommand command)
+    {
+        ContextItems.Add(new MenuItem(label));
+        ContextCommands.Add(command);
+    }
+
+    private void AddMenuSeparator()
+    {
+        if (ContextCommands.Count > 0 && ContextCommands[^1] != MenuCommand.None)
+        {
+            ContextItems.Add(MenuItem.Separator);
+            ContextCommands.Add(MenuCommand.None);
+        }
+    }
+
+    private void OpenContextMenu(Ui ui)
+    {
+        ContextMenu.Open(new Vector2(ui.Input.MouseX, ui.Input.MouseY));
+    }
+
     private void OpenFileMenu(Ui ui, PackageEntry entry)
     {
         MenuEntry = entry;
-        FileMenu.Open(new Vector2(ui.Input.MouseX, ui.Input.MouseY));
+        MenuFolder = null;
+        ContextItems.Clear();
+        ContextCommands.Clear();
+
+        if (Tree.IsEditing)
+        {
+            AddEditingItems(isFolder: false, isRoot: false, hasItem: true);
+            OpenContextMenu(ui);
+            return;
+        }
+
+        AddMenuItem("Open", MenuCommand.Open);
+        AddMenuItem("Open without viewer", MenuCommand.OpenWithoutViewer);
+        AddMenuItem("Open with default app", MenuCommand.OpenWithDefaultApp);
+        AddMenuSeparator();
+        AddMenuItem("Export as is", MenuCommand.Export);
+        AddMenuItem("Decompile & export", MenuCommand.Decompile);
+        AddMenuSeparator();
+        AddMenuItem("View asset info", MenuCommand.AssetInfo);
+        AddMenuItem("View package metadata", MenuCommand.PackageMetadata);
+        AddMenuItem("Verify package contents", MenuCommand.VerifyPackage);
+        AddMenuSeparator();
+        AddMenuItem("Add to bookmarks", MenuCommand.Bookmark);
+        AddMenuItem("Copy name", MenuCommand.CopyName);
+        AddMenuItem("Copy path", MenuCommand.CopyPath);
+        OpenContextMenu(ui);
     }
 
-    private void OpenFolderMenu(Ui ui, PackageFolder folder)
+    /// <param name="hasItem">False for a press on the empty part of the list, which acts on the shown folder.</param>
+    private void OpenFolderMenu(Ui ui, PackageFolder folder, bool hasItem = true)
     {
+        MenuEntry = null;
         MenuFolder = folder;
-        FolderMenu.Open(new Vector2(ui.Input.MouseX, ui.Input.MouseY));
+        ContextItems.Clear();
+        ContextCommands.Clear();
+
+        var isRoot = folder == Tree.Root;
+
+        if (Tree.IsEditing)
+        {
+            AddEditingItems(isFolder: true, isRoot, hasItem);
+            OpenContextMenu(ui);
+            return;
+        }
+
+        AddMenuItem("Search in this folder", MenuCommand.SearchInFolder);
+        AddMenuSeparator();
+        AddMenuItem("Export as is", MenuCommand.ExportFolder);
+        AddMenuItem("Decompile & export", MenuCommand.DecompileFolder);
+        AddMenuSeparator();
+        AddMenuItem("View package metadata", MenuCommand.PackageMetadata);
+        AddMenuItem("Verify package contents", MenuCommand.VerifyPackage);
+
+        if (isRoot && !DeletedFilesRecovered)
+        {
+            AddMenuItem("Recover deleted files", MenuCommand.RecoverDeleted);
+        }
+
+        if (isRoot && CanEdit)
+        {
+            AddMenuItem("Edit this VPK", MenuCommand.EditPackage);
+        }
+
+        AddMenuSeparator();
+        AddMenuItem("Copy name", MenuCommand.CopyName);
+        AddMenuItem("Copy path", MenuCommand.CopyPath);
+        OpenContextMenu(ui);
+    }
+
+    private void AddEditingItems(bool isFolder, bool isRoot, bool hasItem)
+    {
+        if (isFolder)
+        {
+            AddMenuItem("Create folder", MenuCommand.CreateFolder);
+            AddMenuItem("Add existing folder", MenuCommand.AddFolder);
+            AddMenuItem("Add existing files", MenuCommand.AddFiles);
+        }
+
+        if (hasItem && !isRoot)
+        {
+            AddMenuItem("Rename", MenuCommand.Rename);
+
+            if (isFolder)
+            {
+                AddMenuItem("Remove this folder", MenuCommand.Remove);
+            }
+            else
+            {
+                AddMenuItem("Remove this file", MenuCommand.Remove);
+            }
+        }
+
+        // Folders of an edited package may hold files not written to it yet, so only files are exported
+        if (hasItem && !isFolder)
+        {
+            AddMenuSeparator();
+            AddMenuItem("Export as is", MenuCommand.Export);
+            AddMenuItem("Decompile & export", MenuCommand.Decompile);
+        }
+
+        AddMenuSeparator();
+        AddMenuItem("Save", MenuCommand.Save);
+        AddMenuItem("Save as", MenuCommand.SaveAs);
     }
 
     private void BuildContextMenus(Ui ui)
     {
-        var entry = MenuEntry;
+        var picked = ContextMenu.Build(ui, CollectionsMarshal.AsSpan(ContextItems));
 
-        switch (FileMenu.Build(ui, FileMenuItems))
+        if (picked < 0)
         {
-            case 0:
-                OpenEntry?.Invoke(entry!);
-                break;
-            case 1:
-                OpenEntryWithoutViewer?.Invoke(entry!);
-                break;
-            case 2:
-                OpenEntryWithDefaultApp?.Invoke(entry!);
-                break;
-            case 4:
-                ExportEntry?.Invoke(entry!, false);
-                break;
-            case 5:
-                ExportEntry?.Invoke(entry!, true);
-                break;
-            case 7:
-                ShowAssetInfo?.Invoke(entry!);
-                break;
-            case 8:
-                ShowPackageMetadata?.Invoke();
-                break;
-            case 9:
-                VerifyPackage?.Invoke();
-                break;
-            case 11:
-                BookmarkEntry?.Invoke(entry!);
-                break;
-            case 12:
-                ui.Window.SetClipboard(entry!.GetFileName());
-                break;
-            case 13:
-                ui.Window.SetClipboard(entry!.GetFullPath());
-                break;
+            return;
         }
 
+        var entry = MenuEntry;
         var folder = MenuFolder;
 
-        switch (FolderMenu.Build(ui, FolderMenuItems))
+        switch (ContextCommands[picked])
         {
-            case 0:
+            case MenuCommand.Open:
+                OpenEntry?.Invoke(entry!);
+                break;
+            case MenuCommand.OpenWithoutViewer:
+                OpenEntryWithoutViewer?.Invoke(entry!);
+                break;
+            case MenuCommand.OpenWithDefaultApp:
+                OpenEntryWithDefaultApp?.Invoke(entry!);
+                break;
+            case MenuCommand.Export:
+                ExportEntry?.Invoke(entry!, false);
+                break;
+            case MenuCommand.ExportFolder:
+                ExportFolder?.Invoke(folder!, false);
+                break;
+            case MenuCommand.DecompileFolder:
+                ExportFolder?.Invoke(folder!, true);
+                break;
+            case MenuCommand.Decompile:
+                ExportEntry?.Invoke(entry!, true);
+                break;
+            case MenuCommand.AssetInfo:
+                ShowAssetInfo?.Invoke(entry!);
+                break;
+            case MenuCommand.PackageMetadata:
+                ShowPackageMetadata?.Invoke();
+                break;
+            case MenuCommand.VerifyPackage:
+                VerifyPackage?.Invoke();
+                break;
+            case MenuCommand.RecoverDeleted:
+                RecoverDeletedFiles();
+                break;
+            case MenuCommand.EditPackage:
+                EditPackage?.Invoke();
+                break;
+            case MenuCommand.Bookmark:
+                BookmarkEntry?.Invoke(entry!);
+                break;
+            case MenuCommand.CopyName:
+                var name = entry?.GetFileName() ?? folder!.Name;
+                ui.Window.SetClipboard(name);
+                break;
+            case MenuCommand.CopyPath:
+                var path = entry?.GetFullPath() ?? folder!.FullPath;
+                ui.Window.SetClipboard(path);
+                break;
+            case MenuCommand.SearchInFolder:
                 SelectFolder(folder!);
                 OnlyInFolder = folder!.Parent != null;
                 ShowFind();
                 break;
-            case 1:
-                ShowPackageMetadata?.Invoke();
+            case MenuCommand.CreateFolder:
+                OpenPrompt("New folder name", string.Empty, PromptAction.CreateFolder, folder!, null);
                 break;
-            case 2:
-                VerifyPackage?.Invoke();
+            case MenuCommand.AddFolder:
+                AddExistingFolders(ui, folder!);
                 break;
-            case 4:
-                ui.Window.SetClipboard(folder!.Name);
+            case MenuCommand.AddFiles:
+                AddExistingFiles(ui, folder!);
                 break;
-            case 5:
-                ui.Window.SetClipboard(folder!.FullPath);
+            case MenuCommand.Rename:
+                var currentName = entry?.GetFileName() ?? folder!.Name;
+                OpenPrompt("New name", currentName, PromptAction.Rename, folder, entry);
+                break;
+            case MenuCommand.Remove:
+                RemoveItem(folder, entry);
+                break;
+            case MenuCommand.Save:
+                SavePackage?.Invoke(false);
+                break;
+            case MenuCommand.SaveAs:
+                SavePackage?.Invoke(true);
                 break;
         }
     }

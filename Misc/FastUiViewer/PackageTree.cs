@@ -44,9 +44,63 @@ internal sealed class PackageFolder
         return folder;
     }
 
+    /// <summary>Follows a folder path below this folder, adding the missing folders when <paramref name="create"/> is set.</summary>
+    public PackageFolder? Walk(ReadOnlySpan<char> path, bool create)
+    {
+        var folder = this;
+
+        foreach (var range in path.Split('/'))
+        {
+            var part = path[range];
+
+            if (part.Length == 0)
+            {
+                continue;
+            }
+
+            if (create)
+            {
+                folder = folder.GetOrAddFolder(part);
+            }
+            else if (!folder.FoldersBySpan.TryGetValue(part, out folder))
+            {
+                return null;
+            }
+        }
+
+        return folder;
+    }
+
+    /// <summary>Adds an entry to the folder of its directory path below this folder.</summary>
+    public void AddFile(PackageEntry entry) => Walk(entry.GetDirectoryPath(), create: true)!.Files.Add(entry);
+
+    public void RemoveFolder(PackageFolder folder)
+    {
+        FoldersByName.Remove(folder.Name);
+        Folders.Remove(folder);
+    }
+
+    /// <summary>Whether this folder is still in the tree, not removed along with itself or a parent.</summary>
+    public bool IsAttached
+    {
+        get
+        {
+            for (var folder = this; folder.Parent != null; folder = folder.Parent)
+            {
+                if (!folder.Parent.FoldersByName.TryGetValue(folder.Name, out var child) || child != folder)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
     /// <summary>Sorts children by name and sums sizes, depth first.</summary>
     public void Finish()
     {
+        items = null;
         Folders.Sort(static (a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
         Files.Sort(static (a, b) => string.Compare(a.GetFileName(), b.GetFileName(), StringComparison.OrdinalIgnoreCase));
         TotalSize = 0;
@@ -120,8 +174,38 @@ internal sealed class PackageTree
 {
     private volatile bool done;
 
+    /// <summary>Full path of the package file, or only a file name for a new package that was never saved.</summary>
     public string Path { get; }
+
+    /// <summary>File a package was read from, which its file name leaves the extension and _dir suffix off.</summary>
+    public static string FilePath(Package package) => package.FileName + (package.IsDirVPK ? "_dir.vpk" : ".vpk");
     public Package? Package { get; private set; }
+
+    /// <summary>Whether the package is opened for editing.</summary>
+    public bool IsEditing { get; }
+
+    /// <summary>Tab title, with a trailing "*" while an edited package has unsaved changes.</summary>
+    public string Title { get; private set; }
+
+    /// <summary>Whether files were added, removed or renamed since the package was opened for editing.</summary>
+    public bool HasUnsavedChanges
+    {
+        get;
+        set
+        {
+            field = value;
+            Title = CreateTitle();
+        }
+    }
+
+    /// <summary>Full path of the package file, or null for a new package that was never saved.</summary>
+    public string? FileOnDisk => System.IO.Path.IsPathRooted(Path) ? Path : null;
+
+    /// <summary>Whether the package is being written by a save; its tab shows only that meanwhile.</summary>
+    public bool IsSaving { get; set; }
+
+    /// <summary>Folder whose files are added to a new package once its tab is shown.</summary>
+    public string? PendingFolder { get; set; }
     public PackageFolder Root { get; }
     public int EntryCount { get; private set; }
     public double LoadMilliseconds { get; private set; }
@@ -137,16 +221,32 @@ internal sealed class PackageTree
     /// <summary>Message shown while loading takes long.</summary>
     public string LoadingLabel { get; }
 
-    private PackageTree(string path)
+    private PackageTree(string path, bool editing)
     {
         Path = path;
+        IsEditing = editing;
         LoadingLabel = "Loading " + System.IO.Path.GetFileName(path);
         Root = new PackageFolder(System.IO.Path.GetFileName(path), null) { Expanded = true };
+        Title = CreateTitle();
     }
 
-    public static PackageTree Load(string path, Action wake)
+    private string CreateTitle()
     {
-        var tree = new PackageTree(path);
+        var name = System.IO.Path.GetFileName(Path);
+
+        if (!IsEditing)
+        {
+            return name;
+        }
+
+        var title = FileOnDisk != null ? "Editing " + name : "New VPK";
+        return HasUnsavedChanges ? title + "*" : title;
+    }
+
+    /// <summary>Starts reading a package file, for editing when <paramref name="editing"/> is set.</summary>
+    public static PackageTree Load(string path, Action wake, bool editing = false)
+    {
+        var tree = new PackageTree(path, editing);
         var thread = new Thread(() => tree.Run(wake))
         {
             IsBackground = true,
@@ -154,6 +254,55 @@ internal sealed class PackageTree
         };
         thread.Start();
         return tree;
+    }
+
+    /// <summary>A new empty package to edit, named <paramref name="fileName"/> until it is saved.</summary>
+    public static PackageTree CreateNew(string fileName)
+    {
+        var package = new Package();
+        package.OptimizeEntriesForBinarySearch();
+
+        var tree = new PackageTree(fileName, editing: true)
+        {
+            Package = package,
+        };
+        tree.done = true;
+        return tree;
+    }
+
+    /// <summary>Adds an entry to the folder tree; call <see cref="PackageFolder.Finish"/> on the root after changes.</summary>
+    public void AddEntry(PackageEntry entry)
+    {
+        Root.AddFile(entry);
+        EntryCount++;
+    }
+
+    /// <summary>Removes an entry from the folder of <paramref name="directoryPath"/>, its directory before a rename.</summary>
+    public void RemoveEntry(PackageEntry entry, string directoryPath)
+    {
+        if (Root.Walk(directoryPath, create: false)?.Files.Remove(entry) == true)
+        {
+            EntryCount--;
+        }
+    }
+
+    /// <summary>Removes a folder with everything in it from the folder tree.</summary>
+    public void RemoveFolder(PackageFolder folder)
+    {
+        folder.Parent!.RemoveFolder(folder);
+        EntryCount -= CountFiles(folder);
+    }
+
+    private static int CountFiles(PackageFolder folder)
+    {
+        var count = folder.Files.Count;
+
+        foreach (var child in folder.Folders)
+        {
+            count += CountFiles(child);
+        }
+
+        return count;
     }
 
     private void Run(Action wake)
@@ -183,23 +332,5 @@ internal sealed class PackageTree
         LoadMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         done = true;
         wake();
-    }
-
-    private void AddEntry(PackageEntry entry)
-    {
-        var folder = Root;
-        var directory = entry.GetDirectoryPath().AsSpan();
-
-        foreach (var range in directory.Split('/'))
-        {
-            var part = directory[range];
-            if (part.Length > 0)
-            {
-                folder = folder.GetOrAddFolder(part);
-            }
-        }
-
-        folder.Files.Add(entry);
-        EntryCount++;
     }
 }
