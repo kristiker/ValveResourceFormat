@@ -84,6 +84,7 @@ internal abstract partial class SceneView : RenderView
     protected UserInput PlayerInput => Input!;
     private readonly ToolsVisibility Tools = new();
     private readonly ToolGeometry OverlayShapes = new();
+    private readonly ToolRenderContext OverlayContext;
     private HammerEntityVisuals? EntityVisuals;
     private SelectionVisuals? SelectionVisuals;
     private ToolsPass? ToolsPass;
@@ -100,6 +101,7 @@ internal abstract partial class SceneView : RenderView
     {
         Package = package;
         PackagePath = packagePath;
+        OverlayContext = new ToolRenderContext(OverlayShapes);
     }
 
     protected Renderer Renderer { get; private set; } = null!;
@@ -341,8 +343,10 @@ internal abstract partial class SceneView : RenderView
 
         var input = ui.Input;
         var mouse = new Vector2(input.MouseX, input.MouseY);
+        var viewMouse = mouse - new Vector2(node.Rect.X, node.Rect.Y);
+        var pressTaken = !Walking && HandlePointer(viewMouse, node.OnHover() && !Looking, node.OnPress(), input.MouseDown);
 
-        if (node.OnPress())
+        if (node.OnPress() && !pressTaken)
         {
             Looking = true;
             LastMouse = mouse;
@@ -438,6 +442,20 @@ internal abstract partial class SceneView : RenderView
 
         Picker?.Request(new PickRequest((int)(mouse.X - rect.X), (int)(mouse.Y - rect.Y), intent, modifiers));
         Invalidate();
+    }
+
+    /// <summary>
+    /// Sees the cursor in view pixels each UI frame, before a left press looks around; returns true to take the press.
+    /// </summary>
+    /// <param name="position">The cursor relative to the view.</param>
+    /// <param name="hovered">Whether the cursor is over the view and not looking around.</param>
+    /// <param name="pressed">Whether the left button went down over the view this frame.</param>
+    /// <param name="down">Whether the left button is held.</param>
+    protected virtual bool HandlePointer(Vector2 position, bool hovered, bool pressed, bool down) => false;
+
+    /// <summary>Draws shapes over the scene in world space, on the render thread once the camera is final.</summary>
+    protected virtual void UpdateOverlayShapes(ToolRenderContext context)
+    {
     }
 
     /// <summary>Moves what the camera follows, on the render thread before the input tick commits the camera.</summary>
@@ -617,6 +635,14 @@ internal abstract partial class SceneView : RenderView
         UpdateSound(camera);
 
         input.LateUpdate(camera);
+
+        if (!OverlayShapes.IsEmpty)
+        {
+            OverlayShapes.Clear();
+        }
+
+        OverlayContext.Reset();
+        UpdateOverlayShapes(OverlayContext);
 
         var toolsPass = ToolsPass!;
         Renderer.ForceResolveSceneDepth = toolsPass.ShowGrid || !Selection.IsEmpty;

@@ -38,11 +38,13 @@ internal sealed partial class ModelView
         }
     }
 
-    /// <summary>Turns root motion on for animations that carry it, after the animation changed.</summary>
+    /// <summary>Turns root motion on for graphs and for animations that carry it, after the animation changed.</summary>
     private void SyncRootMotion()
     {
         var hasRootMotion = Node!.AnimationController.ActiveAnimation?.HasMovementData() ?? false;
-        RootMotionEnabled = hasRootMotion;
+
+        // A graph always moves the model, a clip only when it has motion
+        RootMotionEnabled = PlayingGraph != null || hasRootMotion;
         RootMotionResetPending = true;
         RootMotionAvailable = hasRootMotion;
         RootMotionChanged = true;

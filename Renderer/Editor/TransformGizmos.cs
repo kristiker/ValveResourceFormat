@@ -35,6 +35,9 @@ internal sealed class TransformGizmos
     public Gizmo? HoveredGizmo { get; private set; }
     public Gizmo? ActiveGizmo { get; private set; }
 
+    // Lines of one gizmo at a time, reused so hovering and drawing allocate nothing
+    private readonly List<(int Handle, Vector3 From, Vector3 To)> lines = [];
+
     private int hoveredHandle = NoHandle;
     private int activeHandle = NoHandle;
     private (Vector3 Position, Quaternion Rotation, Vector3 Hit, Vector2 Mouse) dragStart;
@@ -48,7 +51,7 @@ internal sealed class TransformGizmos
 
         foreach (var gizmo in Gizmos)
         {
-            foreach (var (handle, from, to) in Lines(camera, gizmo))
+            foreach (var (handle, from, to) in CollectLines(camera, gizmo))
             {
                 // The centre square gets a head start, so a move along all axes stays reachable where they meet
                 var distance = DistanceToLine(camera, mouse, from, to) - (handle == MoveScreen ? PickDistanceInPixels : 0f);
@@ -124,7 +127,7 @@ internal sealed class TransformGizmos
 
         foreach (var gizmo in Gizmos)
         {
-            foreach (var (handle, from, to) in Lines(camera, gizmo))
+            foreach (var (handle, from, to) in CollectLines(camera, gizmo))
             {
                 var color = gizmo == highlighted && handle == highlightedHandle
                     ? Color32.Yellow
@@ -138,14 +141,16 @@ internal sealed class TransformGizmos
     }
 
     // The lines a gizmo is drawn with and picked by, each with the handle it belongs to
-    private static IEnumerable<(int Handle, Vector3 From, Vector3 To)> Lines(Camera camera, Gizmo gizmo)
+    private List<(int Handle, Vector3 From, Vector3 To)> CollectLines(Camera camera, Gizmo gizmo)
     {
+        lines.Clear();
+
         var center = gizmo.Position;
         var depth = Vector3.Dot(center - camera.Location, camera.Forward);
 
         if (!gizmo.Visible || !gizmo.HasValue || depth <= 0f || camera.WindowSize.Y <= 0f)
         {
-            yield break;
+            return lines;
         }
 
         // World units covering a fixed number of pixels here, so the handles keep their screen size
@@ -153,7 +158,7 @@ internal sealed class TransformGizmos
 
         for (var axis = 0; axis < 3; axis++)
         {
-            yield return (axis, center, center + (Axes[axis] * size));
+            lines.Add((axis, center, center + (Axes[axis] * size)));
 
             if (!gizmo.AllowRotation)
             {
@@ -168,19 +173,18 @@ internal sealed class TransformGizmos
             {
                 var (sin, cos) = MathF.SinCos(i * MathF.Tau / RingSegments);
                 var point = center + (u * cos) + (v * sin);
-                yield return (Rotate + axis, previous, point);
+                lines.Add((Rotate + axis, previous, point));
                 previous = point;
             }
         }
 
         var right = camera.Right * size * 0.06f;
         var up = camera.Up * size * 0.06f;
-        Vector3[] corners = [center - right - up, center + right - up, center + right + up, center - right + up];
-
-        for (var i = 0; i < corners.Length; i++)
-        {
-            yield return (MoveScreen, corners[i], corners[(i + 1) % corners.Length]);
-        }
+        lines.Add((MoveScreen, center - right - up, center + right - up));
+        lines.Add((MoveScreen, center + right - up, center + right + up));
+        lines.Add((MoveScreen, center + right + up, center - right + up));
+        lines.Add((MoveScreen, center - right + up, center - right - up));
+        return lines;
     }
 
     // Point under the cursor on the active handle's axis, on the screen plane or on the plane of its ring

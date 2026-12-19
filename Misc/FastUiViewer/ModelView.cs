@@ -20,6 +20,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
         string[] Animations,
         bool[] AnimationHeaders,
         string?[] AnimationNames,
+        GraphSession?[] AnimationGraphs,
         string[] Lods,
         BodyGroupSelection[] BodyGroups,
         string[] MeshGroups,
@@ -153,8 +154,9 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
         var controller = Node.AnimationController;
 
         LoadModelConfigs();
+        LoadGraphSessions();
 
-        var (animations, headers, names) = ListAnimations(Node);
+        var (animations, headers, names, graphs) = ListAnimations(Node);
         var active = Node.GetActiveMeshGroups();
         var bodyGroups = model.MeshGroups.BodyGroups
             .Where(static group => group.Choices.Count > 1)
@@ -172,6 +174,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
             animations,
             headers,
             names,
+            graphs,
             ListLods(model.LodInfo),
             bodyGroups,
             meshGroups,
@@ -200,8 +203,8 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
         return 0;
     }
 
-    /// <summary>Animations grouped under their faceposer or clip folders, as Source 2 Viewer lists them.</summary>
-    private (string[] Texts, bool[] Headers, string?[] Names) ListAnimations(ModelSceneNode node)
+    /// <summary>The model's graphs, then animations grouped under their faceposer or clip folders, as Source 2 Viewer lists them.</summary>
+    private (string[] Texts, bool[] Headers, string?[] Names, GraphSession?[] Graphs) ListAnimations(ModelSceneNode node)
     {
         var animations = node.Animations
             .Where(static pair => pair.Value is not SequenceAnimation { Hidden: true })
@@ -211,16 +214,28 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
         var texts = new List<string>();
         var headers = new List<bool>();
         var names = new List<string?>();
+        var graphs = new List<GraphSession?>();
 
-        void Add(string text, bool header, string? name)
+        void Add(string text, bool header, string? name, GraphSession? graph = null)
         {
             texts.Add(text);
             headers.Add(header);
             names.Add(name);
+            graphs.Add(graph);
         }
 
         var suffix = animations.Length == 1 ? "animation" : "animations";
         Add(animations.Length > 0 ? string.Create(CultureInfo.InvariantCulture, $"({animations.Length} {suffix} available)") : "(bind pose)", false, null);
+
+        if (GraphSessions.Length > 0)
+        {
+            Add("Animation Graphs", true, null);
+
+            foreach (var session in GraphSessions)
+            {
+                Add(session.DisplayName, false, null, session);
+            }
+        }
 
         var folders = model.SequenceGroup.GetFaceposerFolders();
 
@@ -253,7 +268,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
             }
         }
 
-        return ([.. texts], [.. headers], [.. names]);
+        return ([.. texts], [.. headers], [.. names], [.. graphs]);
     }
 
     private static string[] ListLods(ModelLodInfo info)
@@ -343,6 +358,8 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
         {
             BuildAnimation(ui, choices);
         }
+
+        BuildGraph(ui);
 
         BuildRanges(ui, "POSE PARAMETERS", choices.PoseParameters, flex: false);
         BuildModel(ui, choices);
@@ -488,7 +505,15 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
         if (Sidebar.DropdownField(ui, choices.Animations, choices.AnimationHeaders, ref Animation, ref AnimationOpen, Size.Expand()))
         {
             var name = choices.AnimationNames[Animation];
-            Post(() => SelectAnimation(name));
+            var graph = choices.AnimationGraphs[Animation];
+            ShowGraph(graph);
+            Post(() => SelectAnimation(name, graph));
+        }
+
+        // Playback controls only apply to clips
+        if (ShownGraph != null)
+        {
+            return;
         }
 
         if (Sidebar.Checkbox(ui, "Autoplay", ref Autoplay))
@@ -536,17 +561,18 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
         }
     }
 
-    private void SelectAnimation(string? name)
+    private void SelectAnimation(string? name, GraphSession? graph)
     {
         var node = Node!;
+        PlayGraph(graph);
 
-        if (name == null)
-        {
-            node.SetAnimation(null);
-        }
-        else
+        if (graph == null && name != null)
         {
             node.SetAnimationByName(name);
+        }
+        else if (graph == null)
+        {
+            node.SetAnimation(null);
         }
 
         SyncRootMotion();
@@ -589,6 +615,8 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
     protected override void OnFrameRendered()
     {
+        PublishGraphEvents();
+
         if (Node?.AnimationController is not { } controller)
         {
             return;
