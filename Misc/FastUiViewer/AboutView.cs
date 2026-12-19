@@ -7,6 +7,7 @@ namespace FastUi;
 internal static class AboutView
 {
     public const string DiscordUrl = "https://discord.gg/s9QQ7Wg7r4";
+    public const string WebsiteUrl = "https://s2v.app/";
 
     private static readonly (string Label, string Url)[] Links =
     [

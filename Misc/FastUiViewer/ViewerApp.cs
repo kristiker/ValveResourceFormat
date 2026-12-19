@@ -353,6 +353,7 @@ internal sealed class ViewerApp : UiApp
         if (MessageDialog.Owner == 0)
         {
             MessageDialog.Owner = ui.Window.NativeHandle;
+            SystemMenu.Install(ui.Window.NativeHandle, OnSystemMenuCommand);
             ui.Window.SetVerticalSync(AppSettings.VerticalSync);
 
 #if DEBUG
@@ -762,6 +763,22 @@ internal sealed class ViewerApp : UiApp
     private volatile bool ExitRequested;
 #endif
 
+    private void ShowSettings() => ShowTab(static tab => tab.Settings != null, static () => new Tab("Settings", "Settings", isExtensionIcon: false) { Settings = new SettingsView() });
+
+    private void ShowAbout() => ShowTab(static tab => tab.IsAbout, static () => new Tab("About", "About", isExtensionIcon: false) { IsAbout = true });
+
+    /// <summary>Runs a command picked from the window menu, which Windows reports while it pumps messages.</summary>
+    private void OnSystemMenuCommand(int command)
+    {
+        PendingActions.Enqueue(command switch
+        {
+            SystemMenu.Website => static () => AboutView.OpenUrl(AboutView.WebsiteUrl),
+            SystemMenu.Settings => ShowSettings,
+            _ => ShowAbout,
+        });
+        Wake();
+    }
+
     private void ShowWelcome() => ShowTab(static tab => tab.IsWelcome, static () => new Tab("Welcome", "WelcomeScreen", isExtensionIcon: false) { IsWelcome = true });
 
     private void ShowExplorer() => ShowTab(static tab => tab.Explorer != null, () => new Tab("Explorer", "Explorer", isExtensionIcon: false) { Explorer = new ExplorerView(Icons, Wake) { OpenFile = OpenFromDisk } });
@@ -948,7 +965,12 @@ internal sealed class ViewerApp : UiApp
         }
 
         using var scope = bar.Enter();
-        ui.Node(TitleBarHeight + 4, TitleBarHeight).Image(Icon(ui, "Logo", 24));
+        var logo = ui.Node(TitleBarHeight + 4, TitleBarHeight).Image(Icon(ui, "Logo", 24));
+
+        if (logo.OnPress())
+        {
+            SystemMenu.Open(ui.Window.NativeHandle, logo.Rect.X, logo.Rect.Y + logo.Rect.Height);
+        }
 
         for (var i = 0; i < MenuItems.Length; i++)
         {
@@ -973,12 +995,12 @@ internal sealed class ViewerApp : UiApp
 
             if (i == 3 && item.OnClick())
             {
-                ShowTab(static tab => tab.Settings != null, static () => new Tab("Settings", "Settings", isExtensionIcon: false) { Settings = new SettingsView() });
+                ShowSettings();
             }
 
             if (i == 4 && item.OnClick())
             {
-                ShowTab(static tab => tab.IsAbout, static () => new Tab("About", "About", isExtensionIcon: false) { IsAbout = true });
+                ShowAbout();
             }
 
             if (i == 0)
