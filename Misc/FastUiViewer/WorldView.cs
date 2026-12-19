@@ -7,6 +7,7 @@ using ValveResourceFormat.Renderer;
 using ValveResourceFormat.Renderer.Editor.Collision;
 using ValveResourceFormat.Renderer.Editor.Entities;
 using ValveResourceFormat.Renderer.Editor.Picking;
+using ValveResourceFormat.Renderer.Entities;
 using ValveResourceFormat.Renderer.Input;
 using ValveResourceFormat.Renderer.PostProcess;
 using ValveResourceFormat.Renderer.SceneNodes;
@@ -422,17 +423,31 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
                 suffix = SpawnGroupSuffix(spawnGroup);
             }
 
-            return new PickedDetails(entity, suffix, []);
+            return new PickedDetails(entity, suffix, [.. EntityPhysicsProperties(entity)]);
         }
 
-        return new PickedDetails(null, $"{node.GetType().Name}: {node.Name}", [.. NodeProperties(node)]);
+        return new PickedDetails(null, $"{node.GetType().Name}: {node.Name}", [.. NodeProperties(node, Renderer.RendererContext.FileLoader.GetSurfacePropertyNames())]);
+    }
+
+    /// <summary>The physics of the model an entity spawned, listed after its keyvalues.</summary>
+    private List<(string Name, string Value, string? File)> EntityPhysicsProperties(Entity entity)
+    {
+        var rows = new List<(string Name, string Value, string? File)>();
+        var modelEntity = Renderer.EntitySystem.Entities.OfType<BaseModelEntity>().FirstOrDefault(candidate => candidate.Data == entity);
+
+        if (modelEntity?.Physics is { } physics)
+        {
+            PhysicsDetails.AddEntityRows(rows, modelEntity, physics, Renderer.RendererContext.FileLoader.GetSurfacePropertyNames());
+        }
+
+        return rows;
     }
 
     private static string SpawnGroupSuffix(SpawnGroup spawnGroup)
         => spawnGroup.WorldGroup != null ? " (in 3D skybox)" : $" (in {spawnGroup.MapName})";
 
     /// <summary>Properties of a scene node that is not an entity, as Source 2 Viewer lists them.</summary>
-    private static List<(string Name, string Value, string? File)> NodeProperties(SceneNode node)
+    private static List<(string Name, string Value, string? File)> NodeProperties(SceneNode node, IReadOnlyDictionary<uint, string> surfacePropertyNames)
     {
         var properties = new List<(string Name, string Value, string? File)>();
 
@@ -442,12 +457,25 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
             properties.Add(("Shader", material.ShaderName, null));
             properties.Add(("Material", material.Name, material.Name));
             properties.Add(("Aggregate Model", fragment.Name!, fragment.Name));
-            properties.Add(("Triangles", Invariant(fragment.DrawCall.IndexCount / 3), null));
+            var triangles = fragment.DrawCall.IndexCount / 3;
+
+            if (fragment.DrawCall.NumMeshlets > 0)
+            {
+                var clusters = fragment.DrawCall.NumMeshlets;
+                properties.Add(("Triangles / Clusters / Per Cluster", string.Create(CultureInfo.InvariantCulture, $"{triangles} / {clusters} / {triangles / clusters}"), null));
+            }
+            else
+            {
+                properties.Add(("Triangles", Invariant(triangles), null));
+            }
+
             properties.Add(("Model Tint", RenderColor(fragment.DrawCall.TintColor), null));
+            properties.Add(("Model Alpha", fragment.DrawCall.TintColor.W.ToString("F6", CultureInfo.InvariantCulture), null));
 
             if (fragment.TintAlpha != Vector4.One)
             {
                 properties.Add(("Instance Tint", RenderColor(fragment.TintAlpha), null));
+                properties.Add(("Final Tint", RenderColor(fragment.DrawCall.TintColor * fragment.TintAlpha), null));
             }
         }
         else if (node is SceneClutter clutter)
@@ -461,17 +489,35 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
                 properties.Add(("Material", material.Name, material.Name));
             }
 
-            properties.Add(("Instances", Invariant(clutter.InstanceTransforms.Count), null));
+            var triangles = 0;
+
+            foreach (var drawCall in clutter.RenderMesh.DrawCallsOpaque)
+            {
+                triangles += drawCall.IndexCount / 3;
+            }
+
+            var instances = clutter.InstanceTransforms.Count;
+            properties.Add(("Instances", Invariant(instances), null));
+            properties.Add(("Triangles", ((long)triangles * instances).ToString(CultureInfo.InvariantCulture), null));
+            properties.Add(("Triangles Per Instance", Invariant(triangles), null));
+            properties.Add(("Instance Tint", RenderColor(clutter.TintAlpha), null));
+            properties.Add(("Begin Cull Size", clutter.BeginCullSize.ToString("G6", CultureInfo.InvariantCulture), null));
+            properties.Add(("End Cull Size", clutter.EndCullSize.ToString("G6", CultureInfo.InvariantCulture), null));
         }
         else if (node is ModelSceneNode model)
         {
             properties.Add(("Model", model.Name!, model.Name));
             properties.Add(("Model Tint", RenderColor(model.TintAlpha), null));
             properties.Add(("Model Alpha", model.Alpha.ToString("F6", CultureInfo.InvariantCulture), null));
+
+            if (model.LightingOrigin is { } origin)
+            {
+                properties.Add(("Custom Lighting Origin", string.Create(CultureInfo.InvariantCulture, $"{origin.X:F2} {origin.Y:F2} {origin.Z:F2}"), null));
+            }
         }
         else if (node is PhysSceneNode collision)
         {
-            properties.Add(("Collision", string.Join(", ", collision.CollisionLabels), null));
+            PhysicsDetails.AddNodeRows(properties, collision, surfacePropertyNames);
         }
 
         var handshakes = node.LightingCache?.Handshakes ?? default;
@@ -527,7 +573,7 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
 
             if (details.Entity != null)
             {
-                Details.Show(details.Entity, details.Title);
+                Details.Show(details.Entity, details.Title, details.Properties);
             }
             else
             {

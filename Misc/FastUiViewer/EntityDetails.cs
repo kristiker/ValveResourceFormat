@@ -87,8 +87,11 @@ internal sealed class EntityDetails
         Tables = [Properties, Outputs, Inputs, References];
     }
 
-    /// <summary>Lists the properties, connections and references of an entity, titled with an optional suffix.</summary>
-    public void Show(Entity entity, string titleSuffix = "")
+    /// <summary>
+    /// Lists the properties, connections and references of an entity, titled with an optional suffix, with extra rows
+    /// such as its physics after its keyvalues.
+    /// </summary>
+    public void Show(Entity entity, string titleSuffix = "", IReadOnlyList<(string Name, string Value, string? File)>? extraProperties = null)
     {
         if (Selected == entity)
         {
@@ -107,6 +110,12 @@ internal sealed class EntityDetails
         }
 
         AddProperties(entity);
+
+        foreach (var (name, value, file) in extraProperties ?? [])
+        {
+            Properties.Add(file == null ? null : new Link(null, file), name, value);
+        }
+
         AddConnections(entity);
         AddReferences(entity);
 
