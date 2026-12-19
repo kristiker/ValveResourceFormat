@@ -86,6 +86,7 @@ internal enum UiKey
     Space,
     Shift,
     Ctrl,
+    Alt,
     A,
     C,
     D,

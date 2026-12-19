@@ -418,6 +418,7 @@ internal static unsafe class AppHost
                 Keys.Space => UiKey.Space,
                 Keys.LeftShift or Keys.RightShift => UiKey.Shift,
                 Keys.LeftControl or Keys.RightControl => UiKey.Ctrl,
+                Keys.LeftAlt or Keys.RightAlt => UiKey.Alt,
                 _ => null,
             };
 

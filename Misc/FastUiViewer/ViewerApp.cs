@@ -73,6 +73,40 @@ internal sealed class ViewerApp : UiApp
         ("Ctrl+E", "Close tabs right"),
     ];
 
+    // Keys of the viewer in the selected tab, in place of the app's, as Source 2 Viewer's status bar shows them
+    private static readonly (string Keys, string Action)[] TextureKeyHints = [("Drag", "Pan"), ("Scroll", "Zoom")];
+
+    private static readonly (string Keys, string Action)[] SceneKeyHints =
+    [
+        ("WASD", "Move"),
+        ("Q/Z", "Up/Down"),
+        ("Z", "Mouselook"),
+        ("Alt", "Orbit"),
+        ("Shift", "Pan"),
+        ("Click", "Select"),
+    ];
+
+    private static readonly (string Keys, string Action)[] WorldKeyHints =
+    [
+        ("Q/Z", "Up/Down"),
+        ("X", "Walk"),
+        ("Alt", "Orbit"),
+        ("Shift", "Pan"),
+        ("Click", "Select"),
+        ("Dbl-click", "Details"),
+    ];
+
+    private static readonly (string Keys, string Action)[] MaterialKeyHints = [("Drag", "Orbit"), ("Shift", "Pan"), ("Scroll", "Zoom")];
+    private static readonly (string Keys, string Action)[] GraphKeyHints = [("Drag", "Pan"), ("Scroll", "Zoom"), ("Home", "Fit")];
+
+    private static readonly (string Keys, string Action)[] SoundKeyHints =
+    [
+        ("Space", "Play/Pause"),
+        ("Left/Right", "Seek"),
+        ("Up/Down", "Volume"),
+        ("Home/End", "Jump"),
+    ];
+
     private static readonly (string Icon, string Label)[] MenuItems =
     [
         ("Open", "File"),
@@ -1575,12 +1609,23 @@ internal sealed class ViewerApp : UiApp
         }
     }
 
+    private static (string Keys, string Action)[] KeyHintsFor(Tab tab) => tab.File?.Viewer switch
+    {
+        TextureView => TextureKeyHints,
+        WorldView => WorldKeyHints,
+        MaterialView => MaterialKeyHints,
+        SceneView => SceneKeyHints,
+        GraphView => GraphKeyHints,
+        SoundView => SoundKeyHints,
+        _ => KeyHints,
+    };
+
     private void BuildStatusBar(Ui ui)
     {
         using var bar = ui.Node().ExpandWidth().Height(30).PaddingX(12).Gap(6).AlignContentY(0.5f).Enter();
         ui.Text(StatusText).ExpandWidth();
 
-        foreach (var (keys, action) in KeyHints)
+        foreach (var (keys, action) in KeyHintsFor(Tabs[SelectedTab]))
         {
             ui.Text(keys).Padding(5, 1).Border(Theme.Border, 1, 3).Background(Theme.AppSoft, 3);
             ui.Text(action).MarginLeft(2).TextColor(Theme.ContrastSoft);

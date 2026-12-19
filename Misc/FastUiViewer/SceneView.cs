@@ -412,6 +412,7 @@ internal abstract partial class SceneView : RenderView
             keys |= Held(input, UiKey.Space, TrackedKeys.Space);
             keys |= Held(input, UiKey.Shift, TrackedKeys.Shift);
             keys |= Held(input, UiKey.Ctrl, TrackedKeys.Control);
+            keys |= Held(input, UiKey.Alt, TrackedKeys.Alt);
             keys |= Held(input, UiKey.X, TrackedKeys.X);
             keys |= Held(input, UiKey.Z, TrackedKeys.Z);
             keys |= Held(input, UiKey.Escape, TrackedKeys.Escape);
