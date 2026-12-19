@@ -13,9 +13,10 @@ namespace FastUi;
 /// <summary>
 /// A package entry opened in a tab: read and parsed on a worker thread, then shown as sub-tabs like Source 2 Viewer's:
 /// the viewer for its resource type, each block as text, and reconstructed source files. Files that are not resources
-/// show as text and hex. A package preview with a viewer shows only the viewer.
+/// show with the tabs of their format, see FileView.Formats.cs, or as text and hex. A package preview with a viewer
+/// shows only the viewer.
 /// </summary>
-internal sealed class FileView : IDisposable
+internal sealed partial class FileView : IDisposable
 {
     private volatile bool done;
 
@@ -47,18 +48,19 @@ internal sealed class FileView : IDisposable
     private bool TriedViewer;
 
     public FileView(Package package, PackageEntry entry, Action wake, Func<Resource, IResourceViewer?> createViewer, bool isPreview = false)
-        : this(entry.GetFullPath(), entry.GetFileName(), entry, () => ReadEntry(package, entry), wake, createViewer, isPreview)
+        : this(entry.GetFullPath(), entry.GetFileName(), package, entry, () => ReadEntry(package, entry), wake, createViewer, isPreview)
     {
     }
 
     /// <summary>Opens a file on disk.</summary>
     public FileView(string path, Action wake, Func<Resource, IResourceViewer?> createViewer)
-        : this(path, System.IO.Path.GetFileName(path), null, () => File.ReadAllBytes(path), wake, createViewer, isPreview: false)
+        : this(path, System.IO.Path.GetFileName(path), null, null, () => File.ReadAllBytes(path), wake, createViewer, isPreview: false)
     {
     }
 
-    private FileView(string path, string fileName, PackageEntry? entry, Func<byte[]> read, Action wake, Func<Resource, IResourceViewer?> createViewer, bool isPreview)
+    private FileView(string path, string fileName, Package? package, PackageEntry? entry, Func<byte[]> read, Action wake, Func<Resource, IResourceViewer?> createViewer, bool isPreview)
     {
+        SourcePackage = package;
         Entry = entry;
         Path = path;
         LoadingLabel = "Loading " + fileName;
@@ -86,17 +88,22 @@ internal sealed class FileView : IDisposable
         try
         {
             var bytes = read();
+            var format = DetectFormat(bytes);
 
-            if (Path.EndsWith("_c", StringComparison.Ordinal))
+            if (format == FileFormat.Resource)
             {
                 var resource = new Resource { FileName = Path };
                 resource.Read(new MemoryStream(bytes));
                 Resource = resource;
                 AddResourceTabs(resource, file: bytes);
             }
-            else
+            else if (format == FileFormat.Unknown)
             {
                 AddFileTabs(bytes);
+            }
+            else
+            {
+                AddFormatTabs(format, bytes);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or UnexpectedMagicException)
@@ -187,6 +194,10 @@ internal sealed class FileView : IDisposable
                 break;
             case ResourceType.Texture:
                 Tabs.Add(new ContentTab("Reconstructed vtex", () => new TextLines(new TextureExtract(resource).ToValveTexture())));
+                break;
+            case ResourceType.Panorama when resource.DataBlock is Panorama { Images.Count: > 0 } panorama:
+                Tabs.Insert(0, PanoramaImagesTab(panorama));
+                SelectedTab++;
                 break;
             case ResourceType.ParticleSnapshot when !FileExtract.IsChildResource(resource):
                 Tabs.Add(new ContentTab("Reconstructed vsnap", () => new TextLines(new SnapshotExtract(resource).ToValveSnap())));
@@ -284,6 +295,7 @@ internal sealed class FileView : IDisposable
             }
         }
 
+        CreateBitmapViewer();
         TriedViewer = true;
 
         if (IsPreview && Viewer != null)
@@ -301,7 +313,7 @@ internal sealed class FileView : IDisposable
 
         if (tab.Produce == null)
         {
-            Viewer!.Build(ui);
+            (tab.Viewer ?? Viewer)!.Build(ui);
             return;
         }
 
@@ -343,12 +355,21 @@ internal sealed class FileView : IDisposable
 
     public void Dispose()
     {
+        foreach (var tab in Tabs)
+        {
+            tab.Viewer?.Dispose();
+        }
+
         Viewer?.Dispose();
+        Bitmap?.Dispose();
         Resource?.Dispose();
     }
 }
 
-/// <summary>A sub-tab of a file: the resource viewer when <see cref="Produce"/> is null, else text built on first show.</summary>
+/// <summary>
+/// A sub-tab of a file: text built on first show, or when <see cref="Produce"/> is null its <see cref="Viewer"/>, or the
+/// file's viewer when that is null too.
+/// </summary>
 internal sealed class ContentTab(string name, Func<ILineSource>? produce)
 {
     private volatile CodeView? View;
@@ -358,6 +379,7 @@ internal sealed class ContentTab(string name, Func<ILineSource>? produce)
 
     public string Name { get; } = name;
     public Func<ILineSource>? Produce { get; } = produce;
+    public IResourceViewer? Viewer { get; init; }
 
     public void Build(Ui ui, Action wake)
     {

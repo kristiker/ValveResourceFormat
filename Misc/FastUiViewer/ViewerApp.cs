@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using SkiaSharp;
 using ValvePak;
 using ValveResourceFormat;
 using ValveResourceFormat.Blocks;
@@ -379,7 +380,10 @@ internal sealed class ViewerApp : UiApp
         }
     }
 
-    private FileView CreateDiskFileView(string path) => new(path, Wake, resource => CreateViewer(resource, null, path, openFile: null));
+    private FileView CreateDiskFileView(string path) => new(path, Wake, resource => CreateViewer(resource, null, path, openFile: null))
+    {
+        CreateImageViewer = bitmap => CreateImageViewer(bitmap, null),
+    };
 
     /// <summary>Path of the package or file a tab shows, empty for the console.</summary>
     private static string TabPath(Tab tab) => tab.Package?.Path ?? tab.File?.Path ?? string.Empty;
@@ -637,13 +641,20 @@ internal sealed class ViewerApp : UiApp
 
         if (index < 0)
         {
-            var file = new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file)));
+            var file = new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file)))
+            {
+                CreateImageViewer = bitmap => CreateImageViewer(bitmap, null),
+            };
             Tabs.Add(new Tab(entry.GetFileName(), entry.TypeName, isExtensionIcon: true) { File = file });
             index = Tabs.Count - 1;
         }
 
         SelectedTab = index;
     }
+
+    /// <summary>Viewer of a decoded image file, on the preview's render thread for a package preview.</summary>
+    private TextureView CreateImageViewer(SKBitmap bitmap, RenderThread? previewThread)
+        => new(previewThread ?? TakeRenderThread(), bitmap, "IMAGE") { SidebarOnLeft = previewThread == null };
 
     /// <summary>
     /// Viewer for a resource, or null to show only its blocks. A file opened in a tab gets the sidebar on the left; a
@@ -680,6 +691,16 @@ internal sealed class ViewerApp : UiApp
         if (resource.ResourceType == ResourceType.EntityLump && resource.DataBlock is EntityLump lump)
         {
             return new EntityListView(lump, resource.FileName) { OpenFile = openFile };
+        }
+
+        if (resource.ResourceType == ResourceType.ChoreoSceneFileData && resource.DataBlock is ChoreoSceneFileData choreo)
+        {
+            return new ChoreoView(resource.FileName, choreo, Wake);
+        }
+
+        if (resource.ResourceType == ResourceType.Shader)
+        {
+            return new ShaderView(resource.FileName!, vpk, Wake);
         }
 
         SceneView? scene = resource.ResourceType switch
@@ -785,7 +806,10 @@ internal sealed class ViewerApp : UiApp
             ExportEntry = (entry, decompile) => ExportEntry(package, entry, decompile),
             Wake = Wake,
             StartRenderThread = TakeRenderThread,
-            CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file), entry, thread), isPreview: true),
+            CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file), entry, thread), isPreview: true)
+            {
+                CreateImageViewer = bitmap => CreateImageViewer(bitmap, thread),
+            },
         };
 
         if (StartFolder != null)

@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Globalization;
 using OpenTK.Graphics.OpenGL;
+using SkiaSharp;
 using ValveResourceFormat;
 using ValveResourceFormat.CompiledShader;
 using ValveResourceFormat.Renderer;
+using ValveResourceFormat.Renderer.Materials;
 using ValveResourceFormat.Renderer.Shaders;
 using ValveResourceFormat.ResourceTypes;
 using ValveResourceFormat.TextureDecoders;
@@ -59,7 +61,8 @@ internal sealed partial class TextureView : RenderView
         Cubic,
     }
 
-    private readonly Resource Resource;
+    private readonly Resource? Resource;
+    private readonly string Name = "TEXTURE";
     private readonly Vector2 ImageSize;
     private readonly int MipCount;
     private readonly string[] MipNames;
@@ -99,6 +102,9 @@ internal sealed partial class TextureView : RenderView
     private bool RenderLinear;
     private bool? AppliedLinear;
 
+    // Decoded image uploaded in place of a texture resource, owned until the render thread uploads it
+    private SKBitmap? Bitmap;
+
     private RenderTexture? Texture;
     private Shader? Shader;
     private TextureCodec DecodeFlags;
@@ -112,6 +118,7 @@ internal sealed partial class TextureView : RenderView
         // A color correction lookup table shows as a 3D texture of its slices
         if (resource.DataBlock is PostProcessing postProcessing)
         {
+            Name = "LUT";
             var resolution = postProcessing.GetColorCorrectionLUTDimension();
             ImageSize = new Vector2(resolution);
             MipCount = 1;
@@ -171,7 +178,20 @@ internal sealed partial class TextureView : RenderView
         LoadSpriteSheet(data);
     }
 
-    public override string TabName => Resource.ResourceType == ResourceType.PostProcessing ? "LUT" : "TEXTURE";
+    /// <summary>Shows a decoded image file, uploaded as is.</summary>
+    public TextureView(RenderThread thread, SKBitmap bitmap, string tabName) : base(thread)
+    {
+        Bitmap = bitmap;
+        Name = tabName;
+        ImageSize = new Vector2(bitmap.Width, bitmap.Height);
+        MipCount = 1;
+        MipNames = [string.Create(CultureInfo.InvariantCulture, $"{bitmap.Width} x {bitmap.Height}")];
+        ChannelIndex = Array.IndexOf(ChannelOptions, (ChannelMapping.RGBA, ChannelSplitting.None));
+        InfoRows = [("Size", MipNames[0]), ("Format", bitmap.ColorType.ToString())];
+    }
+
+
+    public override string TabName => Name;
 
     private static string[] CreateDepthNames(int depth)
     {
@@ -341,7 +361,7 @@ internal sealed partial class TextureView : RenderView
     {
         var start = Stopwatch.GetTimestamp();
 
-        if (Resource.DataBlock is PostProcessing postProcessing)
+        if (Resource?.DataBlock is PostProcessing postProcessing)
         {
             var resolution = postProcessing.GetColorCorrectionLUTDimension();
             Texture = RenderTexture.Create3D(TextureTarget.Texture3D, resolution, resolution, resolution, ImageFormat.RGBA8888, 1, "ColorCorrectionLUT");
@@ -350,16 +370,26 @@ internal sealed partial class TextureView : RenderView
             return;
         }
 
-        var data = (Texture)Resource.DataBlock!;
-        Texture = context.MaterialLoader.LoadTexture(Resource);
-
-        // Sample only the actual rect of a block padded upload
-        if (Texture.Width == data.Width && Texture.Height == data.Height)
+        if (Bitmap != null)
         {
-            UvScale = ImageSize / new Vector2(Texture.Width, Texture.Height);
+            Texture = MaterialLoader.LoadBitmapTexture(Bitmap);
+            Bitmap.Dispose();
+            Bitmap = null;
+        }
+        else
+        {
+            var data = (Texture)Resource!.DataBlock!;
+            Texture = context.MaterialLoader.LoadTexture(Resource);
+
+            // Sample only the actual rect of a block padded upload
+            if (Texture.Width == data.Width && Texture.Height == data.Height)
+            {
+                UvScale = ImageSize / new Vector2(Texture.Width, Texture.Height);
+            }
+
+            DecodeFlags = data.RetrieveCodecFromResourceEditInfo();
         }
 
-        DecodeFlags = data.RetrieveCodecFromResourceEditInfo();
         Shader = context.ShaderLoader.LoadShader("texture_decode", (GetTextureTypeDefine(Texture.Target), 1));
         Thread.Log("texture uploaded and shader requested", start);
     }
@@ -462,6 +492,7 @@ internal sealed partial class TextureView : RenderView
 
     protected override void Unload()
     {
+        Bitmap?.Dispose();
         Texture?.Delete();
     }
 }
