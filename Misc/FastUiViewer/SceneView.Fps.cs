@@ -20,6 +20,8 @@ internal abstract partial class SceneView
     private int FrameQuery;
     private int LastFrameQuery;
     private bool FrameQueryActive;
+    private bool LastFrameQueryEnded;
+    private float GpuTime;
 
     /// <summary>Draws text in the lower left corner of the viewport, on the given line counted from the bottom.</summary>
     protected void DrawLowerCornerText(Camera camera, TextRenderer.TextMemory text, Color32 color, int lineFromBottom = 0)
@@ -45,6 +47,11 @@ internal abstract partial class SceneView
         {
             FrameQuery = GraphicsDevice.CreateQuery(QueryTarget.TimeElapsed, "Frame Time Query");
             LastFrameQuery = GraphicsDevice.CreateQuery(QueryTarget.TimeElapsed, "Frame Time Query");
+            LastFrameQueryEnded = false;
+        }
+        else
+        {
+            LastFrameQueryEnded = true;
         }
 
         (FrameQuery, LastFrameQuery) = (LastFrameQuery, FrameQuery);
@@ -81,7 +88,7 @@ internal abstract partial class SceneView
 
         if (FrameTimeCount > 0 && Stopwatch.GetElapsedTime(LastFpsUpdate, now) >= FpsUpdateTime)
         {
-            GL.GetQueryObject(LastFrameQuery, GetQueryObjectParam.QueryResultNoWait, out long gpuTime);
+            ReadGpuTime();
             var frameTimeSum = 0f;
 
             for (var i = 0; i < FrameTimeCount; i++)
@@ -92,10 +99,29 @@ internal abstract partial class SceneView
             var fps = FrameTimeCount / frameTimeSum;
             var cpuTime = Stopwatch.GetElapsedTime(frameStart, now).TotalMilliseconds;
             LastFpsUpdate = now;
-            FpsText.Format($"FPS: {fps,-3:0}  CPU: {cpuTime,-4:0.0}ms  GPU: {gpuTime / 1_000_000f,-4:0.0}ms");
+            FpsText.Format($"FPS: {fps,-3:0}  CPU: {cpuTime,-4:0.0}ms  GPU: {GpuTime,-4:0.0}ms");
         }
 
         DrawLowerCornerText(camera, FpsText, Color32.White);
+    }
+
+    /// <summary>Updates <see cref="GpuTime"/> in milliseconds from the last frame's query, once its result is in.</summary>
+    private void ReadGpuTime()
+    {
+        if (!LastFrameQueryEnded)
+        {
+            return;
+        }
+
+        GL.GetQueryObject(LastFrameQuery, GetQueryObjectParam.QueryResultAvailable, out int available);
+
+        if (available == 0)
+        {
+            return;
+        }
+
+        GL.GetQueryObject(LastFrameQuery, GetQueryObjectParam.QueryResult, out long nanoseconds);
+        GpuTime = nanoseconds / 1_000_000f;
     }
 
     private void DeleteFrameQueries()
@@ -104,6 +130,8 @@ internal abstract partial class SceneView
         {
             GL.DeleteQuery(FrameQuery);
             GL.DeleteQuery(LastFrameQuery);
+            FrameQuery = 0;
+            LastFrameQuery = 0;
         }
     }
 }
