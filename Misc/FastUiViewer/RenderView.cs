@@ -156,6 +156,9 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
     /// <summary>Puts the sidebar left of the view, as in a tab of its own, instead of right as in a package preview.</summary>
     public bool SidebarOnLeft { get; init; }
 
+    /// <summary>Colour of the surface the view sits on, for the area its content does not cover.</summary>
+    public uint CanvasColor { get; init; } = Theme.AppMiddle;
+
     private void BuildSidebarColumn(Ui ui)
     {
         if (!SidebarOnLeft)

@@ -346,7 +346,7 @@ internal sealed class ViewerApp : UiApp
             return new TextureView(TakeRenderThread(), resource) { SidebarOnLeft = true };
         }
 
-        return new TextureView(thread, resource);
+        return new TextureView(thread, resource) { CanvasColor = Theme.AppSoft };
     }
 
     private void CloseTab(int index)

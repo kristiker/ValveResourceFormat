@@ -265,7 +265,7 @@ internal sealed class TextureView : RenderView
         shader.SetUniform("g_vCheckerboardTheme2", Rgba.ToVector3(Theme.CheckerLight));
         shader.SetUniform("g_flCheckerboardCellSize", MathF.Round(CheckerCellSize * Thread.UiScale));
         shader.SetUniform("g_bCheckerboardUnderImageOnly", true);
-        shader.SetUniform("g_vViewportBackground", Rgba.ToVector3(Theme.App));
+        shader.SetUniform("g_vViewportBackground", Rgba.ToVector3(CanvasColor));
         shader.SetUniform("g_bCapturingScreenshot", false);
         shader.SetUniform("g_vViewportPosition", RenderPosition);
         shader.SetUniform("g_flScale", RenderScale);
