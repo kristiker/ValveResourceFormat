@@ -11,6 +11,10 @@ internal static class Sidebar
     public const float ControlHeight = 24;
     private const float SliderInset = 6;
 
+    /// <summary>Parts of a continuous slider's range that an arrow key or wheel notch, and Page Up or Page Down, move it.</summary>
+    private const float SliderLineStep = 0.05f;
+    private const float SliderPageStep = 0.25f;
+
     /// <summary>Wheel notches over a focused control not yet taken as a step, as touchpads scroll by fractions.</summary>
     private static float WheelRemainder;
 
@@ -565,7 +569,7 @@ internal static class Sidebar
 
     /// <summary>
     /// A label, a slider over 0 to 1 without ticks and the current value's text on one line; returns true while
-    /// dragged, with <paramref name="value"/> following the cursor.
+    /// dragged, with <paramref name="value"/> following the cursor, or when the keyboard or the wheel moved it.
     /// </summary>
     public static bool SliderContinuous(Ui ui, string label, string valueText, ref float value, bool enabled = true)
     {
@@ -601,10 +605,15 @@ internal static class Sidebar
         ui.Text(text).TextColor(Theme.Contrast);
     }
 
-    /// <summary>The track and thumb of a slider over 0 to 1 in <paramref name="slider"/>; returns true while dragged.</summary>
+    /// <summary>
+    /// The track and thumb of a slider over 0 to 1 in <paramref name="slider"/>, which the arrows, Page Up, Page Down,
+    /// Home and End step while focused; returns true while dragged or when a key or the wheel moved it.
+    /// </summary>
     public static bool SliderBar(Ui ui, Node slider, ref float value)
     {
-        var dragged = slider.OnDrag(out _) && slider.Rect.Width > 0;
+        var focused = slider.Focusable(FocusKind.Keys);
+        var dragged = StepSlider(ui, slider, focused, ref value);
+        dragged |= slider.OnDrag(out _) && slider.Rect.Width > 0;
 
         if (dragged)
         {
@@ -618,6 +627,39 @@ internal static class Sidebar
         slider.FillRect(SliderInset, 8, track * value, 3, Theme.HoverAccent, 1.5f);
         slider.FillRect(SliderInset + (track * value) - 4, 2, 8, 15, Theme.Accent, 3);
         return dragged;
+    }
+
+    /// <summary>Moves a continuous slider by the keys and wheel notches it takes while focused; returns true when it moved.</summary>
+    private static bool StepSlider(Ui ui, Node slider, bool focused, ref float value)
+    {
+        var target = value + (TakeWheelSteps(ui, slider, focused) * SliderLineStep);
+
+        if (focused)
+        {
+            foreach (var key in ui.Input.Keys)
+            {
+                target = key switch
+                {
+                    UiKey.Left or UiKey.Up => target - SliderLineStep,
+                    UiKey.Right or UiKey.Down => target + SliderLineStep,
+                    UiKey.PageUp => target - SliderPageStep,
+                    UiKey.PageDown => target + SliderPageStep,
+                    UiKey.Home => 0,
+                    UiKey.End => 1,
+                    _ => target,
+                };
+            }
+        }
+
+        target = Math.Clamp(target, 0, 1);
+
+        if (target == value)
+        {
+            return false;
+        }
+
+        value = target;
+        return true;
     }
 
     /// <summary>
