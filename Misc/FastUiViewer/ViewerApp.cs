@@ -132,6 +132,7 @@ internal sealed class ViewerApp : UiApp
         Sidebar.BodyFont = font;
         Icons = new IconSet(font.Atlas);
         Sidebar.Icons = Icons;
+        CodeView.Font = new Font(Font.FindMonospaceFont(), font.PixelSize, font.Atlas);
         Icons.Register("CaptionMinimize", MinimizeSvg);
         Icons.Register("CaptionMaximize", MaximizeSvg);
         Icons.Register("CaptionRestore", RestoreSvg);
@@ -421,7 +422,7 @@ internal sealed class ViewerApp : UiApp
             GridMode = StartInGrid,
             OpenEntry = entry => OpenEntry(package, entry),
             StartRenderThread = TakeRenderThread,
-            CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreatePreviewViewer(resource, thread, entry)),
+            CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreatePreviewViewer(resource, thread, entry), isPreview: true),
         };
 
         if (StartFolder != null)

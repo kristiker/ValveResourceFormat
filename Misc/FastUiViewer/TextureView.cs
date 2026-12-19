@@ -121,6 +121,8 @@ internal sealed class TextureView : RenderView
         InfoRows = [.. info];
     }
 
+    public override string TabName => "TEXTURE";
+
     protected override void BuildSidebar(Ui ui)
     {
         using (ui.Node().ExpandWidth().FlowDir(Axis.Y).Gap(8).Enter())

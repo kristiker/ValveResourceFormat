@@ -187,6 +187,8 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
         }
     }
 
+    public abstract string TabName { get; }
+
     /// <summary>Builds the controls in the sidebar, on the UI thread.</summary>
     protected abstract void BuildSidebar(Ui ui);
 

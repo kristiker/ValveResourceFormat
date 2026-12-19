@@ -1,18 +1,23 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using ValvePak;
 using ValveResourceFormat;
+using ValveResourceFormat.Blocks;
+using ValveResourceFormat.IO;
+using ValveResourceFormat.ResourceTypes;
 using ValveResourceFormat.Utils;
 
 namespace FastUi;
 
 /// <summary>
-/// A package entry opened in a tab: read and parsed on a worker thread, then shown by the viewer for its resource type.
+/// A package entry opened in a tab: read and parsed on a worker thread, then shown as sub-tabs like Source 2 Viewer's:
+/// the viewer for its resource type, each block as text, and reconstructed source files. Files that are not resources
+/// show as text and hex. A package preview with a viewer shows only the viewer.
 /// </summary>
 internal sealed class FileView : IDisposable
 {
     private volatile bool done;
-    private string[] InfoLines = [];
 
     public PackageEntry Entry { get; }
 
@@ -21,6 +26,11 @@ internal sealed class FileView : IDisposable
 
     private readonly long StartedAt = Stopwatch.GetTimestamp();
     private readonly string LoadingLabel;
+    private readonly Action Wake;
+    private readonly bool IsPreview;
+    private readonly List<ContentTab> Tabs = [];
+    private int SelectedTab;
+
     public Resource? Resource { get; private set; }
     public string? Error { get; private set; }
     public double LoadMilliseconds { get; private set; }
@@ -35,13 +45,15 @@ internal sealed class FileView : IDisposable
     private readonly Func<Resource, IResourceViewer?> CreateViewer;
     private bool TriedViewer;
 
-    public FileView(Package package, PackageEntry entry, Action wake, Func<Resource, IResourceViewer?> createViewer)
+    public FileView(Package package, PackageEntry entry, Action wake, Func<Resource, IResourceViewer?> createViewer, bool isPreview = false)
     {
         Entry = entry;
         Path = entry.GetFullPath();
         LoadingLabel = "Loading " + entry.GetFileName();
         CreateViewer = createViewer;
-        var thread = new Thread(() => Load(package, wake))
+        Wake = wake;
+        IsPreview = isPreview;
+        var thread = new Thread(() => Load(package))
         {
             IsBackground = true,
             Name = "FileLoad",
@@ -49,17 +61,25 @@ internal sealed class FileView : IDisposable
         thread.Start();
     }
 
-    private void Load(Package package, Action wake)
+    private void Load(Package package)
     {
         var start = Stopwatch.GetTimestamp();
 
         try
         {
             package.ReadEntry(Entry, out byte[] bytes);
-            var resource = new Resource { FileName = Path };
-            resource.Read(new MemoryStream(bytes));
-            Resource = resource;
-            InfoLines = CreateInfoLines(resource);
+
+            if (Entry.TypeName.EndsWith("_c", StringComparison.Ordinal))
+            {
+                var resource = new Resource { FileName = Path };
+                resource.Read(new MemoryStream(bytes));
+                Resource = resource;
+                AddResourceTabs(resource, file: bytes);
+            }
+            else
+            {
+                AddFileTabs(bytes);
+            }
         }
         catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException or UnexpectedMagicException)
         {
@@ -68,22 +88,155 @@ internal sealed class FileView : IDisposable
 
         LoadMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         done = true;
-        wake();
+        Wake();
     }
 
-    private static string[] CreateInfoLines(Resource resource)
+    private void AddFileTabs(byte[] bytes)
     {
-        var lines = new List<string>
+        var text = TextDecoding.GetTextFromBytes(bytes);
+
+        if (text != null)
         {
-            string.Create(CultureInfo.InvariantCulture, $"{resource.ResourceType}, version {resource.Version}"),
-        };
+            Tabs.Add(new ContentTab("Text", () => new TextLines(text)));
+        }
+
+        Tabs.Add(new ContentTab("Hex", () => new HexLines(bytes)));
+    }
+
+    private void AddResourceTabs(Resource resource, byte[] file)
+    {
+        var counts = new Dictionary<BlockType, int>();
 
         foreach (var block in resource.Blocks)
         {
-            lines.Add(string.Create(CultureInfo.InvariantCulture, $"{block.Type}  {block.Size} bytes at {block.Offset}"));
+            counts[block.Type] = counts.GetValueOrDefault(block.Type) + 1;
         }
 
-        return [.. lines];
+        var added = new HashSet<BlockType>();
+
+        foreach (var block in resource.Blocks)
+        {
+            var count = counts[block.Type];
+
+            // Models repeat their per mesh blocks, so these share one tab
+            if (count > 1)
+            {
+                if (added.Add(block.Type))
+                {
+                    var type = block.Type;
+                    var name = string.Create(CultureInfo.InvariantCulture, $"{type} ({count})");
+                    Tabs.Add(new ContentTab(name, () => RepeatedBlockLines(resource, type)));
+                }
+
+                continue;
+            }
+
+            if (block is ResourceExtRefList references)
+            {
+                Tabs.Add(new ContentTab("References", () => new TextLines(ReferencesText(references))));
+                continue;
+            }
+
+            var shown = block;
+            Tabs.Add(new ContentTab(block.Type.ToString(), () => BlockLines(file, shown)));
+
+            if (block.Type == BlockType.DATA)
+            {
+                SelectedTab = Tabs.Count - 1;
+            }
+        }
+
+        AddReconstructedTabs(resource);
+    }
+
+    private void AddReconstructedTabs(Resource resource)
+    {
+        switch (resource.ResourceType)
+        {
+            case ResourceType.Sound when resource.DataBlock is Sound { Sentence: { } sentence }:
+                Tabs.Add(new ContentTab("Reconstructed phonemes", () => new TextLines(sentence.ToValveSentence())));
+                break;
+            case ResourceType.Material:
+                Tabs.Add(new ContentTab("Reconstructed vmat", () => new TextLines(new MaterialExtract(resource).ToValveMaterial())));
+                break;
+            case ResourceType.EntityLump when resource.DataBlock is EntityLump entityLump:
+                Tabs.Insert(0, new ContentTab("Entities-Text", () => new TextLines(entityLump.ToEntityDumpString())));
+                Tabs.Add(new ContentTab("FGD", () => new TextLines(entityLump.ToForgeGameData())));
+                SelectedTab = 0;
+                break;
+            case ResourceType.PostProcessing when resource.DataBlock is PostProcessing postProcessing:
+                Tabs.Add(new ContentTab("Reconstructed vpost", () => new TextLines(postProcessing.ToValvePostProcessing())));
+                break;
+            case ResourceType.Texture:
+                Tabs.Add(new ContentTab("Reconstructed vtex", () => new TextLines(new TextureExtract(resource).ToValveTexture())));
+                break;
+            case ResourceType.ParticleSnapshot when !FileExtract.IsChildResource(resource):
+                Tabs.Add(new ContentTab("Reconstructed vsnap", () => new TextLines(new SnapshotExtract(resource).ToValveSnap())));
+                break;
+        }
+    }
+
+    private static ILineSource BlockLines(byte[] file, Block block)
+    {
+        // Mesh buffers are compressed binary blobs whose layout is described in CTRL
+        if (block.Type is BlockType.MVTX or BlockType.MIDX or BlockType.MADJ or BlockType.MSLT)
+        {
+            return BlockBytes(file, block);
+        }
+
+        try
+        {
+            return new TextLines(block.ToString() ?? string.Empty);
+        }
+        catch (Exception e) when (e is InvalidDataException or NotImplementedException or NotSupportedException or InvalidOperationException)
+        {
+            return BlockBytes(file, block);
+        }
+    }
+
+    private static ILineSource BlockBytes(byte[] file, Block block)
+    {
+        var bytes = file.AsSpan((int)block.Offset, (int)block.Size).ToArray();
+        var text = TextDecoding.GetTextFromBytes(bytes);
+        return text != null ? new TextLines(text) : new HexLines(bytes);
+    }
+
+    private static TextLines RepeatedBlockLines(Resource resource, BlockType type)
+    {
+        var builder = new StringBuilder();
+        var index = 0;
+
+        foreach (var block in resource.Blocks)
+        {
+            if (block.Type != type)
+            {
+                continue;
+            }
+
+            builder.Append(CultureInfo.InvariantCulture, $"// {type} {index++}, {block.Size} bytes at {block.Offset}").AppendLine();
+
+            if (type is BlockType.MVTX or BlockType.MIDX or BlockType.MADJ or BlockType.MSLT)
+            {
+                builder.AppendLine();
+                continue;
+            }
+
+            builder.AppendLine(block.ToString()).AppendLine();
+        }
+
+        return new TextLines(builder.ToString());
+    }
+
+    private static string ReferencesText(ResourceExtRefList references)
+    {
+        var builder = new StringBuilder();
+
+        foreach (var reference in references.ResourceRefInfoList)
+        {
+            builder.Append(CultureInfo.InvariantCulture, $"{reference.Id:X16}  {reference.Name}").AppendLine();
+        }
+
+        return builder.ToString();
     }
 
     public void Build(Ui ui)
@@ -101,24 +254,73 @@ internal sealed class FileView : IDisposable
             return;
         }
 
-        if (!TriedViewer)
+        if (!TriedViewer && Resource != null)
         {
             TriedViewer = true;
-            Viewer = CreateViewer(Resource!);
+            Viewer = CreateViewer(Resource);
+
+            if (Viewer != null)
+            {
+                Tabs.Insert(0, new ContentTab(Viewer.TabName, null));
+                SelectedTab = 0;
+            }
         }
 
-        if (Viewer != null)
+        TriedViewer = true;
+
+        if (IsPreview && Viewer != null)
         {
             Viewer.Build(ui);
             return;
         }
 
-        using var scroll = ui.Node().Expand().FlowDir(Axis.Y).Padding(12).Gap(4).ScrollY().Enter();
+        using var column = ui.Node().Expand().FlowDir(Axis.Y).Enter();
+        BuildTabStrip(ui);
 
-        foreach (var line in InfoLines)
+        var tab = Tabs[SelectedTab];
+
+        using var content = ui.Node().Expand().Enter();
+
+        if (tab.Produce == null)
         {
-            ui.Text(line);
+            Viewer!.Build(ui);
+            return;
         }
+
+        tab.Build(ui, Wake);
+    }
+
+    private void BuildTabStrip(Ui ui)
+    {
+        using (ui.Node().ExpandWidth().Height(30).PaddingX(4).Background(Theme.AppMiddle).Enter())
+        {
+            for (var i = 0; i < Tabs.Count; i++)
+            {
+                using var id = ui.PushId(i);
+                var selected = i == SelectedTab;
+                var tab = ui.Node().ExpandHeight().PaddingX(12).AlignContentY(0.5f);
+
+                if (tab.OnPress())
+                {
+                    SelectedTab = i;
+                }
+
+                if (!selected && tab.OnHover())
+                {
+                    tab.Background(Theme.AppSoft);
+                }
+
+                if (selected)
+                {
+                    tab.FillRect(0, 28, tab.Rect.Width / ui.Scale, 2, Theme.Accent);
+                }
+
+                using var scope = tab.Enter();
+                ui.Text(Tabs[i].Name).TextColor(selected ? Theme.Contrast : Theme.ContrastSoft);
+            }
+        }
+
+        ui.Node(Size.Expand(), 1).Background(Theme.Border);
     }
 
     public void Dispose()
@@ -128,11 +330,58 @@ internal sealed class FileView : IDisposable
     }
 }
 
+/// <summary>A sub-tab of a file: the resource viewer when <see cref="Produce"/> is null, else text built on first show.</summary>
+internal sealed class ContentTab(string name, Func<ILineSource>? produce)
+{
+    private volatile CodeView? View;
+    private volatile string? Error;
+    private bool Started;
+    private readonly long StartedAt = Stopwatch.GetTimestamp();
+
+    public string Name { get; } = name;
+    public Func<ILineSource>? Produce { get; } = produce;
+
+    public void Build(Ui ui, Action wake)
+    {
+        if (!Started)
+        {
+            Started = true;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    View = new CodeView(Produce!());
+                }
+                catch (Exception e)
+                {
+                    Error = e.ToString();
+                    View = new CodeView(Error);
+                }
+
+                wake();
+            });
+        }
+
+        var view = View;
+
+        if (view == null)
+        {
+            LoadingText.Build(ui, StartedAt, "Loading\u2026");
+            return;
+        }
+
+        view.Build(ui);
+    }
+}
+
 /// <summary>A viewer drawn inside a file tab.</summary>
 internal interface IResourceViewer : IDisposable
 {
     /// <summary>False while the viewer still has nothing to show, which holds back startup screenshots.</summary>
     bool IsReady => true;
+
+    /// <summary>Name of the viewer's sub-tab, as in Source 2 Viewer.</summary>
+    string TabName { get; }
 
     void Build(Ui ui);
 }

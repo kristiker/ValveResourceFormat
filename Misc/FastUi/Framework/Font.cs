@@ -149,6 +149,30 @@ internal sealed unsafe class Font
         }
     }
 
+    /// <summary>Finds a monospace font installed on this system, for code and hex.</summary>
+    public static string FindMonospaceFont()
+    {
+        string[] candidates = OperatingSystem.IsWindows()
+            ? [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "consola.ttf")]
+            : [
+                "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+                "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+                "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
+            ];
+
+        foreach (var candidate in candidates)
+        {
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return FindSystemFont();
+    }
+
     /// <summary>Finds a UI font installed on this system.</summary>
     public static string FindSystemFont()
     {
