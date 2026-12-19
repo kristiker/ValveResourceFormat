@@ -1,5 +1,6 @@
 using System.Globalization;
 using ValvePak;
+using ValveResourceFormat;
 
 namespace FastUi;
 
@@ -66,12 +67,17 @@ internal sealed class ViewerApp : UiApp
     private string StatusText = "Source 2 Viewer";
     private bool StartInGrid;
     private bool ReportedLoad;
+    private Ui? Ui;
+    private readonly List<RenderThread> RenderThreads = [];
+
+    /// <summary>Render thread set up ahead of time, so opening a renderer tab skips context and renderer setup.</summary>
+    private RenderThread? SpareRenderThread;
     private Action Wake = null!;
 
     public override string Title => "Source 2 Viewer";
     public override uint ClearColor => Theme.App;
     public override bool CustomTitleBar => true;
-    public override bool IsReady => Tabs.TrueForAll(static tab => (tab.Package == null || tab.Package.Done) && (tab.File == null || tab.File.Done));
+    public override bool IsReady => Tabs.TrueForAll(static tab => (tab.Package == null || tab.Package.Done) && (tab.File == null || tab.File.IsReady));
 
     public override void Prepare(IReadOnlyList<string> args, Action wake)
     {
@@ -107,6 +113,7 @@ internal sealed class ViewerApp : UiApp
 
     public override void Initialize(Ui ui, Font font)
     {
+        Ui = ui;
         Font = font;
         SmallFont = new Font(Font.FindSystemFont(), font.PixelSize - (int)MathF.Round(ui.Scale), font.Atlas);
         SmallFont.Prewarm();
@@ -135,6 +142,39 @@ internal sealed class ViewerApp : UiApp
         }
 
         BuildStatusBar(ui);
+        DrainRenderThreads();
+    }
+
+    private RenderThread StartRenderThread()
+    {
+        var thread = new RenderThread(Ui!.Window, Wake);
+        RenderThreads.Add(thread);
+        return thread;
+    }
+
+    /// <summary>Moves render thread messages to the console and destroys the contexts of threads that ended.</summary>
+    private void DrainRenderThreads()
+    {
+        // Prepare the next thread once startup work is done, so it does not compete with the first frames
+        if (SpareRenderThread == null && IsReady)
+        {
+            SpareRenderThread = StartRenderThread();
+        }
+
+        for (var i = RenderThreads.Count - 1; i >= 0; i--)
+        {
+            var thread = RenderThreads[i];
+
+            while (thread.Messages.TryDequeue(out var message))
+            {
+                ConsoleLines.Add(message);
+            }
+
+            if (thread.TryDispose())
+            {
+                RenderThreads.RemoveAt(i);
+            }
+        }
     }
 
     private AtlasImage Icon(Ui ui, string name, float size) => Icons.Get(name, (int)ui.Px(size));
@@ -274,11 +314,24 @@ internal sealed class ViewerApp : UiApp
 
         if (index < 0)
         {
-            Tabs.Add(new Tab(entry.GetFileName(), entry.TypeName, isExtensionIcon: true) { File = new FileView(package.Package!, entry, Wake) });
+            Tabs.Add(new Tab(entry.GetFileName(), entry.TypeName, isExtensionIcon: true) { File = new FileView(package.Package!, entry, Wake, CreateViewer) });
             index = Tabs.Count - 1;
         }
 
         SelectedTab = index;
+    }
+
+    /// <summary>Viewer for a parsed resource, each on its own render thread, or null to list its blocks.</summary>
+    private TextureView? CreateViewer(Resource resource)
+    {
+        if (resource.ResourceType != ResourceType.Texture)
+        {
+            return null;
+        }
+
+        var thread = SpareRenderThread ?? StartRenderThread();
+        SpareRenderThread = null;
+        return new TextureView(thread, resource);
     }
 
     private void CloseTab(int index)

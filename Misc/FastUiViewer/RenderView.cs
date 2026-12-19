@@ -1,0 +1,284 @@
+using System.Diagnostics;
+using OpenTK.Graphics.OpenGL;
+using ValveResourceFormat.CompiledShader;
+using ValveResourceFormat.Renderer;
+
+namespace FastUi;
+
+/// <summary>
+/// A tab view drawn by the VRF renderer on <see cref="RenderThread"/> into its own textures, which the UI composites.
+/// It re-renders only after <see cref="Invalidate"/> or a size change, so an idle view costs nothing.
+/// </summary>
+/// <remarks>
+/// Two output buffers alternate: the UI shows the last finished one while the next renders. Each finished frame
+/// carries a fence the UI context waits on before sampling, and the UI hands back a fence for the buffer it stops
+/// showing, which the renderer waits on before drawing into it again.
+/// </remarks>
+internal abstract unsafe class RenderView : IResourceViewer
+{
+    private readonly Lock Sync = new();
+    private readonly Framebuffer?[] Buffers = new Framebuffer?[2];
+    private readonly nint[] ReleaseFences = new nint[2];
+
+    // Written by the UI thread under Sync
+    private int RequestedWidth;
+    private int RequestedHeight;
+    private int RequestedVersion = 1;
+
+    // Written by the render thread under Sync; -1 when no finished frame is waiting
+    private int PublishedIndex = -1;
+    private nint PublishedFence;
+    private int DisplayedIndex = -1;
+    private uint DisplayedTexture;
+
+    // Render thread only
+    private int RenderedVersion;
+    private bool Loaded;
+
+    private readonly long CreatedAt = Stopwatch.GetTimestamp();
+
+    protected RenderView(RenderThread thread)
+    {
+        Thread = thread;
+        thread.Add(this);
+    }
+
+    protected RenderThread Thread { get; }
+
+    /// <summary>Set once disposed; the render thread then releases the view's GL objects.</summary>
+    public bool Closed { get; private set; }
+
+    public bool IsReady => DisplayedTexture != 0 || Error != null;
+
+    /// <summary>Error from loading on the render thread, shown in place of the view.</summary>
+    public string? Error { get; private set; }
+
+    public void Build(Ui ui)
+    {
+        if (Error != null)
+        {
+            ui.CurrentNode.AlignContent(0.5f);
+            ui.Text(Error).TextColor(Theme.ContrastSoft);
+            return;
+        }
+
+        var node = ui.Node().Expand();
+        var rect = node.Rect;
+        HandleInput(ui, node);
+
+        if (rect.Width > 0 && rect.Height > 0 && (rect.Width != RequestedWidth || rect.Height != RequestedHeight))
+        {
+            lock (Sync)
+            {
+                RequestedWidth = rect.Width;
+                RequestedHeight = rect.Height;
+                RequestedVersion++;
+            }
+
+            Thread.Signal();
+        }
+
+        if (rect.Width == 0)
+        {
+            // Not laid out yet, so build again once the node has a size to render at
+            ui.RequestFrame();
+        }
+
+        TakePublishedFrame(ui);
+
+        if (DisplayedTexture != 0)
+        {
+            node.Texture(DisplayedTexture, new Vector4(0, 0, 1, 1), opaque: true);
+        }
+    }
+
+    /// <summary>
+    /// Switches to a newly finished frame once the GPU completed it, polling each frame until then, so a slow
+    /// render never holds back the UI on the CPU or GPU.
+    /// </summary>
+    private void TakePublishedFrame(Ui ui)
+    {
+        lock (Sync)
+        {
+            if (PublishedIndex < 0)
+            {
+                return;
+            }
+
+            var status = Gl.ClientWaitSync(PublishedFence, 0, 0);
+
+            if (status == Gl.TIMEOUT_EXPIRED)
+            {
+                ui.RequestFrame();
+                return;
+            }
+
+            Gl.DeleteSync(PublishedFence);
+
+            if (DisplayedIndex >= 0)
+            {
+                // Earlier frames sampled the old buffer; this fence follows them
+                ReleaseFences[DisplayedIndex] = Gl.FenceSync(Gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+                Gl.Flush();
+            }
+
+            if (DisplayedIndex < 0)
+            {
+                Thread.Log("view opened to first frame shown", CreatedAt);
+            }
+
+            DisplayedIndex = PublishedIndex;
+            DisplayedTexture = (uint)Buffers[PublishedIndex]!.Color!.Handle;
+            PublishedIndex = -1;
+            PublishedFence = 0;
+        }
+
+        ui.ForcePresent = true;
+    }
+
+    /// <summary>Marks the view as needing a new frame, after the state <see cref="Render"/> reads changed.</summary>
+    protected void Invalidate()
+    {
+        lock (Sync)
+        {
+            RequestedVersion++;
+        }
+
+        Thread.Signal();
+    }
+
+    /// <summary>Reads input on the UI thread, calling <see cref="Invalidate"/> when the view changed.</summary>
+    protected abstract void HandleInput(Ui ui, Node node);
+
+    /// <summary>Creates the view's GL resources, on the render thread.</summary>
+    protected abstract void Load(RendererContext context);
+
+    /// <summary>Copies the UI state that <see cref="Render"/> reads, with the view locked against the UI thread.</summary>
+    protected abstract void Snapshot();
+
+    /// <summary>Draws a frame into <paramref name="target"/>, on the render thread.</summary>
+    protected abstract void Render(RendererContext context, Framebuffer target);
+
+    /// <summary>Releases the view's GL resources, on the render thread.</summary>
+    protected abstract void Unload();
+
+    /// <summary>Called by the render thread; renders when the view changed since its last frame.</summary>
+    internal void RenderIfChanged(RendererContext context)
+    {
+        if (!Loaded)
+        {
+            Loaded = true;
+
+            try
+            {
+                Load(context);
+            }
+            catch (Exception e) when (e is InvalidDataException or NotSupportedException or InvalidOperationException)
+            {
+                Error = e.Message;
+                Thread.WakeUi();
+                return;
+            }
+        }
+
+        if (Error != null)
+        {
+            return;
+        }
+
+        int version, width, height, target;
+        nint releaseFence;
+
+        lock (Sync)
+        {
+            if (RequestedVersion == RenderedVersion || RequestedWidth == 0)
+            {
+                return;
+            }
+
+            version = RequestedVersion;
+            width = RequestedWidth;
+            height = RequestedHeight;
+
+            // A frame published but not taken yet is superseded; render over it rather than the one on screen
+            target = PublishedIndex >= 0 ? PublishedIndex : 1 - Math.Max(DisplayedIndex, 0);
+
+            if (PublishedIndex >= 0)
+            {
+                GL.DeleteSync(PublishedFence);
+                PublishedIndex = -1;
+                PublishedFence = 0;
+            }
+
+            releaseFence = ReleaseFences[target];
+            ReleaseFences[target] = 0;
+            Snapshot();
+        }
+
+        if (releaseFence != 0)
+        {
+            GL.WaitSync(releaseFence, WaitSyncFlags.None, unchecked((long)Gl.TIMEOUT_IGNORED));
+            GL.DeleteSync(releaseFence);
+        }
+
+        var buffer = Buffers[target];
+
+        if (buffer == null)
+        {
+            buffer = Framebuffer.Prepare("RenderView", width, height, 0, ImageFormat.RGBA8888, null);
+            buffer.Initialize();
+            Buffers[target] = buffer;
+        }
+        else if (buffer.Width != width || buffer.Height != height)
+        {
+            buffer.Resize(width, height, 0);
+        }
+
+        Render(context, buffer);
+
+        var fence = GL.FenceSync(SyncCondition.SyncGpuCommandsComplete, WaitSyncFlags.None);
+        GL.Flush();
+
+        lock (Sync)
+        {
+            PublishedIndex = target;
+            PublishedFence = fence;
+        }
+
+        RenderedVersion = version;
+        Thread.WakeUi();
+    }
+
+    /// <summary>Called by the render thread after the view closed.</summary>
+    internal void Release()
+    {
+        if (Loaded && Error == null)
+        {
+            Unload();
+        }
+
+        foreach (var buffer in Buffers)
+        {
+            buffer?.Delete();
+        }
+
+        foreach (var fence in ReleaseFences)
+        {
+            if (fence != 0)
+            {
+                GL.DeleteSync(fence);
+            }
+        }
+
+        if (PublishedFence != 0)
+        {
+            GL.DeleteSync(PublishedFence);
+        }
+    }
+
+    public void Dispose()
+    {
+        Closed = true;
+        Thread.Signal();
+    }
+}

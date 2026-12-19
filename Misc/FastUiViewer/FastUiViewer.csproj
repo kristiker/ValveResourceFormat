@@ -21,5 +21,6 @@
     <PackageReference Include="OpenTK.Windowing.GraphicsLibraryFramework" Version="4.9.4" />
     <PackageReference Include="FreeTypeSharp" Version="3.1.0" />
     <ProjectReference Include="../../ValveResourceFormat/ValveResourceFormat.csproj" />
+    <ProjectReference Include="../../Renderer/Renderer.csproj" />
   </ItemGroup>
 </Project>

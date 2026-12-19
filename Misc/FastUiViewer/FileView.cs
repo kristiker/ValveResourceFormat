@@ -20,12 +20,19 @@ internal sealed class FileView : IDisposable
     public double LoadMilliseconds { get; private set; }
     public bool Done => done;
 
+    /// <summary>Read, and showing its viewer's first frame if it has a viewer.</summary>
+    public bool IsReady => Done && (Error != null || (TriedViewer && (Viewer == null || Viewer.IsReady)));
+
     /// <summary>Viewer for the resource type, created on the GL thread once the resource is read.</summary>
     public IResourceViewer? Viewer { get; set; }
 
-    public FileView(Package package, PackageEntry entry, Action wake)
+    private readonly Func<Resource, IResourceViewer?> CreateViewer;
+    private bool TriedViewer;
+
+    public FileView(Package package, PackageEntry entry, Action wake, Func<Resource, IResourceViewer?> createViewer)
     {
         Entry = entry;
+        CreateViewer = createViewer;
         var thread = new Thread(() => Load(package, wake))
         {
             IsBackground = true,
@@ -87,6 +94,12 @@ internal sealed class FileView : IDisposable
             return;
         }
 
+        if (!TriedViewer)
+        {
+            TriedViewer = true;
+            Viewer = CreateViewer(Resource!);
+        }
+
         if (Viewer != null)
         {
             Viewer.Build(ui);
@@ -111,5 +124,8 @@ internal sealed class FileView : IDisposable
 /// <summary>A viewer drawn inside a file tab.</summary>
 internal interface IResourceViewer : IDisposable
 {
+    /// <summary>False while the viewer still has nothing to show, which holds back startup screenshots.</summary>
+    bool IsReady => true;
+
     void Build(Ui ui);
 }
