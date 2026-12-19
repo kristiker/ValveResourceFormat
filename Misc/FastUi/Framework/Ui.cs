@@ -24,6 +24,9 @@ internal sealed class InputState
     public bool MiddlePressed;
     public float WheelY;
 
+    /// <summary>Cursor motion since the last frame while it is captured, during which the mouse position holds still.</summary>
+    public Vector2 CapturedDelta;
+
     /// <summary>Two-finger pinch since the last frame as a scale factor, 1 when none.</summary>
     public float GestureZoom = 1;
 
@@ -70,6 +73,7 @@ internal sealed class InputState
         DoubleClick = false;
         MiddlePressed = false;
         WheelY = 0;
+        CapturedDelta = Vector2.Zero;
         GestureZoom = 1;
         GesturePan = Vector2.Zero;
         Keys.Clear();

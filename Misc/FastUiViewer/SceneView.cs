@@ -39,8 +39,9 @@ internal abstract partial class SceneView : RenderView
     private bool Looking;
     private Vector2 LastMouse;
 
-    // Where the left button went down, to tell a click from a drag that looks around
+    // Where a button went down, to tell a click from a drag that looks around
     private Vector2 PressMouse;
+    private bool Dragged;
 
     private CrosshairRenderer? Crosshair;
 
@@ -536,20 +537,35 @@ internal abstract partial class SceneView : RenderView
         var viewMouse = mouse - new Vector2(node.Rect.X, node.Rect.Y);
         var pressTaken = !Walking && HandlePointer(viewMouse, node.OnHover() && !Looking, node.OnPress(), input.MouseDown);
 
-        if (node.OnPress() && !pressTaken)
+        // Either button looks around, and the right one also pans an orbit
+        var rightPress = node.OnRightClick();
+
+        if ((node.OnPress() && !pressTaken) || rightPress)
         {
             Looking = true;
+            Dragged = false;
             LastMouse = mouse;
             PressMouse = mouse;
             MouseReleased = false;
         }
 
-        if (Looking && !input.MouseDown)
+        // Losing the window hands the cursor back until the view is clicked
+        if (!ui.WindowFocused)
+        {
+            MouseReleased = true;
+        }
+
+        if (Looking && (input.CapturedDelta != Vector2.Zero || Vector2.DistanceSquared(mouse, PressMouse) >= 9))
+        {
+            Dragged = true;
+        }
+
+        if (Looking && !input.MouseDown && !input.RightDown)
         {
             Looking = false;
 
             // A click rather than a drag selects what is under the cursor
-            if (!Walking && Vector2.DistanceSquared(mouse, PressMouse) < 9)
+            if (!Walking && !Dragged)
             {
                 RequestPick(node, PressMouse, PickIntent.Select, input);
             }
@@ -569,8 +585,8 @@ internal abstract partial class SceneView : RenderView
         // Taking the cursor needs it over the view, but keeping it does not, so a fast look keeps it
         var capture = WantsMouseLook && !MouseReleased && (CursorCaptured || node.OnHover());
 
-        // A mouse drag past the click slop looks with a hidden cursor; touch stays absolute
-        if (Looking && !input.Touch && (CursorCaptured || Vector2.DistanceSquared(mouse, PressMouse) >= 9))
+        // A mouse drag looks with a hidden cursor; touch stays absolute
+        if (Looking && Dragged && !input.Touch)
         {
             capture = true;
         }
@@ -592,7 +608,8 @@ internal abstract partial class SceneView : RenderView
 
         if (Looking || capture)
         {
-            MouseDelta += mouse - LastMouse;
+            // A captured cursor stays put, and its motion arrives as a delta
+            MouseDelta += input.CapturedDelta + mouse - LastMouse;
             LastMouse = mouse;
 
             // Captured look moves the camera without a button, so a held button only means attack
@@ -691,6 +708,17 @@ internal abstract partial class SceneView : RenderView
     protected override void Snapshot()
     {
         RenderKeys = Keys;
+
+        // Wheel notches press a key for one render frame, which jumps while walking
+        if (Wheel > 0)
+        {
+            RenderKeys |= TrackedKeys.MouseWheelUp;
+        }
+        else if (Wheel < 0)
+        {
+            RenderKeys |= TrackedKeys.MouseWheelDown;
+        }
+
         RenderMouseDelta = MouseDelta;
         RenderWheel = Wheel;
         MouseDelta = Vector2.Zero;

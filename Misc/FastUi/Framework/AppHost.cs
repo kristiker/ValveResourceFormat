@@ -411,6 +411,17 @@ internal static unsafe partial class AppHost
     {
         CursorPosCallback = (_, x, y) =>
         {
+            var (scaleX, scaleY) = FramebufferScale();
+
+            // Hold the captured cursor where it was taken, so it cannot hover the sidebar or the resize border
+            if (CursorCaptured)
+            {
+                Ui.Input.CapturedDelta += new Vector2((float)(x - CursorX) * scaleX, (float)(y - CursorY) * scaleY);
+                CursorX = x;
+                CursorY = y;
+                return;
+            }
+
             CursorX = x;
             CursorY = y;
 
@@ -420,11 +431,9 @@ internal static unsafe partial class AppHost
                 return;
             }
 
-            // A captured cursor reports unbounded virtual positions, which would land on the resize border
-            HoveredEdges = CursorCaptured ? Edges.None : HitEdges(x, y);
+            HoveredEdges = HitEdges(x, y);
             UpdateCursor();
 
-            var (scaleX, scaleY) = FramebufferScale();
             Ui.Input.MouseX = (float)x * scaleX;
             Ui.Input.MouseY = (float)y * scaleY;
         };
