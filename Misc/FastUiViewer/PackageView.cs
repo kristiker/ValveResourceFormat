@@ -125,7 +125,7 @@ internal sealed partial class PackageView : IDisposable
         BuildTree(ui);
         BuildSplitter(ui);
         BuildContents(ui);
-        BuildFileMenu(ui);
+        BuildContextMenus(ui);
     }
 
     private void BuildTree(Ui ui)
@@ -266,6 +266,11 @@ internal sealed partial class PackageView : IDisposable
         if (row.OnPress())
         {
             SelectFolder(folder);
+        }
+
+        if (row.OnRightClick())
+        {
+            OpenFolderMenu(ui, folder);
         }
 
         if (row.OnDoubleClick() && !isRoot)
@@ -657,10 +662,18 @@ internal sealed partial class PackageView : IDisposable
 
     private void HandleItemInput(Ui ui, Node node, FolderItem item, int index)
     {
-        if (item.Entry != null && node.OnRightClick())
+        if (node.OnRightClick())
         {
             SelectedItem = index;
-            OpenFileMenu(ui, item.Entry);
+
+            if (item.Entry != null)
+            {
+                OpenFileMenu(ui, item.Entry);
+            }
+            else
+            {
+                OpenFolderMenu(ui, item.Folder!);
+            }
         }
 
         if (index == SelectedItem)

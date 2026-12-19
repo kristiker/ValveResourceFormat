@@ -47,6 +47,7 @@ internal sealed class ViewerApp : UiApp
         public ExplorerView? Explorer { get; init; }
         public SettingsView? Settings { get; init; }
         public bool IsAbout { get; init; }
+        public TextPane? Text { get; init; }
     }
 
     private static readonly (string Keys, string Action)[] KeyHints =
@@ -637,13 +638,16 @@ internal sealed class ViewerApp : UiApp
         }
     }
 
-    private void OpenEntry(PackageTree package, PackageEntry entry)
+    private void OpenEntry(PackageTree package, PackageEntry entry, bool withViewer = true)
     {
-        var index = Tabs.FindIndex(tab => tab.File?.Entry == entry);
+        var index = withViewer ? Tabs.FindIndex(tab => tab.File?.Entry == entry) : -1;
 
         if (index < 0)
         {
-            var file = new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file)))
+            Func<Resource, IResourceViewer?> createViewer = withViewer
+                ? resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file))
+                : static _ => null;
+            var file = new FileView(package.Package!, entry, Wake, createViewer)
             {
                 CreateImageViewer = bitmap => CreateImageViewer(bitmap, null),
                 CreateNavViewer = nav => CreateNavViewer(nav, package.Package, package.Path, inTab: true),
@@ -653,6 +657,15 @@ internal sealed class ViewerApp : UiApp
         }
 
         SelectedTab = index;
+    }
+
+    /// <summary>Opens a tab showing text produced on the thread pool.</summary>
+    private void ShowText(string title, string icon, Func<string> produce)
+    {
+        var text = new TextPane(Wake);
+        text.Show(produce);
+        Tabs.Add(new Tab(title, icon, isExtensionIcon: false) { Text = text });
+        SelectedTab = Tabs.Count - 1;
     }
 
     /// <summary>Viewer of a decoded image file, on the preview's render thread for a package preview.</summary>
@@ -817,6 +830,12 @@ internal sealed class ViewerApp : UiApp
             return;
         }
 
+        if (tab.Text != null)
+        {
+            tab.Text.Build(ui);
+            return;
+        }
+
         if (tab.Package == null)
         {
             BuildConsole(ui);
@@ -850,6 +869,9 @@ internal sealed class ViewerApp : UiApp
             GridMode = StartInGrid,
             OpenEntry = entry => OpenEntry(package, entry),
             ExportEntry = (entry, decompile) => ExportEntry(package, entry, decompile),
+            OpenEntryWithoutViewer = entry => OpenEntry(package, entry, withViewer: false),
+            ShowAssetInfo = entry => ShowText(entry.GetFileName() + " info", "Info", () => AssetInfo.Describe(package.Path, entry)),
+            ShowPackageMetadata = () => ShowText(Path.GetFileName(package.Path) + " metadata", "VPKMetadata", () => AssetInfo.DescribePackage(package.Package!, package.Path)),
             Wake = Wake,
             StartRenderThread = TakeRenderThread,
             CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file), entry, thread), isPreview: true)
