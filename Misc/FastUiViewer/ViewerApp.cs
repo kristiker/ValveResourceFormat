@@ -590,8 +590,26 @@ internal sealed class ViewerApp : UiApp
         tab.View!.ShowFind();
     }
 
+    private const string MapDecompileWarning = """
+        Decompiling Source2 maps is a difficult process, as such the output will be messy and imperfect, and will not resemble how
+        real .vmap files are made!
+
+        - Models will be merged by material across the map.
+        - Parts of the skybox mesh might be missing.
+        - The collision of the map will be merged into one mesh using special materials.
+        - The map will lack lightmap resolution volumes.
+        - Hammer meshes will be triangulated.
+
+        It is NOT ADVISED to work on decompiled maps as your first map if you are new to mapping!
+        """;
+
     private void ExportEntry(PackageTree package, PackageEntry entry, bool decompile)
     {
+        if (decompile && entry.TypeName == "vmap_c" && !MessageDialog.Confirm(MapDecompileWarning, "Decompile warning"))
+        {
+            return;
+        }
+
         var owner = Ui!.Window.NativeHandle;
         var name = Exporter.SuggestedName(entry, decompile);
         string? path;
