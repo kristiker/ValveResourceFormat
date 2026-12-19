@@ -241,14 +241,14 @@ internal sealed class PackageTree
     /// <summary>When loading started, from <see cref="Stopwatch.GetTimestamp"/>.</summary>
     public long StartedAt { get; } = Stopwatch.GetTimestamp();
 
-    /// <summary>Message shown while loading takes long.</summary>
+    /// <summary>File name shown while loading takes long.</summary>
     public string LoadingLabel { get; }
 
     private PackageTree(string path, bool editing)
     {
         Path = path;
         IsEditing = editing;
-        LoadingLabel = "Loading " + System.IO.Path.GetFileName(path);
+        LoadingLabel = System.IO.Path.GetFileName(path);
         Root = new PackageFolder(System.IO.Path.GetFileName(path), null) { Expanded = true };
         Title = CreateTitle();
     }

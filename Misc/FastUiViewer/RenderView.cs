@@ -37,6 +37,27 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
 
     private readonly long CreatedAt = Stopwatch.GetTimestamp();
 
+    /// <summary>File name shown on the loading screen until the first frame.</summary>
+    public string LoadingName { get; set; } = "Loading\u2026";
+
+    /// <summary>Extension of the file for the loading screen's type icon, without the dot.</summary>
+    public string? LoadingExtension { get; set; }
+
+    /// <summary>What the load on the render thread waits on, shown under the file name.</summary>
+    private volatile string? LoadStatus;
+
+    /// <summary>Reports load phases to the loading screen, from the render thread.</summary>
+    protected IProgress<string> LoadProgress => new StatusReport(this);
+
+    private sealed class StatusReport(RenderView view) : IProgress<string>
+    {
+        public void Report(string value)
+        {
+            view.LoadStatus = value;
+            view.Thread.WakeUi();
+        }
+    }
+
     protected RenderView(RenderThread thread) : base(thread)
     {
     }
@@ -66,7 +87,11 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
         using var row = ui.Node().Expand().Enter();
         var fullscreen = FullscreenView == this;
 
-        if (SidebarOnLeft && !fullscreen)
+        // The loading screen takes the whole tab, without the controls of a scene not there yet
+        var loading = DisplayedTexture == 0;
+        var chrome = !fullscreen && !loading;
+
+        if (SidebarOnLeft && chrome)
         {
             BuildSidebarColumn(ui);
         }
@@ -77,22 +102,28 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
         HandleInput(ui, node);
         HandleViewKeys(ui, node, fullscreen);
 
+        if (loading)
+        {
+            using var loadingScope = node.Enter();
+            LoadingText.Build(ui, CreatedAt, LoadingName, LoadingExtension, LoadStatus);
+        }
+
         // The toolbar floats over the top of the viewport, which takes the cursor everywhere but on its controls
-        if (HasToolbar && !fullscreen)
+        if (HasToolbar && chrome)
         {
             using var viewport = node.Enter();
             using var toolbar = ui.Node().Absolute(left: 8, top: 8, right: 8).Height(28).Gap(6).AlignContentY(0.5f).Enter();
             BuildToolbar(ui);
         }
 
-        if (!fullscreen)
+        if (chrome)
         {
             BuildBesideViewport(ui);
         }
 
         viewRow.Dispose();
 
-        if (!SidebarOnLeft && !fullscreen)
+        if (!SidebarOnLeft && chrome)
         {
             BuildSidebarColumn(ui);
         }

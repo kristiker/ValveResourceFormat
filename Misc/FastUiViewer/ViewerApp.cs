@@ -1790,7 +1790,7 @@ internal sealed class ViewerApp : UiApp
 
         if (!package.Done)
         {
-            LoadingText.Build(ui, package.StartedAt, package.LoadingLabel);
+            LoadingText.Build(ui, package.StartedAt, package.LoadingLabel, "vpk");
             return;
         }
 
@@ -1933,5 +1933,7 @@ internal sealed class ViewerApp : UiApp
             ui.Text(keys).Padding(5, 1).Border(Theme.Border, 1, 3).Background(Theme.AppSoft, 3);
             ui.Text(action).MarginLeft(2).TextColor(Theme.ContrastSoft);
         }
+
+        ui.Text(AboutView.ShortVersion).MarginLeft(10).TextColor(Theme.ContrastSoft);
     }
 }

@@ -19,6 +19,21 @@ internal static class AboutView
     public static readonly string Version = typeof(ValveResourceFormat.Resource).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
 
+    /// <summary>The version with the commit hash cut to seven characters, for the status bar.</summary>
+    public static readonly string ShortVersion = CreateShortVersion();
+
+    private static string CreateShortVersion()
+    {
+        var plus = Version.IndexOf('+', StringComparison.Ordinal);
+
+        if (plus < 0 || Version.Length - plus <= 8)
+        {
+            return "v" + Version;
+        }
+
+        return "v" + Version[..(plus + 8)];
+    }
+
     /// <summary>The third-party license notices shipped with the app.</summary>
     public static string ReadLicenses()
     {

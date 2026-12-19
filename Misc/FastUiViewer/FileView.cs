@@ -27,7 +27,8 @@ internal sealed partial class FileView : IDisposable
     public string Path { get; }
 
     private readonly long StartedAt = Stopwatch.GetTimestamp();
-    private readonly string LoadingLabel;
+    private readonly string FileName;
+    private readonly string Extension;
     private readonly Action Wake;
     private readonly bool IsPreview;
     private readonly List<ContentTab> Tabs = [];
@@ -66,7 +67,8 @@ internal sealed partial class FileView : IDisposable
         SourcePackage = package;
         Entry = entry;
         Path = path;
-        LoadingLabel = "Loading " + fileName;
+        FileName = fileName;
+        Extension = System.IO.Path.GetExtension(fileName).TrimStart('.');
         CreateViewer = createViewer;
         Wake = wake;
         IsPreview = isPreview;
@@ -367,7 +369,7 @@ internal sealed partial class FileView : IDisposable
     {
         if (!Done)
         {
-            LoadingText.Build(ui, StartedAt, LoadingLabel);
+            LoadingText.Build(ui, StartedAt, FileName, Extension);
             return;
         }
 
@@ -382,6 +384,12 @@ internal sealed partial class FileView : IDisposable
         {
             TriedViewer = true;
             Viewer = CreateViewer(Resource);
+
+            if (Viewer is RenderView renderView)
+            {
+                renderView.LoadingName = FileName;
+                renderView.LoadingExtension = Extension;
+            }
 
             if (Viewer != null)
             {

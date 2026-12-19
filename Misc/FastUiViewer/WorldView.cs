@@ -189,6 +189,7 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
         World = new WorldLoader(world, Scene, Renderer.EntitySystem)
         {
             DefaultEnabledLayers = { HammerEntityVisuals.MarkerLayer },
+            LoadingProgress = LoadProgress,
         };
         World.Load(references);
         SpawnPlayer(fileLoader);
