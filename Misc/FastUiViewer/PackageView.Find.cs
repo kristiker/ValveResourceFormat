@@ -96,7 +96,7 @@ internal sealed partial class PackageView
                 ui.Focus(field);
             }
 
-            ui.TextField(field, ref FindText, "Find…", Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out submitted);
+            ui.TextField(field, ref FindText, "Find\u2026", Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out submitted);
             Sidebar.DropdownField(ui, SearchTypeNames, default, ref FindType, ref FindTypeOpen, 200);
 
             if (Searching)
@@ -129,7 +129,7 @@ internal sealed partial class PackageView
 
         if (Searching)
         {
-            ui.Text(string.Create(CultureInfo.InvariantCulture, $"Searching {Volatile.Read(ref SearchProgress):N0} of {SearchTotal:N0} files…")).TextColor(Theme.ContrastSoft);
+            ui.Text(string.Create(CultureInfo.InvariantCulture, $"Searching {Volatile.Read(ref SearchProgress):N0} of {SearchTotal:N0} files\u2026")).TextColor(Theme.ContrastSoft);
             ui.RequestFrame();
         }
         else if (FindError != null)
