@@ -71,8 +71,11 @@ internal sealed class PulseGraphView(KVObject data, Action wake) : GraphView(wak
 /// The entity I/O graph of an entity lump and the child lumps its templates spawn: entities as nodes headed by their
 /// Hammer editor icon, output to input connections as labeled wires.
 /// </summary>
-internal sealed class EntityIOGraphView(EntityLump lump, Package? package, string packagePath, Action wake) : GraphView(wake)
+internal sealed class EntityIOGraphView(EntityLump? lump, Package? package, string packagePath, Action wake) : GraphView(wake)
 {
+    /// <summary>Entities to graph instead of those of a lump, such as all the entities of a loaded map.</summary>
+    public IReadOnlyList<EntityLump.Entity>? Entities { get; init; }
+
     // Classes whose editor icon material is named after another class
     private static readonly Dictionary<string, string> IconAliases = new()
     {
@@ -142,13 +145,18 @@ internal sealed class EntityIOGraphView(EntityLump lump, Package? package, strin
     // A lump opened on its own still references entities of its child lumps, so resolve targets across the whole tree
     private List<EntityLump.Entity> CollectEntities(GameFileLoader fileLoader)
     {
+        if (Entities != null)
+        {
+            return [.. Entities];
+        }
+
         try
         {
-            return [.. EntityLumpTraversal.EnumerateEntities(lump, fileLoader, Matrix4x4.Identity).Select(traversed => traversed.Entity)];
+            return [.. EntityLumpTraversal.EnumerateEntities(lump!, fileLoader, Matrix4x4.Identity).Select(traversed => traversed.Entity)];
         }
         catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException)
         {
-            return lump.GetEntities();
+            return lump!.GetEntities();
         }
     }
 

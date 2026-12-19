@@ -395,6 +395,7 @@ internal sealed partial class FileView : IDisposable
             }
         }
 
+        AddLateTabs();
         CreateBitmapViewer();
         CreateAudioViewer();
         CreateNavSceneViewer();
@@ -420,6 +421,24 @@ internal sealed partial class FileView : IDisposable
         }
 
         tab.Build(ui, Wake);
+    }
+
+    /// <summary>Inserts the tabs a viewer finished loading after its own tab and companion.</summary>
+    private void AddLateTabs()
+    {
+        if (Viewer?.TakeLateTabs() is not { } late)
+        {
+            return;
+        }
+
+        var at = Viewer.CompanionViewer == null ? 1 : 2;
+
+        if (SelectedTab >= at)
+        {
+            SelectedTab += late.Count;
+        }
+
+        Tabs.InsertRange(at, late);
     }
 
     private void BuildTabStrip(Ui ui)
@@ -529,6 +548,9 @@ internal interface IResourceViewer : IDisposable
 
     /// <summary>A second viewer of the resource shown in the tab after this one, such as an entity lump's I/O graph.</summary>
     IResourceViewer? CompanionViewer => null;
+
+    /// <summary>Tabs of data the viewer loaded, such as a map's world and entities, handed over once after loading.</summary>
+    List<ContentTab>? TakeLateTabs() => null;
 
     void Build(Ui ui);
 }

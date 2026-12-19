@@ -60,9 +60,13 @@ internal sealed class EntityListView : IResourceViewer
 
     public IResourceViewer? CompanionViewer { get; init; }
 
-    public EntityListView(EntityLump lump, string? fileName)
+    public EntityListView(EntityLump lump, string? fileName) : this(lump.GetEntities(), fileName)
     {
-        Entities = lump.GetEntities();
+    }
+
+    public EntityListView(List<Entity> entities, string? fileName)
+    {
+        Entities = entities;
         Details = new EntityDetails(Entities)
         {
             ShowLinked = ShowLinkedEntities,
