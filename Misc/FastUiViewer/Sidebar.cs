@@ -364,9 +364,9 @@ internal static class Sidebar
 
         if (value)
         {
-            box.Background(Theme.Accent, 3);
+            box.Background(enabled ? Theme.Accent : Theme.Disabled, 3);
             using var check = box.Enter();
-            ui.Node(12, 12).Image(Icons.Get("Check", (int)ui.Px(12)), Theme.Contrast);
+            ui.Node(12, 12).Image(Icons.Get("Check", (int)ui.Px(12)), enabled ? Theme.Contrast : Theme.AppMiddle);
         }
         else
         {
