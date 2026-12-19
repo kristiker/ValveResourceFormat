@@ -71,9 +71,12 @@ internal sealed class GridView : IResourceViewer
         }
 
         ui.Node(Size.Expand(), 1).Background(Theme.Border);
-        HandleKeys(ui);
-
         var list = ui.Node().Expand().FlowDir(Axis.Y).ScrollY();
+
+        if (list.Focusable(FocusKind.Keys))
+        {
+            HandleKeys(ui, ListKeys.PageRows(ui, list, RowHeight));
+        }
 
         if (RevealSelection && list.Rect.Height > 0)
         {
@@ -129,36 +132,20 @@ internal sealed class GridView : IResourceViewer
         ui.Node(CountWidth, 1);
     }
 
-    private void HandleKeys(Ui ui)
+    /// <summary>Keys of the focused list: arrows, Page Up, Page Down, Home and End move the selection, and Ctrl+C copies its row.</summary>
+    private void HandleKeys(Ui ui, int pageRows)
     {
-        if (ui.KeysTaken || Rows.Length == 0)
-        {
-            return;
-        }
-
         var index = SelectedRow;
-        var moved = false;
 
         foreach (var key in ui.Input.Keys)
         {
-            if (key is UiKey.Up or UiKey.Down or UiKey.Home or UiKey.End)
+            if (ListKeys.TryMove(key, index, Rows.Length, pageRows, out var target))
             {
-                moved = true;
+                index = target;
             }
-
-            index = key switch
-            {
-                UiKey.Up => index - 1,
-                UiKey.Down => index + 1,
-                UiKey.Home => 0,
-                UiKey.End => Rows.Length - 1,
-                _ => index,
-            };
         }
 
-        index = Math.Clamp(index, 0, Rows.Length - 1);
-
-        if (moved && index != SelectedRow)
+        if (index != SelectedRow)
         {
             Select(index);
             RevealSelection = true;

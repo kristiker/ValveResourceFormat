@@ -240,9 +240,12 @@ internal sealed class EntityListView : IResourceViewer
         }
 
         ui.Node(Size.Expand(), 1).Background(Theme.Border);
-        HandleListKeys(ui);
-
         var list = ui.Node().Expand().FlowDir(Axis.Y).ScrollY();
+
+        if (list.Focusable(FocusKind.Keys))
+        {
+            HandleListKeys(ui, ListKeys.PageRows(ui, list, RowHeight));
+        }
 
         if (ResetListScroll)
         {
@@ -312,29 +315,18 @@ internal sealed class EntityListView : IResourceViewer
         return ui.TextField(field, ref text, placeholder, Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out _);
     }
 
-    /// <summary>Moves the selection with the arrow keys while no focused control takes keys.</summary>
-    private void HandleListKeys(Ui ui)
+    /// <summary>Moves the selection of the focused list with the arrows, Page Up, Page Down, Home and End.</summary>
+    private void HandleListKeys(Ui ui, int pageRows)
     {
-        if (ui.KeysTaken || Rows.Count == 0)
-        {
-            return;
-        }
-
         var index = SelectedRow;
 
         foreach (var key in ui.Input.Keys)
         {
-            index = key switch
+            if (ListKeys.TryMove(key, index, Rows.Count, pageRows, out var target))
             {
-                UiKey.Up => index - 1,
-                UiKey.Down => index + 1,
-                UiKey.Home => 0,
-                UiKey.End => Rows.Count - 1,
-                _ => index,
-            };
+                index = target;
+            }
         }
-
-        index = Math.Clamp(index, 0, Rows.Count - 1);
 
         if (index != SelectedRow)
         {
