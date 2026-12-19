@@ -14,6 +14,9 @@ internal abstract class UiApp
     /// <summary>True to create the window without a system title bar and border; the app draws its own.</summary>
     public virtual bool CustomTitleBar => false;
 
+    /// <summary>Outline of a <see cref="CustomTitleBar"/> window that the system rounds, RGBA8 with alpha ignored.</summary>
+    public virtual uint WindowBorderColor => Rgba.Hex(0x808080);
+
     /// <summary>False while startup work that screenshots and benchmarks should wait for is still running.</summary>
     public virtual bool IsReady => true;
 

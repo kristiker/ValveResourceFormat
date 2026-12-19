@@ -171,6 +171,9 @@ internal static unsafe partial class AppHost
         Ui.Window = new GlfwHostWindow();
         InstallCallbacks();
 
+        AdoptSystemFrame();
+        UpdateWindowFrame();
+
         // A present made while the window is hidden is discarded, so show first and then draw
         GLFW.ShowWindow(MainWindow);
         Mark("window shown");
@@ -243,6 +246,8 @@ internal static unsafe partial class AppHost
 
             wantsFrame = RunFrame(force: false);
             TrackRestoredBounds();
+            UpdateWindowFrame();
+            RunSystemMove();
         }
 
         TrackRestoredBounds();
@@ -424,19 +429,6 @@ internal static unsafe partial class AppHost
         GLFW.MakeContextCurrent(MainWindow);
         GLFW.SwapInterval(1);
     }
-
-    /// <summary>Whether the mouse message being handled was synthesized from a touch or pen contact.</summary>
-    private static bool IsTouchMessage()
-    {
-        const uint SignatureMask = 0xFFFFFF00;
-        const uint TouchOrPenSignature = 0xFF515700;
-
-        return OperatingSystem.IsWindows() && ((uint)GetMessageExtraInfo() & SignatureMask) == TouchOrPenSignature;
-    }
-
-    [LibraryImport("user32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint GetMessageExtraInfo();
 
     private static void InstallCallbacks()
     {
@@ -860,6 +852,12 @@ internal static unsafe partial class AppHost
 
         public void BeginMove()
         {
+            if (HasSystemMove)
+            {
+                SystemMovePending = true;
+                return;
+            }
+
             if (IsMaximized)
             {
                 // Restore under the cursor, keeping its relative position along the title bar

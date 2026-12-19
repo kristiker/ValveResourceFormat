@@ -236,6 +236,8 @@ internal sealed class ViewerApp : UiApp
         AppSettings.Save();
     }
     public override bool CustomTitleBar => true;
+
+    public override uint WindowBorderColor => Theme.Border;
     public override bool IsReady => Tabs.TrueForAll(static tab => IsTabReady(tab));
 
     private static bool IsTabReady(Tab tab)
