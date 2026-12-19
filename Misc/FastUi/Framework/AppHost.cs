@@ -294,7 +294,7 @@ internal static unsafe partial class AppHost
     /// <summary>Drives frames with synthetic hover, scroll and key input and reports managed allocations on this thread.</summary>
     private static void BenchAllocations()
     {
-        const int WarmupFrames = 200;
+        const int WarmupFrames = 2000;
         const int MeasuredFrames = 1000;
 
         GLFW.GetFramebufferSize(MainWindow, out var width, out var height);

@@ -249,8 +249,7 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
 
         if (ToolbarIcon(ui, icon))
         {
-            var request = playing ? SimulationState.Paused : SimulationState.Playing;
-            Post(() => ApplySimulation(request));
+            Post(playing ? SimulationState.Paused : SimulationState.Playing, ApplySimulation);
         }
 
         if (Simulation != SimulationState.Stopped && ToolbarIcon(ui, "RendererStop"))
@@ -260,8 +259,7 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
 
         if (ToolbarIcon(ui, "RendererWalk", Walking))
         {
-            var walk = !Walking;
-            Post(() => PlayerInput.SetWalkMode(walk));
+            Post(!Walking, walk => PlayerInput.SetWalkMode(walk));
         }
     }
 
@@ -688,9 +686,7 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
 
                 if (Sidebar.Checkbox(ui, choices.Toggles[i].Label, ref choices.Values[i], enabled))
                 {
-                    var toggle = choices.Toggles[i];
-                    var value = choices.Values[i];
-                    Post(() => toggle.Set(Renderer, value));
+                    Post(choices.Toggles[i], choices.Values[i], (toggle, value) => toggle.Set(Renderer, value));
                 }
             }
 
@@ -733,8 +729,7 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
 
         if (Sidebar.Checkbox(ui, "Enabled", ref DofEnabled))
         {
-            var enabled = DofEnabled;
-            Post(() =>
+            Post(DofEnabled, enabled =>
             {
                 Renderer.Postprocess.DOF.Enabled = enabled;
                 DofTexts ??= ReadDofTexts(Renderer.Postprocess.DOF);
@@ -754,9 +749,7 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
 
             if (Sidebar.NumberField(ui, ref texts[i], Size.Expand()) && ValueParsing.TryParseFloat(texts[i], out var value))
             {
-                var field = DofFields[i];
-                var clamped = Math.Clamp(value, 0, field.Max);
-                Post(() => field.Set(Renderer.Postprocess.DOF, clamped));
+                Post(i, Math.Clamp(value, 0, DofFields[i].Max), (index, clamped) => DofFields[index].Set(Renderer.Postprocess.DOF, clamped));
             }
         }
     }
@@ -806,7 +799,7 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
 
             if (Sidebar.Button(ui, "Restore", hasSaved) && AppSettings.GetCamera(SavedCameras[SavedCamera]) is { } values)
             {
-                Post(() => RestoreCamera(values));
+                Post(values, RestoreCamera);
             }
 
             if (Sidebar.Button(ui, "Delete", hasSaved))
@@ -820,7 +813,7 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
         {
             if (Sidebar.Button(ui, "setpos") && ui.Window.GetClipboard() is { } clipboard)
             {
-                Post(() => SetPositionFromText(clipboard));
+                Post(clipboard, SetPositionFromText);
             }
 
             if (Sidebar.Button(ui, "getpos"))
@@ -839,8 +832,7 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
 
         if (Sidebar.DropdownField(ui, choices.Cameras, [], ref Camera, ref CameraOpen, Size.Expand()) && Camera > 0)
         {
-            var matrix = World!.CameraMatrices[Camera - 1];
-            Post(() => SetCamera(matrix));
+            Post(World!.CameraMatrices[Camera - 1], SetCamera);
         }
     }
 
@@ -921,9 +913,9 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
         ExposureText = FormatExposure(exposure);
 
         // Auto exposure is turned off too, in case it slows things down while debugging
-        Post(() =>
+        Post(exposure, value =>
         {
-            Renderer.Postprocess.CustomExposure = exposure;
+            Renderer.Postprocess.CustomExposure = value;
             Renderer.Postprocess.State = Renderer.Postprocess.State with { ExposureSettings = Renderer.Postprocess.State.ExposureSettings with { AutoExposureEnabled = false } };
         });
     }

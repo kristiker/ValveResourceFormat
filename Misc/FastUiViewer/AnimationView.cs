@@ -115,13 +115,12 @@ internal sealed class AnimationView(RenderThread thread, Package? package, strin
         if (SecondaryNames.Length > 0 && Sidebar.Dropdown(ui, "Secondary", SecondaryNames, ref Secondary, ref SecondaryOpen))
         {
             var clip = Secondary == 0 ? Clip : Clip.SecondaryAnimations[Secondary - 1];
-            Post(() => LoadClip(Renderer.RendererContext.FileLoader, clip));
+            Post(clip, selected => LoadClip(Renderer.RendererContext.FileLoader, selected));
         }
 
         if (Sidebar.Checkbox(ui, "Autoplay", ref Autoplay))
         {
-            var paused = !Autoplay;
-            Post(() => Controller!.IsPaused = paused);
+            Post(!Autoplay, paused => Controller!.IsPaused = paused);
         }
 
         var cycleFrames = CycleFrames;
@@ -143,15 +142,13 @@ internal sealed class AnimationView(RenderThread thread, Package? package, strin
 
             if (Sidebar.SliderContinuous(ui, "Animation Frame", FrameTexts[frame], ref Position))
             {
-                var target = (int)MathF.Round(Position * cycleFrames);
-                Post(() => Controller!.Frame = target);
+                Post((int)MathF.Round(Position * cycleFrames), target => Controller!.Frame = target);
             }
         }
 
         if (Sidebar.SliderContinuous(ui, "Animation Speed", string.Empty, ref Speed))
         {
-            var speed = Speed;
-            Post(() => Controller!.FrametimeMultiplier = speed);
+            Post(Speed, speed => Controller!.FrametimeMultiplier = speed);
         }
     }
 }

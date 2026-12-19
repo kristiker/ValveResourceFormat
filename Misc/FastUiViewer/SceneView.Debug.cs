@@ -175,8 +175,7 @@ internal abstract partial class SceneView
 
             if (groups.Build(ui))
             {
-                var shown = groups.CheckedItems();
-                Post(() => ApplyToolBrushGroups(choices.ToolBrushItems, shown));
+                Post(choices.ToolBrushItems, groups.CheckedItems(), ApplyToolBrushGroups);
             }
         }
 
@@ -202,8 +201,7 @@ internal abstract partial class SceneView
         if (changed)
         {
             var shown = choices.Collision?.CheckedPaths() ?? [];
-            var opaque = OpaqueCollision;
-            Post(() => ApplyCollision(shown, opaque));
+            Post(shown, OpaqueCollision, ApplyCollision);
         }
     }
 
@@ -213,8 +211,7 @@ internal abstract partial class SceneView
 
         if (Sidebar.Checkbox(ui, "Lock Cull Frustum", ref LockCullFrustum))
         {
-            var locked = LockCullFrustum;
-            Post(() =>
+            Post(LockCullFrustum, locked =>
             {
                 Renderer.LockedCullFrustum = locked ? Renderer.Camera.ViewFrustum.Clone() : null;
                 Renderer.LockedCullPosition = locked ? Renderer.Camera.Location : null;
@@ -231,15 +228,13 @@ internal abstract partial class SceneView
         {
             if (Sidebar.Dropdown(ui, "Light Probe Grid", LightProbeGridModes, ref LightProbeGrid, ref LightProbeGridOpen))
             {
-                var mode = (LightProbeDebugGridMode)LightProbeGrid;
-                Post(() => SetLightProbeGrid(mode));
+                Post((LightProbeDebugGridMode)LightProbeGrid, SetLightProbeGrid);
             }
 
             // Mirror samples show the cubemaps reaching into each volume
             if (Sidebar.Dropdown(ui, "Light Probe Grid Surface", LightProbeSurfaces, ref LightProbeSurface, ref LightProbeSurfaceOpen))
             {
-                var mirror = LightProbeSurface == 1;
-                Post(() => SetLightProbeSurface(mirror));
+                Post(LightProbeSurface == 1, SetLightProbeSurface);
             }
         }
 
@@ -251,8 +246,7 @@ internal abstract partial class SceneView
 
         if (HasOcclusionDebug && Sidebar.Checkbox(ui, "Show Occluded Bounds", ref ShowOccludedBounds))
         {
-            var show = ShowOccludedBounds;
-            Post(() => Renderer.Settings.OcclusionDebugEnabled = show);
+            Post(ShowOccludedBounds, show => Renderer.Settings.OcclusionDebugEnabled = show);
         }
 
         if (HasOcclusionDebug && HasVoxelVisibility && Sidebar.Checkbox(ui, "Show Vis Debug", ref ShowVisDebug))
@@ -267,14 +261,12 @@ internal abstract partial class SceneView
 
         if (Sidebar.Checkbox(ui, "Debug Sound Sources", ref ShowSoundDebug))
         {
-            var show = ShowSoundDebug;
-            Post(() => Renderer.ShowSoundDebug = show);
+            Post(ShowSoundDebug, show => Renderer.ShowSoundDebug = show);
         }
 
         if (Sidebar.Checkbox(ui, "Disable threaded sim", ref DisableThreadedSimulation))
         {
-            var parallel = !DisableThreadedSimulation;
-            Post(() => Renderer.ParallelSimulation = parallel);
+            Post(!DisableThreadedSimulation, parallel => Renderer.ParallelSimulation = parallel);
         }
 
         if (Sidebar.Dropdown(ui, "Debug Performance", PerfDisplayNames, ref PerfDisplayIndex, ref PerfDisplayOpen))

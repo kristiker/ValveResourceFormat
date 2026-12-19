@@ -77,8 +77,7 @@ internal abstract partial class SceneView
 
         if (list.Tree.Build(ui))
         {
-            var enabled = list.Tree.CheckedItems();
-            Post(() => ApplyLayers(list.Layers, enabled));
+            Post(list.Layers, list.Tree.CheckedItems(), ApplyLayers);
         }
     }
 }

@@ -206,8 +206,7 @@ internal abstract partial class SceneView : RenderView
 
         if (Sidebar.DropdownField(ui, modes.Names, modes.Headers, ref RenderModeIndex, ref RenderModesOpen, 180))
         {
-            var name = modes.Names[RenderModeIndex];
-            Post(() => SetRenderMode(name));
+            Post(modes.Names[RenderModeIndex], SetRenderMode);
         }
     }
 
@@ -345,8 +344,7 @@ internal abstract partial class SceneView : RenderView
             {
                 if (Sidebar.Checkbox(ui, "Show Wireframe", ref Wireframe))
                 {
-                    var wireframe = Wireframe;
-                    Post(() => Renderer.IsWireframe = wireframe);
+                    Post(Wireframe, wireframe => Renderer.IsWireframe = wireframe);
                 }
             }
         }
@@ -379,20 +377,17 @@ internal abstract partial class SceneView : RenderView
         {
             if (Sidebar.Checkbox(ui, "Light Background", ref LightBackground))
             {
-                var light = LightBackground;
-                Post(() => Renderer.BaseBackground!.SetLightBackground(light));
+                Post(LightBackground, light => Renderer.BaseBackground!.SetLightBackground(light));
             }
 
             if (Sidebar.Checkbox(ui, "Solid Background", ref SolidBackground))
             {
-                var solid = SolidBackground;
-                Post(() => Renderer.BaseBackground!.SetSolidBackground(solid));
+                Post(SolidBackground, solid => Renderer.BaseBackground!.SetSolidBackground(solid));
             }
 
             if (ShowsSceneControls && Sidebar.Checkbox(ui, "Show Grid", ref ShowGrid))
             {
-                var grid = ShowGrid;
-                Post(() => ToolsPass!.ShowGrid = grid);
+                Post(ShowGrid, grid => ToolsPass!.ShowGrid = grid);
             }
 
             BuildDisplayExtra(ui);
@@ -406,8 +401,7 @@ internal abstract partial class SceneView : RenderView
 
         if (keys.Contains(UiKey.U) || keys.Contains(UiKey.Delete))
         {
-            var delete = keys.Contains(UiKey.Delete);
-            Post(() => ToggleHidden(unhideAll: !delete || Selection.IsEmpty));
+            Post(keys.Contains(UiKey.Delete), delete => ToggleHidden(unhideAll: !delete || Selection.IsEmpty));
         }
         else if (keys.Contains(UiKey.H))
         {
@@ -464,6 +458,19 @@ internal abstract partial class SceneView : RenderView
         Pending.Enqueue(action);
         Invalidate();
     }
+
+    /// <summary>Runs <paramref name="action"/> with <paramref name="value"/> on the render thread before its next frame.</summary>
+    /// <remarks>
+    /// Builders pass values here instead of capturing locals: a lambda that captures a local allocates its closure
+    /// at the start of the method, on every frame, even when it never runs.
+    /// </remarks>
+    protected void Post<T>(T value, Action<T> action) => Post(() => action(value));
+
+    /// <inheritdoc cref="Post{T}(T, Action{T})"/>
+    protected void Post<T1, T2>(T1 first, T2 second, Action<T1, T2> action) => Post(() => action(first, second));
+
+    /// <inheritdoc cref="Post{T}(T, Action{T})"/>
+    protected void Post<T1, T2, T3>(T1 first, T2 second, T3 third, Action<T1, T2, T3> action) => Post(() => action(first, second, third));
 
     private void SetRenderMode(string name)
     {

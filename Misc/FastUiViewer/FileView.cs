@@ -426,7 +426,7 @@ internal sealed partial class FileView : IDisposable
 
         AddLateTabs();
 
-        if (Viewer?.TakeTabRequest() is { } requested && Tabs.FindIndex(tab => tab.Viewer == requested) is >= 0 and var requestedIndex)
+        if (Viewer?.TakeTabRequest() is { } requested && IndexOfViewer(requested) is >= 0 and var requestedIndex)
         {
             SelectedTab = requestedIndex;
         }
@@ -455,6 +455,19 @@ internal sealed partial class FileView : IDisposable
         }
 
         tab.Build(ui, Wake);
+    }
+
+    private int IndexOfViewer(IResourceViewer viewer)
+    {
+        for (var i = 0; i < Tabs.Count; i++)
+        {
+            if (Tabs[i].Viewer == viewer)
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>Inserts the tabs a viewer finished loading after its own tab and companion.</summary>
@@ -543,20 +556,7 @@ internal sealed class ContentTab(string name, Func<ILineSource>? produce)
         if (!Started)
         {
             Started = true;
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                try
-                {
-                    View = new CodeView(Produce!());
-                }
-                catch (Exception e)
-                {
-                    Error = e.ToString();
-                    View = new CodeView(Error);
-                }
-
-                wake();
-            });
+            StartProducing(wake);
         }
 
         var view = View;
@@ -568,6 +568,25 @@ internal sealed class ContentTab(string name, Func<ILineSource>? produce)
         }
 
         view.Build(ui);
+    }
+
+    /// <summary>Produces the text on the thread pool, then asks for a frame to show it.</summary>
+    private void StartProducing(Action wake)
+    {
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                View = new CodeView(Produce!());
+            }
+            catch (Exception e)
+            {
+                Error = e.ToString();
+                View = new CodeView(Error);
+            }
+
+            wake();
+        });
     }
 }
 

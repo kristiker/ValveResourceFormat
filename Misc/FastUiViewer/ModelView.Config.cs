@@ -165,8 +165,7 @@ internal sealed partial class ModelView
 
         if (Sidebar.Dropdown(ui, "Config", ConfigNames, ref ConfigIndex, ref ConfigOpen))
         {
-            string? name = ConfigIndex == ConfigNames.Length - 1 ? null : ConfigNames[ConfigIndex];
-            Post(() =>
+            Post<string?>(ConfigIndex == ConfigNames.Length - 1 ? null : ConfigNames[ConfigIndex], name =>
             {
                 ConfigName = name;
                 ApplyModelConfig();
@@ -185,9 +184,7 @@ internal sealed partial class ModelView
 
             if (row.Options.Length > 0 && Sidebar.Dropdown(ui, row.StateKey, row.Options, ref PickSelections[i], ref PickOpen[i]))
             {
-                var picked = row;
-                var selection = PickSelections[i];
-                Post(() => SetPick(picked, selection));
+                Post(row, PickSelections[i], SetPick);
             }
         }
 

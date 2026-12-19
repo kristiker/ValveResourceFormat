@@ -989,26 +989,28 @@ internal sealed partial class PackageView : IDisposable
         SortSource = items;
         SortedOrder = (SortBy, SortDescending);
         SortedItems = [.. items];
-        var sign = SortDescending ? -1 : 1;
+        SortItems(SortedItems, SortBy, SortDescending ? -1 : 1);
+        return SortedItems;
+    }
 
-        switch (SortBy)
+    private static void SortItems(FolderItem[] items, SortColumn column, int sign)
+    {
+        switch (column)
         {
             case SortColumn.Name:
-                Array.Sort(SortedItems, (a, b) =>
+                Array.Sort(items, (a, b) =>
                 {
                     var folders = (a.Folder == null).CompareTo(b.Folder == null);
                     return folders != 0 ? folders : sign * string.CompareOrdinal(a.Name, b.Name);
                 });
                 break;
             case SortColumn.Size:
-                Array.Sort(SortedItems, (a, b) => sign * ThenByName(a.Size.CompareTo(b.Size), a, b));
+                Array.Sort(items, (a, b) => sign * ThenByName(a.Size.CompareTo(b.Size), a, b));
                 break;
             case SortColumn.Type:
-                Array.Sort(SortedItems, (a, b) => sign * ThenByName(string.CompareOrdinal(a.TypeText, b.TypeText), a, b));
+                Array.Sort(items, (a, b) => sign * ThenByName(string.CompareOrdinal(a.TypeText, b.TypeText), a, b));
                 break;
         }
-
-        return SortedItems;
     }
 
     /// <summary>Orders equal rows by name, as Array.Sort is not stable.</summary>

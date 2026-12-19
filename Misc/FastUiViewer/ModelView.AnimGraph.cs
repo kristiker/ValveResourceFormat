@@ -338,10 +338,7 @@ internal sealed partial class ModelView
 
             if (BuildFloatControl(ui, control, out var value))
             {
-                var graph = session.Graph;
-                var name = control.Name;
-                var newValue = value;
-                Post(() => graph.FloatParameters[name] = newValue);
+                Post(session.Graph, control.Name, value, static (graph, name, newValue) => graph.FloatParameters[name] = newValue);
             }
         }
     }
@@ -393,10 +390,8 @@ internal sealed partial class ModelView
 
             if (Sidebar.Dropdown(ui, control.Name, control.Options, ref control.Selected, ref control.Open))
             {
-                var graph = session.Graph;
-                var name = control.Name;
                 var value = control.Selected == 0 ? string.Empty : control.Options[control.Selected];
-                Post(() => graph.IdParameters[name] = value);
+                Post(session.Graph, control.Name, value, static (graph, name, value) => graph.IdParameters[name] = value);
             }
         }
     }
@@ -418,18 +413,13 @@ internal sealed partial class ModelView
 
             if (Sidebar.Checkbox(ui, control.Name, ref control.Value))
             {
-                var graph = session.Graph;
-                var name = control.Name;
-                var value = control.Value;
-                Post(() => graph.BoolParameters[name] = value);
+                Post(session.Graph, control.Name, control.Value, static (graph, name, value) => graph.BoolParameters[name] = value);
             }
 
             // A held value is already true, so a pulse could not change it
             if (!control.Value && RowButton(ui, "Signal"))
             {
-                var graph = session.Graph;
-                var name = control.Name;
-                Post(() => graph.SignalBoolParameter(name));
+                Post(session.Graph, control.Name, static (graph, name) => graph.SignalBoolParameter(name));
             }
         }
     }
@@ -461,16 +451,12 @@ internal sealed partial class ModelView
                 // Only look-at targets report a hint, so only they show a gizmo
                 if (Sidebar.Checkbox(ui, "Gizmo", ref parameter.ShowGizmo))
                 {
-                    var gizmo = parameter.Gizmo;
-                    var show = parameter.ShowGizmo;
-                    Post(() => gizmo.Visible = show);
+                    Post(parameter.Gizmo, parameter.ShowGizmo, static (gizmo, show) => gizmo.Visible = show);
                 }
 
                 if (RowButton(ui, "Reset"))
                 {
-                    var graph = session.Graph;
-                    var reset = parameter;
-                    Post(() => ResetGizmoParameter(graph, reset));
+                    Post(session.Graph, parameter, ResetGizmoParameter);
                 }
             }
 
@@ -532,8 +518,7 @@ internal sealed partial class ModelView
         if (Sidebar.SliderContinuous(ui, "Time Scale", GraphTimeScaleText, ref GraphTimeScale))
         {
             GraphTimeScaleText = FormatTimeScale(GraphTimeScale);
-            var timeScale = GraphTimeScale;
-            Post(() => Node!.AnimationController.FrametimeMultiplier = timeScale);
+            Post(GraphTimeScale, timeScale => Node!.AnimationController.FrametimeMultiplier = timeScale);
         }
 
         using var row = ui.Node().ExpandWidth().Gap(4).AlignContentY(0.5f).Enter();
@@ -542,8 +527,7 @@ internal sealed partial class ModelView
         if (ToolbarIcon(ui, pauseIcon))
         {
             GraphPaused = !GraphPaused;
-            var paused = GraphPaused;
-            Post(() => Node!.AnimationController.IsPaused = paused);
+            Post(GraphPaused, paused => Node!.AnimationController.IsPaused = paused);
         }
 
         BuildStepButton(ui);

@@ -116,8 +116,7 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
         {
             if (Sidebar.Segmented(ui, "Detail Level", DetailLevels, ref DetailLevel))
             {
-                var level = (ParticleDetailLevel)DetailLevel;
-                Post(() =>
+                Post((ParticleDetailLevel)DetailLevel, level =>
                 {
                     Node!.SetDetailLevel(level);
                     Node.Restart();
@@ -132,8 +131,7 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
     {
         if (Sidebar.Checkbox(ui, "Show Render Bounds", ref ShowBounds))
         {
-            var show = ShowBounds;
-            Post(() => Selection.Select(show ? Node : null));
+            Post(ShowBounds, show => Selection.Select(show ? Node : null));
         }
     }
 
@@ -144,8 +142,7 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
         {
             if (Sidebar.Dropdown(ui, "Mode", PlaybackModes, ref PlaybackMode, ref PlaybackModeOpen))
             {
-                var mode = (ParticlePlaybackMode)PlaybackMode;
-                Post(() =>
+                Post((ParticlePlaybackMode)PlaybackMode, mode =>
                 {
                     Node!.PlaybackMode = mode;
                     Node.Restart();
@@ -154,8 +151,7 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
 
             if (Sidebar.Checkbox(ui, "Loop", ref Loop))
             {
-                var loop = Loop;
-                Post(() =>
+                Post(Loop, loop =>
                 {
                     Node!.Loop = loop;
                     Node.Restart();
@@ -164,8 +160,7 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
 
             if (Sidebar.Checkbox(ui, "Collide With Floor", ref CollideWithFloor))
             {
-                float? ground = CollideWithFloor ? 0f : null;
-                Post(() =>
+                Post<float?>(CollideWithFloor ? 0f : null, ground =>
                 {
                     Renderer.EntitySystem.PhysicsWorld.GroundPlane = ground;
                     Node!.Restart();
@@ -182,8 +177,7 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
                 if (Sidebar.Button(ui, Paused ? "Resume" : "Pause"))
                 {
                     Paused = !Paused;
-                    var paused = Paused;
-                    Post(() => Node!.IsPaused = paused);
+                    Post(Paused, paused => Node!.IsPaused = paused);
                 }
 
                 if (Sidebar.Button(ui, "Play Endcap"))
@@ -194,14 +188,12 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
 
             if (Sidebar.SliderContinuous(ui, "Speed", string.Empty, ref Speed))
             {
-                var speed = Speed;
-                Post(() => Node!.FrametimeMultiplier = speed);
+                Post(Speed, speed => Node!.FrametimeMultiplier = speed);
             }
 
             if (ConstantScreenSize && Sidebar.SliderContinuous(ui, "Point Size", string.Empty, ref PointSizeSlider))
             {
-                var size = Math.Max(0.0005f, PointSizeSlider * MaxScreenSize);
-                Post(() => ScreenSize = size);
+                Post(Math.Max(0.0005f, PointSizeSlider * MaxScreenSize), size => ScreenSize = size);
             }
         }
 

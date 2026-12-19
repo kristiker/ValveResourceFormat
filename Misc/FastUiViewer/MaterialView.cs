@@ -430,8 +430,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
 
             if (loaded.PreviewNames.Length > 1 && Sidebar.Dropdown(ui, "Render Mesh", loaded.PreviewNames, ref PreviewIndex, ref PreviewOpen))
             {
-                var preview = Enum.Parse<PreviewObject>(loaded.PreviewNames[PreviewIndex]);
-                Post(() => SetPreview(preview));
+                Post(Enum.Parse<PreviewObject>(loaded.PreviewNames[PreviewIndex]), SetPreview);
             }
 
             BuildRenderColor(ui);
@@ -475,8 +474,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
     {
         if (RenderColor.Build(ui, "Render Color"))
         {
-            var tint = new Vector4(RenderColor.Color, 1);
-            Post(() =>
+            Post(new Vector4(RenderColor.Color, 1), tint =>
             {
                 foreach (var node in PreviewNodes.Values)
                 {
@@ -499,9 +497,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
             case ParamKind.Bool:
                 if (Sidebar.Checkbox(ui, row.Name, ref row.Checked))
                 {
-                    var key = row.Key;
-                    var value = row.Checked ? 1 : 0;
-                    Post(() => SetInt(key, value));
+                    Post(row.Key, row.Checked ? 1 : 0, SetInt);
                 }
 
                 break;
@@ -509,10 +505,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
             case ParamKind.Float or ParamKind.Int:
                 if (row.Range!.Build(ui, row.Name))
                 {
-                    var key = row.Key;
-                    var value = row.Range.Value;
-                    var kind = row.Kind;
-                    Post(() => SetScalar(key, kind, value));
+                    Post((row.Key, row.Kind, row.Range.Value), scalar => SetScalar(scalar.Key, scalar.Kind, scalar.Value));
                 }
 
                 break;
@@ -520,9 +513,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
             case ParamKind.Color:
                 if (row.Picker!.Build(ui, row.Name))
                 {
-                    var key = row.Key;
-                    var color = new Vector4(row.Picker.Color, 1);
-                    Post(() => PreviewMaterial!.VectorParams[key] = color);
+                    Post(row.Key, new Vector4(row.Picker.Color, 1), (key, color) => PreviewMaterial!.VectorParams[key] = color);
                 }
 
                 break;
@@ -530,9 +521,8 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
             case ParamKind.Vector:
                 if (BuildVectorFields(ui, row))
                 {
-                    var key = row.Key;
                     var vector = new Vector4(row.Values[0], row.Values[1], row.Values[2], row.Values[3]);
-                    Post(() => PreviewMaterial!.VectorParams[key] = vector);
+                    Post(row.Key, vector, (key, value) => PreviewMaterial!.VectorParams[key] = value);
                 }
 
                 break;

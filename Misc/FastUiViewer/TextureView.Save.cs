@@ -114,7 +114,7 @@ internal sealed partial class TextureView
                 float? longEdge = SvgFormat == 0 ? null : SvgLongEdges[SvgResolution];
                 Saving = true;
                 SaveStatus = "Saving\u2026";
-                ThreadPool.QueueUserWorkItem(_ => SaveSvg(svg, path, longEdge));
+                StartSaveSvg(svg, path, longEdge);
             }
         }
 
@@ -228,8 +228,12 @@ internal sealed partial class TextureView
             framebuffer.Delete();
         }
 
-        ThreadPool.QueueUserWorkItem(_ => Encode(bitmap, request.Path, extension));
+        StartEncode(bitmap, request.Path, extension);
     }
+
+    private void StartSaveSvg(byte[] svg, string path, float? longEdge) => ThreadPool.QueueUserWorkItem(_ => SaveSvg(svg, path, longEdge));
+
+    private void StartEncode(SKBitmap bitmap, string path, string extension) => ThreadPool.QueueUserWorkItem(_ => Encode(bitmap, path, extension));
 
     private void Encode(SKBitmap bitmap, string path, string extension)
     {

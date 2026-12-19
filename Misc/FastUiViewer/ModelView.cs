@@ -443,8 +443,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
         if (choices.HasSkeleton && Sidebar.Checkbox(ui, "Show skeleton", ref ShowSkeleton))
         {
-            var show = ShowSkeleton;
-            Post(() => Skeleton!.ShowBones = show);
+            Post(ShowSkeleton, show => Skeleton!.ShowBones = show);
         }
 
         if (choices.Attachments.Length > 0)
@@ -454,26 +453,22 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
         if (choices.HasParticles && Sidebar.Checkbox(ui, "Show particles", ref ShowParticles))
         {
-            var show = ShowParticles;
-            Post(() => Particles.ForEach(particle => particle.Visible = show));
+            Post(ShowParticles, SetParticlesVisible);
         }
 
         if (choices.HitboxSets.Length > 0 && Sidebar.Dropdown(ui, "Hitbox Set", choices.HitboxSets, ref HitboxSet, ref HitboxSetOpen))
         {
-            string? set = HitboxSet == 0 ? null : choices.HitboxSets[HitboxSet];
-            Post(() => Hitboxes!.SetHitboxSet(set));
+            Post<string?>(HitboxSet == 0 ? null : choices.HitboxSets[HitboxSet], set => Hitboxes!.SetHitboxSet(set));
         }
 
         if (hasLods && Sidebar.Dropdown(ui, "Level of Detail", choices.Lods, ref Lod, ref LodOpen))
         {
-            int? level = Lod == 0 ? null : Lod - 1;
-            Post(() => Node!.SetOverrideLod(level));
+            Post<int?>(Lod == 0 ? null : Lod - 1, level => Node!.SetOverrideLod(level));
         }
 
         if (hasMaterialGroups && Sidebar.Dropdown(ui, "Material Group", choices.MaterialGroups, ref MaterialGroup, ref MaterialGroupOpen))
         {
-            var name = choices.MaterialGroups[MaterialGroup];
-            Post(() => Node!.SetMaterialGroup(name));
+            Post(choices.MaterialGroups[MaterialGroup], name => Node!.SetMaterialGroup(name));
         }
 
         if (hasMeshGroups)
@@ -486,8 +481,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
     {
         if (Sidebar.Checkbox(ui, "Show attachments", ref ShowAttachments))
         {
-            var show = ShowAttachments;
-            Post(() => Skeleton!.ShowAttachments = show);
+            Post(ShowAttachments, show => Skeleton!.ShowAttachments = show);
         }
 
         if (!ShowAttachments)
@@ -502,10 +496,16 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
             if (Sidebar.Checkbox(ui, choices.Attachments[i], ref choices.AttachmentsShown[i]))
             {
-                var name = choices.Attachments[i];
-                var shown = choices.AttachmentsShown[i];
-                Post(() => SetAttachmentShown(name, shown));
+                Post(choices.Attachments[i], choices.AttachmentsShown[i], SetAttachmentShown);
             }
+        }
+    }
+
+    private void SetParticlesVisible(bool visible)
+    {
+        foreach (var particle in Particles)
+        {
+            particle.Visible = visible;
         }
     }
 
@@ -541,17 +541,13 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
                 continue;
             }
 
-            var value = control.Range.Value;
-
             if (flex)
             {
-                var index = i;
-                Post(() => Node!.SetFlexControllerOverride(index, value));
+                Post(i, control.Range.Value, (index, value) => Node!.SetFlexControllerOverride(index, value));
             }
             else
             {
-                var name = control.Name;
-                Post(() => Node!.AnimationController.SetPoseParameter(name, value));
+                Post(control.Name, control.Range.Value, (name, value) => Node!.AnimationController.SetPoseParameter(name, value));
             }
         }
     }
@@ -562,10 +558,9 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
         if (Sidebar.DropdownField(ui, choices.Animations, choices.AnimationHeaders, ref Animation, ref AnimationOpen, Size.Expand()))
         {
-            var name = choices.AnimationNames[Animation];
             var graph = choices.AnimationGraphs[Animation];
             ShowGraph(graph);
-            Post(() => SelectAnimation(name, graph));
+            Post(choices.AnimationNames[Animation], graph, SelectAnimation);
         }
 
         // Playback controls only apply to clips
@@ -576,8 +571,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
         if (Sidebar.Checkbox(ui, "Autoplay", ref Autoplay))
         {
-            var paused = !Autoplay;
-            Post(() => Node!.AnimationController.IsPaused = paused);
+            Post(!Autoplay, paused => Node!.AnimationController.IsPaused = paused);
         }
 
         var cycleFrames = CycleFrames;
@@ -605,23 +599,20 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
             if (Sidebar.SliderContinuous(ui, "Animation Frame", FrameTexts[frame], ref Position))
             {
-                var target = (int)MathF.Round(Position * cycleFrames);
-                Post(() => Node!.AnimationController.Frame = target);
+                Post((int)MathF.Round(Position * cycleFrames), target => Node!.AnimationController.Frame = target);
             }
         }
 
         if (Sidebar.SliderContinuous(ui, "Animation Speed", string.Empty, ref Speed))
         {
-            var speed = Speed;
-            Post(() => Node!.AnimationController.FrametimeMultiplier = speed);
+            Post(Speed, speed => Node!.AnimationController.FrametimeMultiplier = speed);
         }
 
         BuildRootMotion(ui);
 
         if (Sidebar.Checkbox(ui, "Additive (over bind pose)", ref Additive, AdditiveAvailable))
         {
-            var additive = Additive;
-            Post(() => Node!.AnimationController.ApplyAdditive = additive);
+            Post(Additive, additive => Node!.AnimationController.ApplyAdditive = additive);
         }
     }
 
@@ -670,12 +661,12 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
             return;
         }
 
-        var active = choices.MeshGroups
-            .Where((_, index) => choices.ActiveMeshGroups[index])
-            .Concat(choices.BodyGroups.Select(static group => group.MeshGroups[group.Selected]))
-            .ToArray();
-        Post(() => Node!.SetActiveMeshGroups(active));
+        Post(ActiveMeshGroups(choices), active => Node!.SetActiveMeshGroups(active));
     }
+
+    private static string[] ActiveMeshGroups(Choices choices) => [.. choices.MeshGroups
+        .Where((_, index) => choices.ActiveMeshGroups[index])
+        .Concat(choices.BodyGroups.Select(static group => group.MeshGroups[group.Selected]))];
 
     protected override void OnFrameRendered()
     {

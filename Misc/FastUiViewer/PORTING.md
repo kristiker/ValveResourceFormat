@@ -35,21 +35,14 @@ animation graph, navmesh and the other viewers.
 
 ## Per-frame allocations
 
-Measured with `--bench-allocs` in Release, steady state after warm-up, bytes per frame:
+Measured with `--bench-allocs` in Release after 2000 warm-up frames, bytes per frame: zero on every thread in
+the startup, package, model, material, particle, text and map views. The texture view allocates about 22 bytes
+on the UI thread while it zooms, as the zoom label is a new string per step.
 
-| View | UI thread | Render thread |
-|---|---|---|
-| Map | 259 | not measured, it only renders on change |
-| Model | 196 | 47 |
-| Material | 160 | 47 |
-| Particle | 152 | not measured |
-| Text | 56 | 0 |
-| Package | 49 | 0 |
-| Texture | 43 | 48 |
-| Startup, no file | 2 | 0 |
-
-- The UI bytes all come from the tab content build of each view, not the title bar, tab strip or status bar.
-  The four 3D views share the most, so `RenderView.Build` and the scene sidebars are the place to look next.
-- 32 of the 47 render-thread bytes in model and material views come from `UpdatePerViewGpuBuffers`.
+- Before 2000 frames, tiered JIT and caches such as icon and text layouts still allocate, and loading on
+  background threads (game scan, parsing) shows up in the all threads total.
+- A lambda capturing a local allocates its closure at the start of the method, on every frame, even when it
+  never runs. Builders pass values through `SceneView.Post<T>` overloads instead; a scan of the IL for
+  `DisplayClass` allocations in `Build*` methods finds new ones.
 - In Debug builds, `UniformBuffer.WriteToCpuBuffer` boxes its struct through `Marshal.SizeOf(object)` in a
   `Debug.Assert` on every upload (208 bytes per frame for `CullParams` alone), so Debug numbers read high.
