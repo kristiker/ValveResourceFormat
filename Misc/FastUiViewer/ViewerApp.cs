@@ -592,7 +592,7 @@ internal sealed partial class ViewerApp : UiApp
         {
             ShowFind();
         }
-        else if (input.CtrlPressed(UiKey.W) && SelectedTab > 0)
+        else if ((input.CtrlPressed(UiKey.W) || input.CtrlPressed(UiKey.F4)) && SelectedTab > 0)
         {
             RequestCloseTab(SelectedTab);
         }
