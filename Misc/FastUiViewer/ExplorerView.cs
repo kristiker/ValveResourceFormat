@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Enumeration;
+using ValveKeyValue;
 using ValveResourceFormat.IO;
 
 namespace FastUi;
@@ -11,23 +13,36 @@ namespace FastUi;
 /// </summary>
 internal sealed class ExplorerView
 {
-    private const float RowHeight = 24;
-    private const float IconSize = 16;
+    private const float RowHeight = 26;
+    private const float IconSize = 24;
 
     // Respawn games customized the VPK format, so their packages cannot be opened
     private static readonly int[] UnsupportedApps = [1237970, 1454890, 1172470];
 
-    /// <summary>A group of files: recent files, or the packages of one game.</summary>
-    private sealed class Group(string title, string[] paths, string[] labels, int appId = 0)
+    /// <summary>The icon of a row: a game's icon when it has one, else a named icon, else the icon of an extension.</summary>
+    private readonly record struct RowIcon(int AppId, string? Name, string? Extension);
+
+    /// <summary>A group of files: bookmarks, recent files, or the packages of one game.</summary>
+    private sealed class Group(string title, RowIcon icon, string[] paths, string[] labels, RowIcon[] icons)
     {
         public string Title { get; } = title;
-        public int AppId { get; } = appId;
+        public RowIcon Icon { get; } = icon;
         public string[] Paths { get; } = paths;
         public string[] Labels { get; } = labels;
-        public string[] Extensions { get; } = [.. paths.Select(static path => Path.GetExtension(path).TrimStart('.'))];
-        public string CountText { get; } = Count(paths.Length);
+        public RowIcon[] Icons { get; } = icons;
         public bool Expanded = true;
     }
+
+    /// <summary>A package found in a game folder, with its label and sort priority among the game's packages.</summary>
+    private readonly record struct GameFile(string Path, string Label, RowIcon Icon, int Priority);
+
+    /// <summary>Installed Steam games, empty until the first scan finishes.</summary>
+    private static GameFolderLocator.SteamLibraryGameInfo[] SteamGames = [];
+
+    /// <summary>Titles of installed workshop addons by the path of their package.</summary>
+    private static readonly ConcurrentDictionary<string, string> WorkshopAddons = new(StringComparer.Ordinal);
+
+    private static readonly Group ScanningGroup = new("Scanning game folders\u2026", default, [], [], []);
 
     /// <summary>A visible row: a group header, or one of its files.</summary>
     private readonly record struct Row(Group Group, int File);
@@ -86,17 +101,88 @@ internal sealed class ExplorerView
         RowsDirty = true;
     }
 
-    private static Group CreateBookmarksGroup()
+    private static Group CreateBookmarksGroup() => CreateFileGroup("Bookmarks", "Bookmarks", AppSettings.BookmarkedFiles);
+
+    private static Group CreateRecentGroup() => CreateFileGroup("Recent files", "History", AppSettings.RecentFiles);
+
+    /// <summary>
+    /// Labels each file by its game, as <c>[Game] path/in/game</c>, with the game's icon for its packages, the
+    /// title of a workshop addon, and the path inside a <c>vpk:</c> link after a colon.
+    /// </summary>
+    private static Group CreateFileGroup(string title, string icon, IReadOnlyList<string> files)
     {
-        var paths = AppSettings.BookmarkedFiles.ToArray();
-        var labels = paths.Select(static path => VpkLink.IsVpkLink(path) ? path[VpkLink.Prefix.Length..] : path).ToArray();
-        return new Group("Bookmarks", paths, labels);
+        var paths = files.ToArray();
+        var labels = new string[paths.Length];
+        var icons = new RowIcon[paths.Length];
+
+        for (var i = 0; i < paths.Length; i++)
+        {
+            var path = paths[i];
+            var (pathOnDisk, entryPath) = SplitPackageLink(path);
+            var label = pathOnDisk.Replace(Path.DirectorySeparatorChar, '/');
+            var isVpk = false;
+            RowIcon fileIcon;
+
+            if (WorkshopAddons.TryGetValue(path, out var addonTitle))
+            {
+                fileIcon = new RowIcon(0, "FolderPlugin", null);
+                label = $"{label} {addonTitle}";
+            }
+            else
+            {
+                var extension = Path.GetExtension(entryPath ?? path).TrimStart('.').ToLowerInvariant();
+                isVpk = entryPath == null && extension == "vpk";
+                fileIcon = new RowIcon(0, PackageIcon(Path.GetFileName(path), label, isVpk), extension);
+            }
+
+            if (GameFolderLocator.FindSteamGameContainingPath(pathOnDisk, SteamGames) is { } game)
+            {
+                label = $"[{game.AppName}] {label.AsSpan(Math.Min(game.GamePath.Length, label.Length))}";
+
+                if (isVpk)
+                {
+                    fileIcon = fileIcon with { AppId = game.AppID };
+                }
+            }
+
+            if (entryPath != null)
+            {
+                label = $"{label}:{entryPath}";
+            }
+
+            labels[i] = label;
+            icons[i] = fileIcon;
+        }
+
+        return new Group(title, new RowIcon(0, icon, null), paths, labels, icons);
     }
 
-    private static Group CreateRecentGroup()
+    /// <summary>FolderShaders for a shader package, FolderMap for a map package, or null for other files.</summary>
+    private static string? PackageIcon(string fileName, string label, bool isVpk)
     {
-        var paths = AppSettings.RecentFiles.ToArray();
-        return new Group("Recent files", paths, paths);
+        if (!isVpk)
+        {
+            return null;
+        }
+
+        if (fileName.StartsWith("shaders_", StringComparison.Ordinal))
+        {
+            return "FolderShaders";
+        }
+
+        return label.Contains("/maps/", StringComparison.Ordinal) ? "FolderMap" : null;
+    }
+
+    /// <summary>The path of the outermost package on disk and the path inside it, or the path itself and null.</summary>
+    private static (string PathOnDisk, string? EntryPath) SplitPackageLink(string path)
+    {
+        if (!VpkLink.IsVpkLink(path))
+        {
+            return (path, null);
+        }
+
+        var (packagePaths, innerPath) = VpkLink.Parse(path);
+        return (packagePaths[0], string.Join(':', packagePaths.Skip(1).Append(innerPath)));
     }
 
     private static Group[] ScanGames()
@@ -108,10 +194,10 @@ internal sealed class ExplorerView
             BufferSize = 65536,
         };
 
-        var games = GameFolderLocator.FindAllSteamGames()
+        var installed = GameFolderLocator.FindAllSteamGames().OrderBy(static game => game.AppID).ToArray();
+        var games = installed
             .Where(static game => !UnsupportedApps.Contains(game.AppID))
             .DistinctBy(static game => game.GamePath, StringComparer.OrdinalIgnoreCase)
-            .OrderBy(static game => game.AppName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
         var groups = new Group?[games.Length];
@@ -127,16 +213,86 @@ internal sealed class ExplorerView
                     && !PackageFileNames.IsArchiveChunk(entry.ToFullPath()),
             };
 
-            var paths = vpks.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            var files = new List<GameFile>();
 
-            if (paths.Length > 0)
+            foreach (var vpk in vpks)
             {
-                var labels = paths.Select(path => path[game.GamePath.Length..].Replace('\\', '/').TrimStart('/')).ToArray();
-                groups[i] = new Group(game.AppName, paths, labels, game.AppID) { Expanded = false };
+                var label = vpk[game.GamePath.Length..].Replace(Path.DirectorySeparatorChar, '/');
+                var icon = PackageIcon(Path.GetFileName(vpk), label, isVpk: true);
+                var priority = icon switch
+                {
+                    "FolderShaders" => 9,
+                    "FolderMap" => 8,
+                    _ => 10,
+                };
+                files.Add(new GameFile(vpk, label, new RowIcon(0, icon, "vpk"), priority));
             }
+
+            if (files.Count == 0)
+            {
+                return;
+            }
+
+            AddWorkshopAddons(game, files);
+
+            files.Sort(static (a, b) =>
+            {
+                var priority = b.Priority.CompareTo(a.Priority);
+                return priority != 0 ? priority : string.Compare(a.Label, b.Label, StringComparison.OrdinalIgnoreCase);
+            });
+
+            var title = $"[{game.AppID}] {game.AppName} - {game.GamePath.Replace(Path.DirectorySeparatorChar, '/')}";
+            var paths = files.Select(static file => file.Path).ToArray();
+            var labels = files.Select(static file => file.Label).ToArray();
+            var icons = files.Select(static file => file.Icon).ToArray();
+            groups[i] = new Group(title, new RowIcon(game.AppID, "Folder", null), paths, labels, icons) { Expanded = false };
         });
 
+        SteamGames = installed;
         return [.. groups.OfType<Group>()];
+    }
+
+    /// <summary>Adds the installed workshop addons of a game, labelled with their titles.</summary>
+    private static void AddWorkshopAddons(GameFolderLocator.SteamLibraryGameInfo game, List<GameFile> files)
+    {
+        var appId = game.AppID.ToString(CultureInfo.InvariantCulture);
+        var manifest = GameFolderLocator.ReadSteamKeyValues(Path.Join(game.SteamPath, "workshop", $"appworkshop_{appId}.acf"));
+
+        if (manifest == null || GameFolderLocator.GetChild(manifest, "WorkshopItemsInstalled") is not { } installedItems)
+        {
+            return;
+        }
+
+        var deserializer = KVSerializer.Create(KVSerializationFormat.KeyValues1Text);
+
+        foreach (var item in installedItems.Children)
+        {
+            var addonPath = Path.Join(game.SteamPath, "workshop", "content", appId, item.Key);
+
+            if (PackageFileNames.FindAddonPackage(addonPath, item.Key) is not { } vpk)
+            {
+                continue;
+            }
+
+            var title = $"[Workshop {item.Key}]";
+
+            try
+            {
+                using var stream = File.Open(Path.Join(addonPath, "publish_data.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+                if (deserializer.Deserialize(stream).Root.TryGetValue("title", out var addonTitle))
+                {
+                    title = $"{title} {addonTitle}";
+                }
+            }
+            catch (Exception e) when (e is IOException or KeyValueException)
+            {
+                // Addons without publish data keep their id as the title
+            }
+
+            files.Add(new GameFile(vpk, title, new RowIcon(0, "FolderPlugin", null), 0));
+            WorkshopAddons[vpk] = title;
+        }
     }
 
     public void Build(Ui ui)
@@ -146,23 +302,17 @@ internal sealed class ExplorerView
             ScannedGames = null;
             Scanning = false;
             Games.AddRange(scanned);
-            RowsDirty = true;
+
+            // Recent files are labelled by the games they belong to, known only now
+            RefreshRecent();
         }
 
         using var pane = ui.Node().Expand().FlowDir(Axis.Y).Enter();
         ui.DrawBackground(Theme.AppSoft);
 
-        using (ui.Node().ExpandWidth().Height(40).PaddingX(10).Gap(10).AlignContentY(0.5f).Enter())
-        {
-            var field = ui.Node().ExpandWidth().Height(Sidebar.ControlHeight).PaddingX(8).AlignContentY(0.5f).Clip()
-                .Background(Theme.AppMiddle, 4).Border(Theme.Border, 1, 4);
-            ui.TextField(field, ref FilterText, "Filter packages\u2026", Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out _);
-
-            if (Scanning)
-            {
-                ui.Text("Scanning Steam libraries\u2026").TextColor(Theme.ContrastSoft);
-            }
-        }
+        var field = ui.Node().ExpandWidth().Height(22).MarginX(4).MarginTop(2).MarginBottom(2).PaddingX(4).AlignContentY(0.5f).Clip()
+            .Background(Theme.AppMiddle).Border(Theme.Border, 1);
+        ui.TextField(field, ref FilterText, string.Empty, Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out _);
 
         if (!string.Equals(FilterText, AppliedFilter, StringComparison.Ordinal))
         {
@@ -329,16 +479,17 @@ internal sealed class ExplorerView
     {
         Rows.Clear();
 
-        if (Bookmarks.Paths.Length > 0)
-        {
-            AddGroup(Bookmarks);
-        }
-
+        AddGroup(Bookmarks);
         AddGroup(Recent);
 
         foreach (var game in Games)
         {
             AddGroup(game);
+        }
+
+        if (Scanning && AppliedFilter.Length == 0)
+        {
+            Rows.Add(new Row(ScanningGroup, -1));
         }
     }
 
@@ -348,8 +499,8 @@ internal sealed class ExplorerView
         var titleMatches = !filtering || group.Title.Contains(AppliedFilter, StringComparison.OrdinalIgnoreCase);
         var header = Rows.Count;
 
-        // Recent files keep their header while empty, so the list says there are none
-        if (!filtering && group == Recent)
+        // Bookmarks and recent files keep their header while empty
+        if (!filtering && (group == Recent || group == Bookmarks))
         {
             Rows.Add(new Row(group, -1));
         }
@@ -376,11 +527,11 @@ internal sealed class ExplorerView
 
     private void BuildRow(Ui ui, Row row, int index)
     {
-        var node = ui.Node().ExpandWidth().Height(RowHeight).MarginX(4).Gap(6).AlignContentY(0.5f);
+        var node = ui.Node().ExpandWidth().Height(RowHeight).MarginX(4).Gap(5).AlignContentY(0.5f);
 
         if (row.File < 0)
         {
-            node.PaddingX(6);
+            node.PaddingLeft(14).PaddingRight(6);
 
             if (index == Selected)
             {
@@ -391,26 +542,36 @@ internal sealed class ExplorerView
                 node.Background(Theme.Border, 4);
             }
 
-            if (node.OnClick())
+            var hasFiles = row.Group.Paths.Length > 0;
+
+            if (hasFiles && node.OnClick())
             {
                 row.Group.Expanded = !row.Group.Expanded;
                 RowsDirty = true;
             }
 
             using var header = node.Enter();
-            var chevron = row.Group.Expanded ? "ChevronDown" : "ChevronRight";
-            ui.Node(10, 10).Image(Icons.Get(chevron, (int)ui.Px(10)), Theme.ContrastSoft);
 
-            if (row.Group.AppId != 0 && Icons.GetGame(row.Group.AppId, (int)ui.Px(IconSize)) is { } gameIcon)
+            if (hasFiles)
             {
-                ui.Node(IconSize, IconSize).Image(gameIcon);
+                var chevron = row.Group.Expanded ? "ChevronDown" : "ChevronRight";
+                ui.Node(10, 10).Image(Icons.Get(chevron, (int)ui.Px(10)), Theme.ContrastSoft);
             }
+            else
+            {
+                ui.Node(10, 10);
+            }
+
+            if (row.Group.Icon.Name != null || row.Group.Icon.AppId != 0)
+            {
+                ui.Node(IconSize, IconSize).Image(GetIcon(ui, row.Group.Icon));
+            }
+
             ui.Text(row.Group.Title).TextColor(Theme.Contrast);
-            ui.Text(row.Group.CountText).TextColor(Theme.ContrastSoft);
             return;
         }
 
-        node.PaddingLeft(26).PaddingRight(6);
+        node.PaddingLeft(57).PaddingRight(6);
 
         if (index == Selected)
         {
@@ -451,14 +612,24 @@ internal sealed class ExplorerView
         }
 
         using var scope = node.Enter();
-        ui.Node(IconSize, IconSize).Image(Icons.ForExtension(row.Group.Extensions[row.File], (int)ui.Px(IconSize)));
+        ui.Node(IconSize, IconSize).Image(GetIcon(ui, row.Group.Icons[row.File]));
         ui.Text(row.Group.Labels[row.File]).ExpandWidth();
     }
 
-    private static string Count(int files) => files switch
+    private AtlasImage GetIcon(Ui ui, RowIcon icon)
     {
-        0 => "(none)",
-        1 => "(1 file)",
-        _ => string.Create(CultureInfo.InvariantCulture, $"({files} files)"),
-    };
+        var size = (int)ui.Px(IconSize);
+
+        if (icon.AppId != 0 && Icons.GetGame(icon.AppId, size) is { } gameIcon)
+        {
+            return gameIcon;
+        }
+
+        if (icon.Name != null)
+        {
+            return Icons.Get(icon.Name, size);
+        }
+
+        return Icons.ForExtension(icon.Extension ?? string.Empty, size);
+    }
 }
