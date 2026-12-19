@@ -27,9 +27,19 @@ internal sealed partial class ViewerApp : UiApp
     private const float TabStripHeight = 32;
     private const float TabRadius = 7;
 
-    /// <summary>Squares the lower corners of the selected tab so it joins the content below.</summary>
+    /// <summary>Tab corner radius in framebuffer pixels, for <see cref="FillTabBottom"/>.</summary>
+    private static float TabRadiusPixels;
+
+    /// <summary>Squares the lower corners of the selected tab and curves them out so it flows into the content below.</summary>
     private static readonly Action<RectI, DrawList> FillTabBottom = static (rect, list) =>
+    {
         list.Rect(rect.X, rect.Y + (rect.Height / 2), rect.Width, rect.Height - (rect.Height / 2), Theme.AppMiddle);
+
+        var size = (int)MathF.Ceiling(TabRadiusPixels);
+        var top = rect.Bottom - size;
+        list.OutsideCircle(new RectI(rect.X - size, top, size, size), rect.X - TabRadiusPixels, rect.Bottom - TabRadiusPixels, Theme.AppMiddle, TabRadiusPixels);
+        list.OutsideCircle(new RectI(rect.Right, top, size, size), rect.Right + TabRadiusPixels, rect.Bottom - TabRadiusPixels, Theme.AppMiddle, TabRadiusPixels);
+    };
     private const float MenuIconSize = 16;
 
     private const string MinimizeSvg = """<svg viewBox="0 0 10 10"><path d="M0 5.5H10" stroke="white"/></svg>""";
@@ -1114,6 +1124,7 @@ internal sealed partial class ViewerApp : UiApp
 
     private void BuildTabStrip(Ui ui)
     {
+        TabRadiusPixels = ui.Px(TabRadius);
         using var strip = ui.Node().ExpandWidth().Height(TabStripHeight).PaddingX(4).Gap(2).AlignContentY(1).Enter();
 
         for (var i = 0; i < Tabs.Count; i++)

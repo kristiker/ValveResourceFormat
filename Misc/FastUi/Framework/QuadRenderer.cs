@@ -166,6 +166,28 @@ internal sealed class DrawList
     public void Border(float x, float y, float width, float height, uint color, float thickness, float radius = 0)
         => Add(x, y, width, height, color, color, radius, thickness, 0);
 
+    /// <summary>
+    /// Fills <paramref name="square"/> outside the circle of <paramref name="radius"/> around (<paramref name="centerX"/>,
+    /// <paramref name="centerY"/>), to mask a corner of content that cannot round itself or to flare a tab into the page.
+    /// </summary>
+    public void OutsideCircle(RectI square, float centerX, float centerY, uint color, float radius)
+    {
+        // A ring whose corner arcs all share one centre is an annulus from radius to twice that
+        PushClip(square);
+        Border(centerX - (2 * radius), centerY - (2 * radius), 4 * radius, 4 * radius, color, radius, 2 * radius);
+        PopClip();
+    }
+
+    /// <summary>Rounds the corners of content already drawn in <paramref name="rect"/> by covering them in the colour behind it.</summary>
+    public void MaskCorners(RectI rect, uint color, float radius)
+    {
+        var size = (int)MathF.Ceiling(radius);
+        OutsideCircle(new RectI(rect.X, rect.Y, size, size), rect.X + radius, rect.Y + radius, color, radius);
+        OutsideCircle(new RectI(rect.Right - size, rect.Y, size, size), rect.Right - radius, rect.Y + radius, color, radius);
+        OutsideCircle(new RectI(rect.X, rect.Bottom - size, size, size), rect.X + radius, rect.Bottom - radius, color, radius);
+        OutsideCircle(new RectI(rect.Right - size, rect.Bottom - size, size, size), rect.Right - radius, rect.Bottom - radius, color, radius);
+    }
+
     /// <summary>Soft drop shadow; the quad grows by <paramref name="softness"/> on every side.</summary>
     public void Shadow(float x, float y, float width, float height, uint color, float softness, float radius = 0)
         => Add(x, y, width, height, color, color, radius, 0, softness);

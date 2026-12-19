@@ -15,6 +15,12 @@ internal static class Theme
     public static uint ControlBoxHighlight { get; private set; }
     public static uint ControlBoxHighlightClose { get; } = Rgba.Hex(0xF01414);
 
+    /// <summary>Corner radius of panes inside a tab, such as package contents and previews, in logical pixels.</summary>
+    public const float PaneRadius = 6;
+
+    /// <summary>Space between a rounded pane and the tab's edges, in logical pixels.</summary>
+    public const float PaneGap = 4;
+
     public static bool IsLight { get; private set; }
 
     static Theme() => Apply(light: false);

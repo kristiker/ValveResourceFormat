@@ -248,6 +248,7 @@ internal enum DrawKind : byte
     Image,
     Texture,
     Custom,
+    MaskCorners,
 }
 
 /// <summary>A draw recorded during the build and resolved against the node rect after layout. Lengths are logical pixels.</summary>
@@ -521,6 +522,12 @@ internal readonly struct Node(Ui ui, Box box)
         return this;
     }
 
+    public Node MarginRight(float right)
+    {
+        box.Spec.MarginRight = right;
+        return this;
+    }
+
     /// <summary>Aligns children on both axes, 0 at the start, 0.5 centered, 1 at the end.</summary>
     public Node AlignContent(float align)
     {
@@ -613,6 +620,10 @@ internal readonly struct Node(Ui ui, Box box)
 
     public Node StrokeRect(float x, float y, float width, float height, uint color, float thickness = 1, float radius = 0)
         => Add(new DrawCommand { Kind = DrawKind.Stroke, Color = color, Thickness = thickness, Radius = radius, X = x, Y = y, Width = width, Height = height });
+
+    /// <summary>Covers the node's corners outside a rounding of <paramref name="radius"/> in <paramref name="behind"/>, rounding what was drawn there earlier.</summary>
+    public Node MaskCorners(uint behind, float radius)
+        => Add(new DrawCommand { Kind = DrawKind.MaskCorners, WholeNode = true, Color = behind, Radius = radius });
 
     /// <summary>Runs after layout with the node rect; pass a cached delegate to stay allocation free.</summary>
     public Node OnDraw(Action<RectI, DrawList> draw)
@@ -2105,6 +2116,9 @@ internal sealed class Ui
                 break;
             case DrawKind.Custom:
                 command.Custom!(r, list);
+                break;
+            case DrawKind.MaskCorners:
+                list.MaskCorners(r, command.Color, Px(command.Radius));
                 break;
         }
     }

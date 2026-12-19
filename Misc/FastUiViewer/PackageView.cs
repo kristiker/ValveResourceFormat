@@ -348,8 +348,11 @@ internal sealed partial class PackageView : IDisposable
             SplitterDragStartWidth = null;
         }
 
-        using var scope = splitter.Enter();
-        ui.Node(Size.Pixels(1), Size.Expand()).Background(active ? Theme.Accent : Theme.Border);
+        if (active)
+        {
+            using var scope = splitter.Enter();
+            ui.Node(Size.Pixels(1), Size.Expand()).Background(Theme.Accent);
+        }
     }
 
     private void AddVisible(PackageFolder folder)
@@ -572,8 +575,14 @@ internal sealed partial class PackageView : IDisposable
 
     private void BuildContents(Ui ui)
     {
-        using var pane = ui.Node().Expand().FlowDir(Axis.Y).Enter();
-        ui.DrawBackground(Theme.AppSoft);
+        using var pane = ui.Node().Expand().MarginTop(Theme.PaneGap).MarginRight(Theme.PaneGap).MarginBottom(Theme.PaneGap).FlowDir(Axis.Y).Enter();
+        ui.DrawBackground(Theme.AppSoft, Theme.PaneRadius);
+        BuildContentsBody(ui);
+        ui.Node().Absolute(0, 0, 0, 0).MaskCorners(Theme.AppMiddle, Theme.PaneRadius);
+    }
+
+    private void BuildContentsBody(Ui ui)
+    {
         BuildFind(ui);
         var items = ContentItems;
 
