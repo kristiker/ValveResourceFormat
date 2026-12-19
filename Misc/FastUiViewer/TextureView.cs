@@ -190,7 +190,6 @@ internal sealed partial class TextureView : RenderView
         InfoRows = [("Size", MipNames[0]), ("Format", bitmap.ColorType.ToString())];
     }
 
-
     public override string TabName => Name;
 
     private static string[] CreateDepthNames(int depth)

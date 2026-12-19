@@ -4,7 +4,7 @@ using System.Reflection;
 namespace FastUi;
 
 /// <summary>Source 2 Viewer's About page: version, links and the license notice.</summary>
-internal sealed class AboutView
+internal static class AboutView
 {
     public const string DiscordUrl = "https://discord.gg/s9QQ7Wg7r4";
 
@@ -18,7 +18,7 @@ internal sealed class AboutView
     private static readonly string Version = typeof(ValveResourceFormat.Resource).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
 
-    public void Build(Ui ui)
+    public static void Build(Ui ui)
     {
         using var pane = ui.Node().Expand().FlowDir(Axis.Y).AlignContent(0.5f).Gap(10).Enter();
         ui.DrawBackground(Theme.AppSoft);

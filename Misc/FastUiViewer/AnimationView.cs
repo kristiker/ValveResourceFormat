@@ -58,7 +58,7 @@ internal sealed class AnimationView(RenderThread thread, Package? package, strin
         LoadClip(fileLoader, Clip);
     }
 
-    private void LoadClip(IFileLoader fileLoader, AnimationClip clip)
+    private void LoadClip(GameFileLoader fileLoader, AnimationClip clip)
     {
         if (fileLoader.LoadFileCompiled(clip.SkeletonName)?.DataBlock is not BinaryKV3 skeleton)
         {

@@ -170,7 +170,7 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
             hasSkeleton,
             attachments,
             [.. attachments.Select(static _ => true)],
-            Hitboxes == null ? [] : ["", .. model.HitboxSets!.Keys],
+            Hitboxes == null ? [] : ["", .. model.HitboxSets.Keys],
             Particles.Count > 0,
             [.. controller.PoseParameters.Select(parameter => new RangeControl(parameter.Name, parameter.Min, parameter.Max, controller.GetPoseParameter(parameter.Name)))],
             [.. model.FlexControllers.Select(static flex => new RangeControl(flex.Name, flex.Min, flex.Max, Math.Clamp(0f, flex.Min, flex.Max)))]);

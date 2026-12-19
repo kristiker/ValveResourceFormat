@@ -45,10 +45,12 @@ internal static partial class FileDialog
     }
 
     [LibraryImport("comdlg32.dll", EntryPoint = "GetOpenFileNameW")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static unsafe partial bool GetOpenFileName(OpenFileName* info);
 
     [LibraryImport("comdlg32.dll", EntryPoint = "GetSaveFileNameW")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static unsafe partial bool GetSaveFileName(OpenFileName* info);
 

@@ -637,6 +637,8 @@ internal sealed partial class PackageView : IDisposable
 
     public void Dispose()
     {
+        SearchCancel?.Cancel();
+        SearchCancel?.Dispose();
         Previews?.Dispose();
         ClosePreview();
         PreviewThread?.Stop();

@@ -22,6 +22,7 @@ internal sealed class ExplorerView
         public string Title { get; } = title;
         public string[] Paths { get; } = paths;
         public string[] Labels { get; } = labels;
+        public string[] Extensions { get; } = [.. paths.Select(static path => Path.GetExtension(path).TrimStart('.'))];
         public string CountText { get; } = Count(paths.Length);
         public bool Expanded = true;
     }
@@ -260,8 +261,7 @@ internal sealed class ExplorerView
         }
 
         using var scope = node.Enter();
-        var extension = Path.GetExtension(row.Group.Paths[row.File]).TrimStart('.');
-        ui.Node(IconSize, IconSize).Image(Icons.ForExtension(extension, (int)ui.Px(IconSize)));
+        ui.Node(IconSize, IconSize).Image(Icons.ForExtension(row.Group.Extensions[row.File], (int)ui.Px(IconSize)));
         ui.Text(row.Group.Labels[row.File]).ExpandWidth();
     }
 

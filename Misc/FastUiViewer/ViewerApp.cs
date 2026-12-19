@@ -46,7 +46,7 @@ internal sealed class ViewerApp : UiApp
         public FileView? File { get; init; }
         public ExplorerView? Explorer { get; init; }
         public SettingsView? Settings { get; init; }
-        public AboutView? About { get; init; }
+        public bool IsAbout { get; init; }
     }
 
     private static readonly (string Keys, string Action)[] KeyHints =
@@ -489,7 +489,7 @@ internal sealed class ViewerApp : UiApp
 
             if (i == 4 && item.OnClick())
             {
-                ShowTab(static tab => tab.About != null, static () => new Tab("About", "About", isExtensionIcon: false) { About = new AboutView() });
+                ShowTab(static tab => tab.IsAbout, static () => new Tab("About", "About", isExtensionIcon: false) { IsAbout = true });
             }
 
             if (i == 0)
@@ -656,8 +656,8 @@ internal sealed class ViewerApp : UiApp
     }
 
     /// <summary>Viewer of a decoded image file, on the preview's render thread for a package preview.</summary>
-    private TextureView CreateImageViewer(SKBitmap bitmap, RenderThread? previewThread, string tabName = "IMAGE")
-        => new(previewThread ?? TakeRenderThread(), bitmap, tabName) { SidebarOnLeft = previewThread == null };
+    private TextureView CreateImageViewer(SKBitmap bitmap, RenderThread? previewThread)
+        => new(previewThread ?? TakeRenderThread(), bitmap, "IMAGE") { SidebarOnLeft = previewThread == null };
 
     /// <summary>3D view of a navigation mesh or space, on a render thread of its own.</summary>
     private SceneView CreateNavViewer(object nav, Package? vpk, string path, bool inTab)
@@ -703,10 +703,12 @@ internal sealed class ViewerApp : UiApp
         // Vector graphics are rasterized once and shown as an image, which is fast for the icon sized files
         if (resource.ResourceType == ResourceType.PanoramaVectorGraphic && resource.DataBlock is Panorama panorama)
         {
-            var image = CreateImageViewer(FileView.RasterizeSvg(panorama.Data), previewThread, "TEXTURE");
-            image.HeaderName = headerName;
-            image.HeaderIcon = headerIcon;
-            return image;
+            return new TextureView(previewThread ?? TakeRenderThread(), FileView.RasterizeSvg(panorama.Data), "TEXTURE")
+            {
+                SidebarOnLeft = inTab,
+                HeaderName = headerName,
+                HeaderIcon = headerIcon,
+            };
         }
 
         if (resource.ResourceType == ResourceType.Sound && resource.DataBlock is Sound { StreamingDataSize: > 0 })
@@ -809,9 +811,9 @@ internal sealed class ViewerApp : UiApp
             return;
         }
 
-        if (tab.About != null)
+        if (tab.IsAbout)
         {
-            tab.About.Build(ui);
+            AboutView.Build(ui);
             return;
         }
 
