@@ -65,9 +65,9 @@ internal sealed class SettingsView
         using var pane = ui.Node().Expand().AlignContentX(0.5f).Enter();
         ui.DrawBackground(Theme.AppSoft);
 
-        using var column = ui.Node().Width(440).ExpandHeight().FlowDir(Axis.Y).PaddingY(12).PaddingRight(20).Gap(14).ScrollY().Enter();
+        using var column = ui.Node().Width(440).ExpandHeight().FlowDir(Axis.Y).PaddingY(12).PaddingLeft(2).PaddingRight(20).Gap(18).ScrollY().Enter();
 
-        using (Sidebar.Section(ui, "APPEARANCE"))
+        using (Sidebar.Section(ui, "Appearance", Theme.AppSoft))
         {
             var theme = AppSettings.Theme;
 
@@ -80,18 +80,18 @@ internal sealed class SettingsView
             }
         }
 
-        using (Sidebar.Section(ui, "EXPLORER"))
+        using (Sidebar.Section(ui, "Explorer", Theme.AppSoft))
         {
             Toggle(ui, "Open explorer on start", AppSettings.OpenExplorerOnStart, static v => AppSettings.OpenExplorerOnStart = v);
         }
 
-        using (Sidebar.Section(ui, "QUICK FILE PREVIEW"))
+        using (Sidebar.Section(ui, "Quick File Preview", Theme.AppSoft))
         {
             Toggle(ui, "Preview files after selecting", AppSettings.QuickFilePreview, static v => AppSettings.QuickFilePreview = v);
             Toggle(ui, "Auto play sounds", AppSettings.AutoPlaySounds, static v => AppSettings.AutoPlaySounds = v);
         }
 
-        using (Sidebar.Section(ui, "VIDEO"))
+        using (Sidebar.Section(ui, "Video", Theme.AppSoft))
         {
             if (Sidebar.Dropdown(ui, "Max texture size", TextureSizeNames, ref TextureSize, ref TextureSizeOpen))
             {
@@ -123,7 +123,7 @@ internal sealed class SettingsView
             Toggle(ui, "Display FPS", AppSettings.DisplayFps, static v => AppSettings.DisplayFps = v);
         }
 
-        using (Sidebar.Section(ui, "TEXT VIEWER"))
+        using (Sidebar.Section(ui, "Text Viewer", Theme.AppSoft))
         {
             var fontSize = AppSettings.TextViewerFontSize;
             FontSizeSlider.Build(ui);
@@ -134,7 +134,7 @@ internal sealed class SettingsView
             }
         }
 
-        using (Sidebar.Section(ui, "CAMERA"))
+        using (Sidebar.Section(ui, "Camera", Theme.AppSoft))
         {
             for (var i = 0; i < CameraSliders.Length; i++)
             {
@@ -145,12 +145,12 @@ internal sealed class SettingsView
             Toggle(ui, "Smooth camera", AppSettings.SmoothCamera, static v => AppSettings.SmoothCamera = v);
         }
 
-        using (Sidebar.Section(ui, "AUDIO"))
+        using (Sidebar.Section(ui, "Audio", Theme.AppSoft))
         {
             VolumeSlider.Build(ui);
         }
 
-        using (Sidebar.Section(ui, "UPDATES"))
+        using (Sidebar.Section(ui, "Updates", Theme.AppSoft))
         {
             var check = AppSettings.CheckForUpdates;
 
@@ -171,7 +171,7 @@ internal sealed class SettingsView
 
         BuildGameSearchPaths(ui);
 
-        using (Sidebar.Section(ui, "RECENT FILES"))
+        using (Sidebar.Section(ui, "Recent Files", Theme.AppSoft))
         {
             if (Sidebar.Button(ui, "Clear recent files"))
             {
@@ -183,7 +183,7 @@ internal sealed class SettingsView
     /// <summary>Folders, packages and gameinfo.gi files searched for referenced files, as in Source 2 Viewer's settings.</summary>
     private void BuildGameSearchPaths(Ui ui)
     {
-        using var section = Sidebar.Section(ui, "GAME CONTENT SEARCH PATHS");
+        using var section = Sidebar.Section(ui, "Game Content Search Paths", Theme.AppSoft);
         var paths = AppSettings.GameSearchPaths;
 
         for (var i = 0; i < paths.Count; i++)

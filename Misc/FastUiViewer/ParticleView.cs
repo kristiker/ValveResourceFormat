@@ -23,13 +23,13 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
 
     private static readonly (string Title, string ListName, Func<string, bool> IsSupported)[] FunctionGroups =
     [
-        ("PRE-EMISSION OPERATORS", "m_PreEmissionOperators", ParticleSupportInfo.IsPreEmissionOperatorSupported),
-        ("EMITTERS", "m_Emitters", ParticleSupportInfo.IsEmitterSupported),
-        ("INITIALIZERS", "m_Initializers", ParticleSupportInfo.IsInitializerSupported),
-        ("OPERATORS", "m_Operators", ParticleSupportInfo.IsOperatorSupported),
-        ("FORCE GENERATORS", "m_ForceGenerators", ParticleSupportInfo.IsForceGeneratorSupported),
-        ("CONSTRAINTS", "m_Constraints", ParticleSupportInfo.IsConstraintSupported),
-        ("RENDERERS", "m_Renderers", ParticleRendererFactory.IsSupported),
+        ("Pre-Emission Operators", "m_PreEmissionOperators", ParticleSupportInfo.IsPreEmissionOperatorSupported),
+        ("Emitters", "m_Emitters", ParticleSupportInfo.IsEmitterSupported),
+        ("Initializers", "m_Initializers", ParticleSupportInfo.IsInitializerSupported),
+        ("Operators", "m_Operators", ParticleSupportInfo.IsOperatorSupported),
+        ("Force Generators", "m_ForceGenerators", ParticleSupportInfo.IsForceGeneratorSupported),
+        ("Constraints", "m_Constraints", ParticleSupportInfo.IsConstraintSupported),
+        ("Renderers", "m_Renderers", ParticleRendererFactory.IsSupported),
     ];
 
     private static readonly uint UnsupportedColor = Rgba.Hex(0xE05050);
@@ -112,7 +112,7 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
 
     protected override void BuildSceneSidebar(Ui ui)
     {
-        using (Sidebar.Section(ui, "PARTICLES"))
+        using (Sidebar.Section(ui, "Particles"))
         {
             if (Sidebar.Segmented(ui, "Detail Level", DetailLevels, ref DetailLevel))
             {
@@ -125,7 +125,7 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
             }
         }
 
-        using (Sidebar.Section(ui, "PLAYBACK"))
+        using (Sidebar.Section(ui, "Playback"))
         {
             if (Sidebar.Dropdown(ui, "Mode", PlaybackModes, ref PlaybackMode, ref PlaybackModeOpen))
             {
@@ -284,7 +284,7 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
             return;
         }
 
-        using var section = Sidebar.Section(ui, "CHILDREN");
+        using var section = Sidebar.Section(ui, "Children");
 
         foreach (var child in Children)
         {

@@ -15,13 +15,13 @@ internal static class WelcomeView
 
         using var column = ui.Node().Width(400).FlowDir(Axis.Y).Gap(18).MarginTop(12).Enter();
 
-        using (Sidebar.Section(ui, "EXPLORER"))
+        using (Sidebar.Section(ui, "Explorer", Theme.AppSoft))
         {
             ui.Text("Your installed Steam games, recent files and bookmarks").TextColor(Theme.ContrastSoft);
             ui.Text("are in the Explorer. Right-click a file to bookmark it.").TextColor(Theme.ContrastSoft);
         }
 
-        using (Sidebar.Section(ui, "HAVING ISSUES?"))
+        using (Sidebar.Section(ui, "Having Issues?", Theme.AppSoft))
         {
             ui.Text("Ask the community or report a bug.").TextColor(Theme.ContrastSoft);
 

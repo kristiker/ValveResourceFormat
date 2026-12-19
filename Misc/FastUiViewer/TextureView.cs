@@ -237,7 +237,7 @@ internal sealed partial class TextureView : RenderView
             }
         }
 
-        using (Sidebar.Section(ui, "VIEW"))
+        using (Sidebar.Section(ui, "View"))
         {
             var changed = Sidebar.Dropdown(ui, "Channels", ChannelNames, ref ChannelIndex, ref ChannelsOpen);
 
@@ -340,7 +340,7 @@ internal sealed partial class TextureView : RenderView
     /// <summary>Codec flags applied when decoding, read from the texture's edit info and changeable here.</summary>
     private void BuildDecodeFlags(Ui ui)
     {
-        using var section = Sidebar.Section(ui, "TEXTURE CONVERSION");
+        using var section = Sidebar.Section(ui, "Texture Conversion");
 
         for (var i = 0; i < CodecFlags.Length; i++)
         {

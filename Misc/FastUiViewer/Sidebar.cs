@@ -40,13 +40,16 @@ internal static class Sidebar
     public static void Divider(Ui ui) => ui.Node(Size.Pixels(1), Size.Expand()).Background(Theme.Border);
 
     /// <summary>Starts a section under a title; build rows inside the returned scope.</summary>
-    public static NodeScope Section(Ui ui, string title)
+    /// <param name="background">Colour behind the section, which the title cuts the border with; the sidebar's when null.</param>
+    public static NodeScope Section(Ui ui, string title, uint? background = null)
     {
-        var section = ui.Node().ExpandWidth().FlowDir(Axis.Y).Gap(8);
+        // A rounded box with the title set into its top border, as group boxes are drawn in Source 2 Viewer
+        // The border colour is close to the lighter page background, so boxes on pages get a stronger one
+        var border = background == null ? Theme.Border : Rgba.WithAlpha(Theme.ContrastSoft, 0.4f);
+        var section = ui.Node().ExpandWidth().FlowDir(Axis.Y).Gap(6).Padding(10, 8).PaddingTop(16).Border(border, 1, 6);
         var scope = section.Enter();
-        ui.SetFont(SmallFont);
-        ui.Text(title).TextColor(Theme.ContrastSoft);
         ui.SetFont(BodyFont);
+        ui.Text(title).Absolute(left: 8, top: -9).PaddingX(4).Background(background ?? Theme.AppMiddle).TextColor(Theme.Contrast);
         return scope;
     }
 
@@ -424,12 +427,22 @@ internal static class Sidebar
 
     /// <summary>
     /// A button filling its row; returns true when clicked, or on Enter or Space while focused. Build several inside
-    /// <see cref="ButtonRow"/> to share the row.
+    /// <see cref="ButtonRow"/> to share the row. A disabled button is greyed out and never clicked.
     /// </summary>
-    public static bool Button(Ui ui, string text)
+    public static bool Button(Ui ui, string text, bool enabled = true)
     {
         // Longer labels get a larger share of the row
         var button = ui.Node().Width(Size.Expand(text.Length + 4)).Height(ControlHeight).PaddingX(4).AlignContent(0.5f).Background(Theme.AppSoft, 4);
+
+        if (!enabled)
+        {
+            button.Border(Theme.Border, 1, 4);
+            using var disabledScope = button.Enter();
+            ui.SetFont(BodyFont);
+            ui.Text(text).TextColor(Theme.ContrastSoft);
+            return false;
+        }
+
         button.Border(button.OnHover() ? Theme.ContrastSoft : Theme.Border, 1, 4);
         var clicked = button.OnActivate();
 

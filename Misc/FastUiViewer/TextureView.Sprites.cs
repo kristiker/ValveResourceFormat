@@ -174,7 +174,7 @@ internal sealed partial class TextureView
 
         AdvanceSprites(ui);
 
-        using var section = Sidebar.Section(ui, "SPRITE SHEET");
+        using var section = Sidebar.Section(ui, "Sprite Sheet");
 
         if (SequenceNames.Length > 1 && Sidebar.Dropdown(ui, "Sequence", SequenceNames, ref Sequence, ref SequenceOpen))
         {

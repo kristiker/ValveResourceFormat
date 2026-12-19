@@ -42,7 +42,7 @@ internal sealed partial class TextureView
 
     private void BuildSave(Ui ui)
     {
-        using var section = Sidebar.Section(ui, "EXPORT");
+        using var section = Sidebar.Section(ui, "Export");
 
         if (SvgData != null)
         {

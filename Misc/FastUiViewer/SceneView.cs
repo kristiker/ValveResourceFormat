@@ -192,6 +192,11 @@ internal abstract partial class SceneView : RenderView
             BuildToolbarActions(ui);
         }
 
+        if (HasToolsToggle && ToolbarToggle(ui, "Show Tools", ref ShowTools))
+        {
+            ApplyShowTools();
+        }
+
         ui.Node().ExpandWidth();
 
         if (AvailableRenderModes is not { } modes)
@@ -214,6 +219,35 @@ internal abstract partial class SceneView : RenderView
     /// <summary>Adds the view's own buttons in the middle of the toolbar.</summary>
     protected virtual void BuildToolbarActions(Ui ui)
     {
+    }
+
+    /// <summary>A toolbar button with a label that stays highlighted while on; returns whether it was toggled.</summary>
+    private static bool ToolbarToggle(Ui ui, string label, ref bool value)
+    {
+        var button = ui.Node().Height(28).PaddingX(12).AlignContent(0.5f);
+        var clicked = button.OnClick();
+
+        if (clicked)
+        {
+            value = !value;
+        }
+
+        if (value)
+        {
+            button.Background(Theme.Accent, 4);
+        }
+        else if (button.OnHover())
+        {
+            button.Background(Theme.Border, 4);
+        }
+        else
+        {
+            button.Background(Rgba.WithAlpha(Theme.AppMiddle, 0.85f), 4);
+        }
+
+        using var scope = button.Enter();
+        ui.Text(label).TextColor(Theme.Contrast);
+        return clicked;
     }
 
     /// <summary>A toolbar button showing an icon; returns whether it was clicked.</summary>
@@ -247,6 +281,32 @@ internal abstract partial class SceneView : RenderView
     {
     }
 
+    /// <summary>Adds the view's layer trees, under the render section.</summary>
+    protected virtual void BuildLayerSections(Ui ui)
+    {
+    }
+
+    /// <summary>Adds sections between the visibility trees and the debug section.</summary>
+    protected virtual void BuildSceneSidebarMiddle(Ui ui)
+    {
+    }
+
+    /// <summary>Whether the sidebar has the background and grid section, which map views leave out as Source 2 Viewer does.</summary>
+    protected virtual bool HasDisplayControls => true;
+
+    /// <summary>Whether Show Tools is a toolbar toggle rather than a debug checkbox.</summary>
+    protected virtual bool HasToolsToggle => false;
+
+    private void ApplyShowTools()
+    {
+        var show = ShowTools;
+        Post(() =>
+        {
+            Tools.ShowTools = show;
+            ReapplyLayers();
+        });
+    }
+
     /// <summary>Adds sections below all the others.</summary>
     protected virtual void BuildSceneSidebarEnd(Ui ui)
     {
@@ -260,14 +320,9 @@ internal abstract partial class SceneView : RenderView
 #endif
         BuildSceneSidebar(ui);
 
-        if (DebugInfo is { } debug)
-        {
-            BuildToolsVisibility(ui, debug);
-        }
-
         if (ShowsSceneControls)
         {
-            using (Sidebar.Section(ui, "RENDER"))
+            using (Sidebar.Section(ui, "Render"))
             {
                 if (Sidebar.Checkbox(ui, "Show Wireframe", ref Wireframe))
                 {
@@ -277,7 +332,31 @@ internal abstract partial class SceneView : RenderView
             }
         }
 
-        using (Sidebar.Section(ui, "DISPLAY"))
+        BuildLayerSections(ui);
+
+        if (DebugInfo is { } debug)
+        {
+            BuildToolsVisibility(ui, debug);
+        }
+
+        if (HasDisplayControls)
+        {
+            BuildDisplay(ui);
+        }
+
+        BuildSceneSidebarMiddle(ui);
+
+        if (ShowsSceneControls)
+        {
+            BuildDebug(ui);
+        }
+
+        BuildSceneSidebarEnd(ui);
+    }
+
+    private void BuildDisplay(Ui ui)
+    {
+        using (Sidebar.Section(ui, "Display"))
         {
             if (Sidebar.Checkbox(ui, "Light Background", ref LightBackground))
             {
@@ -297,13 +376,6 @@ internal abstract partial class SceneView : RenderView
                 Post(() => ToolsPass!.ShowGrid = grid);
             }
         }
-
-        if (ShowsSceneControls)
-        {
-            BuildDebug(ui);
-        }
-
-        BuildSceneSidebarEnd(ui);
     }
 
     /// <summary>H or Delete hides the selection or shows it again, U shows all it hid, Escape clears it, Tab cycles performance displays.</summary>

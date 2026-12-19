@@ -110,7 +110,7 @@ internal sealed class AnimationView(RenderThread thread, Package? package, strin
             return;
         }
 
-        using var section = Sidebar.Section(ui, "ANIMATION");
+        using var section = Sidebar.Section(ui, "Animation");
 
         if (SecondaryNames.Length > 0 && Sidebar.Dropdown(ui, "Secondary", SecondaryNames, ref Secondary, ref SecondaryOpen))
         {

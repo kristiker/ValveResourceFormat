@@ -14,18 +14,8 @@ namespace FastUi;
 internal abstract partial class SceneView
 {
     /// <summary>Checkboxes indented by the slashes in their paths.</summary>
-    private sealed class CheckList(string[] paths, bool[] checkedItems)
-    {
-        public string[] Paths { get; } = paths;
-        public string[] Labels { get; } = [.. paths.Select(static path => path[(path.LastIndexOf('/') + 1)..])];
-        public float[] Indents { get; } = [.. paths.Select(static path => path.Count(static c => c == '/') * 16f)];
-        public bool[] Checked { get; } = checkedItems;
-
-        public FrozenSet<string> CheckedPaths() => Paths.Where((_, i) => Checked[i]).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
-    }
-
     /// <summary>Debug choices, built on the render thread once the scene is loaded.</summary>
-    private sealed record DebugChoices(CheckList? Collision, bool HasToolsShapes, CheckList? ToolBrushGroups, (string Group, string? EntityClass)[] ToolBrushItems, bool HasLightProbes);
+    private sealed record DebugChoices(CheckTree? Collision, bool HasToolsShapes, CheckTree? ToolBrushGroups, (string Group, string? EntityClass)[] ToolBrushItems, bool HasLightProbes);
 
     private static readonly string[] LightProbeGridModes = ["Off", "Closest", "Closest and keep", "All"];
     private static readonly string[] PerfDisplayNames = ["Off", "Stats", "Timings", "Allocations"];
@@ -79,13 +69,14 @@ internal abstract partial class SceneView
     protected void ListToolsVisibility()
     {
         var labels = ToolsVisibility.GetCollisionLabels(Scene.AllNodes);
-        var collision = labels.Length > 0 ? new CheckList(labels, new bool[labels.Length]) : null;
+        // Collision is hidden until checked and folded until opened
+        var collision = labels.Length > 0 ? new CheckTree(labels, static _ => false, foldGroups: true) : null;
         var hasToolsShapes = Scene.AllNodes.Any(static node => node is ShapeSceneNode { ToolsMaterial: not null });
 
         DebugInfo = CreateDebugChoices(collision, hasToolsShapes);
     }
 
-    private DebugChoices CreateDebugChoices(CheckList? collision, bool hasToolsShapes)
+    private DebugChoices CreateDebugChoices(CheckTree? collision, bool hasToolsShapes)
     {
         var nodes = Renderer.Scenes.SelectMany(static scene => scene.AllNodes).ToArray();
         var meshDraws = nodes
@@ -130,7 +121,7 @@ internal abstract partial class SceneView
         }
 
         var paths = items.Keys.Order(StringComparer.Ordinal).ToArray();
-        CheckList? toolBrushGroups = null;
+        CheckTree? toolBrushGroups = null;
 
         if (paths.Length > 0)
         {
@@ -141,19 +132,19 @@ internal abstract partial class SceneView
                 shown[i] = !ToolBrushGroups.HiddenByDefault.Any(hidden => paths[i] == hidden || paths[i].StartsWith(hidden + "/", StringComparison.Ordinal));
             }
 
-            toolBrushGroups = new CheckList(paths, shown);
-            ApplyToolBrushGroups(toolBrushGroups, [.. paths.Select(path => items[path])], shown);
+            toolBrushGroups = new CheckTree(paths, path => shown[Array.IndexOf(paths, path)], foldGroups: true);
+            ApplyToolBrushGroups([.. paths.Select(path => items[path])], shown);
         }
 
         var hasLightProbes = Renderer.Scenes.Any(static scene => scene.LightingInfo.LightProbes.Count > 0);
         return new DebugChoices(collision, hasToolsShapes, toolBrushGroups, [.. paths.Select(path => items[path])], hasLightProbes);
     }
 
-    private void ApplyToolBrushGroups(CheckList list, (string Group, string? EntityClass)[] items, bool[] shown)
+    private void ApplyToolBrushGroups((string Group, string? EntityClass)[] items, bool[] shown)
     {
         var hidden = new HashSet<(string, string?)>();
 
-        for (var i = 0; i < list.Paths.Length; i++)
+        for (var i = 0; i < shown.Length; i++)
         {
             if (!shown[i])
             {
@@ -179,12 +170,12 @@ internal abstract partial class SceneView
     {
         if (choices.ToolBrushGroups is { } groups)
         {
-            using var section = Sidebar.Section(ui, "AUTO VIS GROUPS");
+            using var section = Sidebar.Section(ui, "Auto Vis Groups");
 
-            if (BuildCheckList(ui, groups))
+            if (groups.Build(ui))
             {
-                var shown = (bool[])groups.Checked.Clone();
-                Post(() => ApplyToolBrushGroups(groups, choices.ToolBrushItems, shown));
+                var shown = groups.CheckedItems();
+                Post(() => ApplyToolBrushGroups(choices.ToolBrushItems, shown));
             }
         }
 
@@ -193,37 +184,28 @@ internal abstract partial class SceneView
             return;
         }
 
-        using (Sidebar.Section(ui, "COLLISION"))
-        {
-            var changed = choices.Collision != null && BuildCheckList(ui, choices.Collision);
-            changed |= Sidebar.Checkbox(ui, "Opaque Collision", ref OpaqueCollision);
-
-            if (changed)
-            {
-                var shown = choices.Collision?.CheckedPaths() ?? [];
-                var opaque = OpaqueCollision;
-                Post(() => ApplyCollision(shown, opaque));
-            }
-        }
-    }
-
-    private static bool BuildCheckList(Ui ui, CheckList list)
-    {
         var changed = false;
 
-        for (var i = 0; i < list.Paths.Length; i++)
+        if (choices.Collision is { } collision)
         {
-            using var id = ui.PushId(i);
-            using var row = ui.Node().ExpandWidth().PaddingLeft(list.Indents[i]).Enter();
-            changed |= Sidebar.Checkbox(ui, list.Labels[i], ref list.Checked[i]);
+            using var section = Sidebar.Section(ui, "Collision");
+            changed = collision.Build(ui);
         }
 
-        return changed;
+        // Outside the box, as in Source 2 Viewer
+        changed |= Sidebar.Checkbox(ui, "Opaque Collision", ref OpaqueCollision);
+
+        if (changed)
+        {
+            var shown = choices.Collision?.CheckedPaths() ?? [];
+            var opaque = OpaqueCollision;
+            Post(() => ApplyCollision(shown, opaque));
+        }
     }
 
     private void BuildDebug(Ui ui)
     {
-        using var section = Sidebar.Section(ui, "DEBUG");
+        using var section = Sidebar.Section(ui, "Debug");
 
         if (Sidebar.Checkbox(ui, "Lock Cull Frustum", ref LockCullFrustum))
         {
@@ -235,14 +217,10 @@ internal abstract partial class SceneView
             });
         }
 
-        if (Sidebar.Checkbox(ui, "Show Tools", ref ShowTools))
+        // Views with the toolbar toggle show it there instead
+        if (!HasToolsToggle && Sidebar.Checkbox(ui, "Show Tools", ref ShowTools))
         {
-            var show = ShowTools;
-            Post(() =>
-            {
-                Tools.ShowTools = show;
-                ReapplyLayers();
-            });
+            ApplyShowTools();
         }
 
         if (DebugInfo is { HasLightProbes: true })

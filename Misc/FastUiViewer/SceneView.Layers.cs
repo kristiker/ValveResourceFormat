@@ -2,11 +2,11 @@ using ValveResourceFormat.Renderer;
 
 namespace FastUi;
 
-/// <summary>The scene's layers as checkboxes, indented by the slashes in their names.</summary>
+/// <summary>The scene's layers as a tree of checkboxes, nested by the slashes in their names.</summary>
 internal abstract partial class SceneView
 {
     /// <summary>Layers listed in the sidebar, built on the render thread once the scene is loaded.</summary>
-    private sealed record LayerList(WorldLayer[] Layers, string[] Labels, float[] Indents, bool[] Enabled);
+    private sealed record LayerList(WorldLayer[] Layers, CheckTree Tree);
 
     private volatile LayerList? Layers;
 
@@ -19,7 +19,8 @@ internal abstract partial class SceneView
     /// Call at the end of <see cref="LoadScene"/>. Layers that have no nodes yet stay enabled and unlisted.
     /// </summary>
     /// <param name="enabledByDefault">Whether a layer starts enabled, given its index in the sorted list.</param>
-    protected void ListLayers(Func<WorldLayer, int, bool> enabledByDefault, params ReadOnlySpan<WorldLayer> extra)
+    /// <param name="foldGroups">Whether groups start folded, except layers marked to start expanded.</param>
+    protected void ListLayers(Func<WorldLayer, int, bool> enabledByDefault, bool foldGroups, params ReadOnlySpan<WorldLayer> extra)
     {
         var found = Scene.AllNodes.SelectMany(static node => node.Layers).Where(static layer => !layer.IsInternal).Distinct().ToList();
 
@@ -30,7 +31,8 @@ internal abstract partial class SceneView
 
         found.AddRange(extra);
 
-        var listed = found.Distinct().OrderBy(static layer => layer.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+        // Listed in the order the scene's nodes use them, as Source 2 Viewer does
+        var listed = found.Distinct().ToArray();
         var enabled = new bool[listed.Length];
 
         for (var i = 0; i < listed.Length; i++)
@@ -40,11 +42,10 @@ internal abstract partial class SceneView
 
         ApplyLayers(listed, enabled);
 
-        Layers = new LayerList(
-            listed,
-            [.. listed.Select(static layer => layer.Name[(layer.Name.LastIndexOf('/') + 1)..])],
-            [.. listed.Select(static layer => layer.Name.Count(static c => c == '/') * 16f)],
-            enabled);
+        var names = listed.Select(static layer => layer.Name).ToArray();
+        var expanded = listed.Where(static layer => layer.StartsExpanded).Select(static layer => layer.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var tree = new CheckTree(names, name => enabled[Array.IndexOf(names, name)], foldGroups, expanded.Contains);
+        Layers = new LayerList(listed, tree);
     }
 
     private void ApplyLayers(WorldLayer[] layers, bool[] enabled)
@@ -64,7 +65,7 @@ internal abstract partial class SceneView
 
     private void ReapplyLayers() => ApplyLayers(AppliedLayers, AppliedEnabled);
 
-    /// <summary>Builds the layer checkboxes under <paramref name="title"/>, if the scene has layers.</summary>
+    /// <summary>Builds the layer tree under <paramref name="title"/>, if the scene has layers.</summary>
     protected void BuildLayers(Ui ui, string title)
     {
         if (Layers is not { } list)
@@ -74,16 +75,10 @@ internal abstract partial class SceneView
 
         using var section = Sidebar.Section(ui, title);
 
-        for (var i = 0; i < list.Layers.Length; i++)
+        if (list.Tree.Build(ui))
         {
-            using var id = ui.PushId(i);
-            using var row = ui.Node().ExpandWidth().PaddingLeft(list.Indents[i]).Enter();
-
-            if (Sidebar.Checkbox(ui, list.Labels[i], ref list.Enabled[i]))
-            {
-                var enabled = (bool[])list.Enabled.Clone();
-                Post(() => ApplyLayers(list.Layers, enabled));
-            }
+            var enabled = list.Tree.CheckedItems();
+            Post(() => ApplyLayers(list.Layers, enabled));
         }
     }
 }

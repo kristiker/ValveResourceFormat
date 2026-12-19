@@ -192,11 +192,15 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
             LoadingProgress = LoadProgress,
         };
         World.Load(references);
+        NavMeshSceneNode.AddNavNodesToScene(World.NavMesh, Scene, World.NavigationHullNames);
+        NavSpaceSceneNode.AddToScene(World.NavSpace, Scene);
+        NavMeshSceneNode.AddFlowMapNodesToScene(World.NavFlowMap, World.NavMesh, Scene, World.NavigationHullNames);
+        CS2BombDamageSceneNode.AddBakedBombDamageToScene(World.BombDamage, Scene);
         SpawnPlayer(fileLoader);
         LateTabs = CreateLoadedTabs(World, fileLoader);
 
         // Showing helpers also decides what a selected entity shows, so it is listed even while nothing needs it
-        ListLayers((layer, _) => World.DefaultEnabledLayers.Contains(layer), HammerEntityVisuals.HelpersLayer);
+        ListLayers((layer, _) => World.DefaultEnabledLayers.Contains(layer), foldGroups: true, HammerEntityVisuals.HelpersLayer);
         ListToolsVisibility();
         LinkableEntities = [.. World.Entities, .. OwnSceneSpawnGroups().SelectMany(static group => group.Entities)];
         Exposure = Renderer.Postprocess.CurrentExposure / 10;
@@ -221,6 +225,7 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
         movement.CompactHull = fileLoader.GameInfo.Game is Game.Hlvr or Game.Steamtours or Game.Vr;
         movement.AirAccelerate = isKzMap ? PlayerMovement.AirAccelerateMovementMaps : PlayerMovement.AirAccelerateCompetitive;
 
+        PlayerInput.TryLoadViewmodel(Scene, Renderer.EntitySystem);
         PlayerInput.EntitySystem = Renderer.EntitySystem;
         Renderer.EntitySystem.SpawnPlayer(movement, Scene);
     }
@@ -628,7 +633,13 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
         base.PlaceCamera(camera);
     }
 
-    protected override void BuildSceneSidebar(Ui ui)
+    protected override bool HasDisplayControls => false;
+
+    protected override bool HasToolsToggle => Loaded != null;
+
+    protected override void BuildLayerSections(Ui ui) => BuildLayers(ui, "World Layers");
+
+    protected override void BuildSceneSidebarMiddle(Ui ui)
     {
         if (Loaded is not { } choices)
         {
@@ -637,10 +648,8 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
 
         BuildCamera(ui, choices);
 
-        using (Sidebar.Section(ui, "WORLD"))
+        using (Sidebar.Section(ui, "World"))
         {
-            BuildExposure(ui);
-
             for (var i = 0; i < choices.Toggles.Length; i++)
             {
                 using var id = ui.PushId(i);
@@ -652,9 +661,9 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
                     Post(() => toggle.Set(Renderer, value));
                 }
             }
-        }
 
-        BuildLayers(ui, "WORLD LAYERS");
+            BuildExposure(ui);
+        }
     }
 
     protected override void BuildSceneSidebarEnd(Ui ui)
@@ -688,7 +697,7 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
 
     private void BuildDepthOfField(Ui ui)
     {
-        using var section = Sidebar.Section(ui, "DEPTH OF FIELD");
+        using var section = Sidebar.Section(ui, "Depth Of Field");
 
         if (Sidebar.Checkbox(ui, "Enabled", ref DofEnabled))
         {
@@ -740,14 +749,20 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
             ui.Window.SetClipboard(text);
         }
 
-        using var section = Sidebar.Section(ui, "CAMERA");
+        using var section = Sidebar.Section(ui, "Camera");
 
         SavedCameras ??= AppSettings.SavedCameraNames;
+        var hasSaved = SavedCameras.Length > 0;
 
-        if (SavedCameras.Length > 0)
+        if (hasSaved)
         {
             SavedCamera = Math.Min(SavedCamera, SavedCameras.Length - 1);
-            Sidebar.Dropdown(ui, "Saved Cameras", SavedCameras, ref SavedCamera, ref SavedCameraOpen);
+            Sidebar.DropdownField(ui, SavedCameras, [], ref SavedCamera, ref SavedCameraOpen, Size.Expand());
+        }
+        else
+        {
+            var placeholder = 0;
+            Sidebar.DropdownField(ui, NoSavedCameras, [], ref placeholder, ref SavedCameraOpen, Size.Expand());
         }
 
         using (Sidebar.ButtonRow(ui))
@@ -757,19 +772,19 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
                 Post(SaveCamera);
             }
 
-            if (SavedCameras.Length > 0 && Sidebar.Button(ui, "Delete"))
+            if (Sidebar.Button(ui, "Restore", hasSaved) && AppSettings.GetCamera(SavedCameras[SavedCamera]) is { } values)
+            {
+                Post(() => RestoreCamera(values));
+            }
+
+            if (Sidebar.Button(ui, "Delete", hasSaved))
             {
                 AppSettings.DeleteCamera(SavedCameras[SavedCamera]);
                 SavedCameras = null;
             }
-
-            if (SavedCameras is { Length: > 0 } && Sidebar.Button(ui, "Restore") && AppSettings.GetCamera(SavedCameras[SavedCamera]) is { } values)
-            {
-                Post(() => RestoreCamera(values));
-            }
         }
 
-        using (Sidebar.LabeledRow(ui, "Clipboard"))
+        using (Sidebar.LabeledRow(ui, "Clipboard:"))
         {
             if (Sidebar.Button(ui, "setpos") && ui.Window.GetClipboard() is { } clipboard)
             {
@@ -782,12 +797,22 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
             }
         }
 
-        if (choices.Cameras.Length > 1 && Sidebar.Dropdown(ui, "Map Camera", choices.Cameras, ref Camera, ref CameraOpen) && Camera > 0)
+        if (choices.Cameras.Length <= 1)
+        {
+            return;
+        }
+
+        // Label above a full width list, as the camera names can be long
+        ui.Text("Map Camera:").TextColor(Theme.Contrast);
+
+        if (Sidebar.DropdownField(ui, choices.Cameras, [], ref Camera, ref CameraOpen, Size.Expand()) && Camera > 0)
         {
             var matrix = World!.CameraMatrices[Camera - 1];
             Post(() => SetCamera(matrix));
         }
     }
+
+    private static readonly string[] NoSavedCameras = ["(no saved cameras)"];
 
     private void SaveCamera()
     {

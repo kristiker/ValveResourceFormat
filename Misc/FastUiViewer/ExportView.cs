@@ -26,7 +26,7 @@ internal sealed class ExportView(FolderExport export, string title) : IDisposabl
         using var pane = ui.Node().Expand().AlignContentX(0.5f).Enter();
         ui.DrawBackground(Theme.AppSoft);
 
-        using var column = ui.Node().Width(520).ExpandHeight().FlowDir(Axis.Y).PaddingY(12).PaddingRight(20).Gap(14).ScrollY().Enter();
+        using var column = ui.Node().Width(520).ExpandHeight().FlowDir(Axis.Y).PaddingY(12).PaddingLeft(2).PaddingRight(20).Gap(18).ScrollY().Enter();
 
         ui.SetFont(Sidebar.BodyFont);
         ui.Text(title).TextColor(Theme.Contrast);
@@ -44,7 +44,7 @@ internal sealed class ExportView(FolderExport export, string title) : IDisposabl
     {
         if (export.Decompile)
         {
-            using var section = Sidebar.Section(ui, "OUTPUT TYPES");
+            using var section = Sidebar.Section(ui, "Output Types", Theme.AppSoft);
 
             for (var i = 0; i < export.Types.Length; i++)
             {
@@ -76,7 +76,7 @@ internal sealed class ExportView(FolderExport export, string title) : IDisposabl
             ProgressText = string.Create(CultureInfo.InvariantCulture, $"{processed} / {export.Total}");
         }
 
-        using (Sidebar.Section(ui, "PROGRESS"))
+        using (Sidebar.Section(ui, "Progress", Theme.AppSoft))
         {
             var fraction = export.Total == 0 ? 1f : (float)processed / export.Total;
 
@@ -113,7 +113,7 @@ internal sealed class ExportView(FolderExport export, string title) : IDisposabl
             return;
         }
 
-        using (Sidebar.Section(ui, "FAILURES"))
+        using (Sidebar.Section(ui, "Failures", Theme.AppSoft))
         {
             for (var i = 0; i < Failures.Count; i++)
             {

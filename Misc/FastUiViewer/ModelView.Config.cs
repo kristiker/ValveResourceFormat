@@ -161,7 +161,7 @@ internal sealed partial class ModelView
             ShowConfig(published, choices);
         }
 
-        using var section = Sidebar.Section(ui, "MODEL CONFIG");
+        using var section = Sidebar.Section(ui, "Model Config");
 
         if (Sidebar.Dropdown(ui, "Config", ConfigNames, ref ConfigIndex, ref ConfigOpen))
         {

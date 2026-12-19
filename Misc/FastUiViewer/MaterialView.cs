@@ -316,7 +316,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
 
     private static string FormatValue(float value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 
-    private static string FormatHeading(string heading) => heading.Length == 0 ? "PARAMETERS" : heading.ToUpperInvariant();
+    private static string FormatHeading(string heading) => heading.Length == 0 ? "Parameters" : heading;
 
     private static string NormalizeParameterName(string name)
     {
@@ -421,7 +421,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
             PreviewIndex = loaded.Preview;
         }
 
-        using (Sidebar.Section(ui, "MATERIAL"))
+        using (Sidebar.Section(ui, "Material"))
         {
             if (loaded.ShaderPath != null && Sidebar.Button(ui, loaded.ShaderName))
             {

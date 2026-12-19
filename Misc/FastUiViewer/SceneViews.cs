@@ -115,10 +115,10 @@ internal sealed class BombDamageView(RenderThread thread, Package? package, stri
     protected override void LoadScene(GameFileLoader fileLoader)
     {
         CS2BombDamageSceneNode.AddBakedBombDamageToScene(bombDamage, Scene);
-        ListLayers(static (_, index) => index == 0);
+        ListLayers(static (_, index) => index == 0, foldGroups: false);
     }
 
-    protected override void BuildSceneSidebar(Ui ui) => BuildLayers(ui, "BOMBSITES");
+    protected override void BuildSceneSidebar(Ui ui) => BuildLayers(ui, "Bombsites");
 }
 
 /// <summary>A navigation mesh, with its layers listed.</summary>
@@ -129,10 +129,10 @@ internal sealed class NavMeshView(RenderThread thread, Package? package, string 
     protected override void LoadScene(GameFileLoader fileLoader)
     {
         NavMeshSceneNode.AddNavNodesToScene(navMesh, Scene, NavHullNames.Read(fileLoader, navMesh.GenerationParams?.HullPresetName));
-        ListLayers(static (_, _) => true);
+        ListLayers(static (_, _) => true, foldGroups: false);
     }
 
-    protected override void BuildSceneSidebar(Ui ui) => BuildLayers(ui, "NAVIGATION LAYERS");
+    protected override void BuildSceneSidebar(Ui ui) => BuildLayers(ui, "Navigation Layers");
 }
 
 /// <summary>A navigation space, with only its first layer shown at first.</summary>
@@ -143,8 +143,8 @@ internal sealed class NavSpaceView(RenderThread thread, Package? package, string
     protected override void LoadScene(GameFileLoader fileLoader)
     {
         NavSpaceSceneNode.AddToScene(navSpace, Scene);
-        ListLayers(static (_, index) => index == 0);
+        ListLayers(static (_, index) => index == 0, foldGroups: false);
     }
 
-    protected override void BuildSceneSidebar(Ui ui) => BuildLayers(ui, "NAVIGATION LAYERS");
+    protected override void BuildSceneSidebar(Ui ui) => BuildLayers(ui, "Navigation Layers");
 }

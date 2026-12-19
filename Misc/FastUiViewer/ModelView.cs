@@ -418,9 +418,9 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
         BuildGraph(ui);
 
-        BuildRanges(ui, "POSE PARAMETERS", choices.PoseParameters, flex: false);
+        BuildRanges(ui, "Pose Parameters", choices.PoseParameters, flex: false);
         BuildModel(ui, choices);
-        BuildRanges(ui, "FLEX CONTROLLERS", choices.FlexControllers, flex: true);
+        BuildRanges(ui, "Flex Controllers", choices.FlexControllers, flex: true);
     }
 
     private void BuildModel(Ui ui, Choices choices)
@@ -437,7 +437,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
             return;
         }
 
-        using var section = Sidebar.Section(ui, "MODEL");
+        using var section = Sidebar.Section(ui, "Model");
 
         if (choices.HasSkeleton && Sidebar.Checkbox(ui, "Show skeleton", ref ShowSkeleton))
         {
@@ -556,7 +556,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
     private void BuildAnimation(Ui ui, Choices choices)
     {
-        using var section = Sidebar.Section(ui, "ANIMATION");
+        using var section = Sidebar.Section(ui, "Animation");
 
         if (Sidebar.DropdownField(ui, choices.Animations, choices.AnimationHeaders, ref Animation, ref AnimationOpen, Size.Expand()))
         {

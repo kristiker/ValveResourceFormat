@@ -316,8 +316,8 @@ internal sealed partial class ModelView
         BuildGraphValues(ui, session);
         BuildGraphIds(ui, session);
         BuildGraphFlags(ui, session);
-        BuildGizmoParameters(ui, "VECTORS", session.Vectors, session);
-        BuildGizmoParameters(ui, "TARGETS", session.Targets, session);
+        BuildGizmoParameters(ui, "Vectors", session.Vectors, session);
+        BuildGizmoParameters(ui, "Targets", session.Targets, session);
         BuildGraphPlayback(ui);
         BuildGraphEvents(ui);
     }
@@ -329,7 +329,7 @@ internal sealed partial class ModelView
             return;
         }
 
-        using var section = Sidebar.Section(ui, "VALUES");
+        using var section = Sidebar.Section(ui, "Values");
 
         for (var i = 0; i < session.Floats.Length; i++)
         {
@@ -384,7 +384,7 @@ internal sealed partial class ModelView
             return;
         }
 
-        using var section = Sidebar.Section(ui, "IDENTIFIERS");
+        using var section = Sidebar.Section(ui, "Identifiers");
 
         for (var i = 0; i < session.Ids.Length; i++)
         {
@@ -408,7 +408,7 @@ internal sealed partial class ModelView
             return;
         }
 
-        using var section = Sidebar.Section(ui, "FLAGS");
+        using var section = Sidebar.Section(ui, "Flags");
 
         for (var i = 0; i < session.Bools.Length; i++)
         {
@@ -527,7 +527,7 @@ internal sealed partial class ModelView
 
     private void BuildGraphPlayback(Ui ui)
     {
-        using var section = Sidebar.Section(ui, "SYSTEM");
+        using var section = Sidebar.Section(ui, "System");
 
         if (Sidebar.SliderContinuous(ui, "Time Scale", GraphTimeScaleText, ref GraphTimeScale))
         {
@@ -611,7 +611,7 @@ internal sealed partial class ModelView
 
     private void BuildGraphEvents(Ui ui)
     {
-        using var section = Sidebar.Section(ui, "EVENTS");
+        using var section = Sidebar.Section(ui, "Events");
         var events = GraphEvents;
 
         if (events.Length == 0)
