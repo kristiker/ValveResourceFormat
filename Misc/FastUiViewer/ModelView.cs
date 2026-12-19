@@ -13,7 +13,7 @@ namespace FastUi;
 /// A model with its meshes, or its physics hulls when it has no meshes, with Source 2 Viewer's animation, level of
 /// detail, mesh group, material group and skeleton controls.
 /// </summary>
-internal sealed class ModelView(RenderThread thread, Package? package, string packagePath, Model model) : SceneView(thread, package, packagePath)
+internal sealed partial class ModelView(RenderThread thread, Package? package, string packagePath, Model model) : SceneView(thread, package, packagePath)
 {
     /// <summary>Choices for the sidebar, built on the render thread once the model is loaded.</summary>
     private sealed record Choices(
@@ -151,6 +151,8 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
         var attachments = model.Attachments.Keys.ToArray();
         Skeleton?.SelectedAttachments.UnionWith(attachments);
         var controller = Node.AnimationController;
+
+        LoadModelConfigs();
 
         var (animations, headers, names) = ListAnimations(Node);
         var active = Node.GetActiveMeshGroups();
@@ -349,6 +351,8 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
 
     private void BuildModel(Ui ui, Choices choices)
     {
+        BuildModelConfig(ui, choices);
+
         var hasLods = choices.Lods.Length > 0;
         var hasMeshGroups = choices.MeshGroups.Length > 1 || choices.BodyGroups.Length > 0;
         var hasMaterialGroups = choices.MaterialGroups.Length > 1;
