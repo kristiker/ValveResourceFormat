@@ -14,6 +14,9 @@ internal static class Sidebar
     /// <summary>Wheel notches over a focused control not yet taken as a step, as touchpads scroll by fractions.</summary>
     private static float WheelRemainder;
 
+    /// <summary>Selection of the open dropdown list when it opened, which Escape puts back.</summary>
+    private static int SelectionAtOpen;
+
     /// <summary>Fonts for captions and labels, and for values, set once at startup.</summary>
     public static Font SmallFont { get; set; } = null!;
     public static Font BodyFont { get; set; } = null!;
@@ -234,7 +237,8 @@ internal static class Sidebar
     /// <summary>
     /// A box showing the selected option that opens the options in a list over everything, scrolling when long;
     /// options flagged in <paramref name="headers"/> are captions that cannot be picked. While focused, the arrow keys,
-    /// Home and End change the selection, Enter, Space and Alt+Down open or close the list, and Escape closes it.
+    /// Home, End and typed characters change the selection, Enter, Space, F4 and Alt+Down open or close the list, and Escape
+    /// cancels it.
     /// </summary>
     public static bool DropdownField(Ui ui, ReadOnlySpan<string> options, ReadOnlySpan<bool> headers, ref int selected, ref bool open, Size width)
     {
@@ -245,7 +249,7 @@ internal static class Sidebar
         var field = ui.Node().Width(width).Height(ControlHeight).PaddingX(8).AlignContentY(0.5f).Background(Theme.AppSoft, 4);
         field.Border(open ? Theme.Accent : Theme.Border, 1, 4);
         var focused = field.Focusable(FocusKind.Keys);
-        var changed = focused && HandleDropdownKeys(ui, options.Length, headers, ref selected, ref open);
+        var changed = focused && HandleDropdownKeys(ui, options, headers, ref selected, ref open);
 
         if (!open)
         {
@@ -261,6 +265,7 @@ internal static class Sidebar
         if (field.OnClick())
         {
             open = !open;
+            SelectionAtOpen = selected;
         }
 
         using (field.Enter())
@@ -341,22 +346,33 @@ internal static class Sidebar
         return changed;
     }
 
-    /// <summary>Applies the keys of a focused dropdown; returns true when the selection changed.</summary>
-    private static bool HandleDropdownKeys(Ui ui, int count, ReadOnlySpan<bool> headers, ref int selected, ref bool open)
+    /// <summary>
+    /// Applies the keys of a focused dropdown; returns true when the selection changed. Escape on the open list puts
+    /// back the selection it opened with, and a typed character picks the next option starting with it.
+    /// </summary>
+    private static bool HandleDropdownKeys(Ui ui, ReadOnlySpan<string> options, ReadOnlySpan<bool> headers, ref int selected, ref bool open)
     {
         var input = ui.Input;
+        var count = options.Length;
         var index = selected;
+        var wasOpen = open;
+        var cancelled = false;
 
         foreach (var key in input.Keys)
         {
             switch (key)
             {
                 case UiKey.Down when input.Alt:
+                case UiKey.Up when input.Alt:
+                case UiKey.F4:
                 case UiKey.Enter:
                 case UiKey.Space:
                     open = !open;
                     break;
-                case UiKey.Escape:
+                case UiKey.Escape when open:
+                    open = false;
+                    cancelled = true;
+                    break;
                 case UiKey.Tab:
                     open = false;
                     break;
@@ -375,6 +391,25 @@ internal static class Sidebar
             }
         }
 
+        foreach (var character in input.Typed)
+        {
+            if (!char.IsWhiteSpace(character))
+            {
+                index = OptionStartingWith(options, headers, index, character);
+            }
+        }
+
+        if (cancelled)
+        {
+            // Escape closed the list, so nothing else should close with it
+            input.Take(UiKey.Escape);
+            index = SelectionAtOpen;
+        }
+        else if (open && !wasOpen)
+        {
+            SelectionAtOpen = index;
+        }
+
         if (index == selected)
         {
             return false;
@@ -382,6 +417,23 @@ internal static class Sidebar
 
         selected = index;
         return true;
+    }
+
+    /// <summary>First option after <paramref name="from"/> that starts with <paramref name="character"/>, wrapping around, or <paramref name="from"/> when none does.</summary>
+    private static int OptionStartingWith(ReadOnlySpan<string> options, ReadOnlySpan<bool> headers, int from, char character)
+    {
+        for (var step = 1; step <= options.Length; step++)
+        {
+            var i = (from + step) % options.Length;
+            var isHeader = i < headers.Length && headers[i];
+
+            if (!isHeader && options[i].Length > 0 && char.ToUpperInvariant(options[i][0]) == char.ToUpperInvariant(character))
+            {
+                return i;
+            }
+        }
+
+        return from;
     }
 
     /// <summary>Steps a closed dropdown's selection by the wheel notches over it while focused, skipping headers; returns true when it changed.</summary>

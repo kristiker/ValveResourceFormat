@@ -134,6 +134,7 @@ internal enum UiKey
     Z,
     F5,
     F3,
+    F4,
     F11,
     Zero,
     Plus,
