@@ -74,6 +74,7 @@ internal static unsafe partial class AppHost
     private static GLFWCallbacks.WindowRefreshCallback? RefreshCallback;
     private static GLFWCallbacks.CharCallback? CharCallback;
     private static GLFWCallbacks.WindowFocusCallback? FocusCallback;
+    private static GLFWCallbacks.WindowIconifyCallback? IconifyCallback;
     private static GLFWCallbacks.DropCallback? DropCallback;
 
     public static int Run(UiApp app, string[] args)
@@ -546,9 +547,19 @@ internal static unsafe partial class AppHost
 
         FocusCallback = (_, focused) =>
         {
+            Ui.WindowFocused = focused;
+
             if (!focused)
             {
                 Ui.Input.ReleaseAll();
+            }
+        };
+
+        IconifyCallback = (_, iconified) =>
+        {
+            if (iconified)
+            {
+                Ui.RaiseWindowMinimized();
             }
         };
 
@@ -569,6 +580,7 @@ internal static unsafe partial class AppHost
         GLFW.SetKeyCallback(MainWindow, KeyCallback);
         GLFW.SetCharCallback(MainWindow, CharCallback);
         GLFW.SetWindowFocusCallback(MainWindow, FocusCallback);
+        GLFW.SetWindowIconifyCallback(MainWindow, IconifyCallback);
         GLFW.SetDropCallback(MainWindow, DropCallback);
         GLFW.SetWindowRefreshCallback(MainWindow, RefreshCallback);
     }

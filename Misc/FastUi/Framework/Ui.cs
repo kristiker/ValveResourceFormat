@@ -800,6 +800,16 @@ internal sealed class Ui
 
     /// <summary>Window actions, set by the host.</summary>
     public IHostWindow Window { get; set; } = null!;
+
+    /// <summary>Whether the window has the keyboard focus, set by the host.</summary>
+    public bool WindowFocused { get; set; } = true;
+
+    /// <summary>Raised when the window is minimized, after which no frames are built until it is restored.</summary>
+    public event Action? WindowMinimized;
+
+    /// <summary>Raises <see cref="WindowMinimized"/>, called by the host.</summary>
+    public void RaiseWindowMinimized() => WindowMinimized?.Invoke();
+
     public float DeltaTime { get; private set; }
     public bool WantsAnotherFrame { get; private set; }
 

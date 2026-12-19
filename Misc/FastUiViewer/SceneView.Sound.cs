@@ -76,7 +76,7 @@ internal abstract partial class SceneView
         }
 
         SoundPlayer.Volume = AppSettings.Volume;
-        SoundPlayer.Suspended = !SoundShown;
+        SoundPlayer.Suspended = !SoundShown || RenderPaused;
         SoundPlayer.Update(camera);
     }
 
@@ -101,6 +101,13 @@ internal abstract partial class SceneView
                 }
             }
         }
+    }
+
+    protected override void OnHidden(RendererContext context)
+    {
+        SoundShown = false;
+        SoundPlayer?.Suspended = true;
+        base.OnHidden(Context ?? context);
     }
 
     private void DisposeSound()

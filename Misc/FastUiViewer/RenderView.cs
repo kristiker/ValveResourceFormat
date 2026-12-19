@@ -39,6 +39,22 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
     private int RenderedVersion;
     private bool Loaded;
 
+    /// <summary>Whether a continuous view stopped while the window is unfocused, written by the UI thread.</summary>
+    private volatile bool Paused;
+
+    /// <summary>Copy of <see cref="Paused"/> for the frame being rendered.</summary>
+    protected bool RenderPaused { get; private set; }
+
+    // Open views, for releasing the memory of those not shown
+    private static readonly List<RenderView> OpenViews = [];
+    private static readonly Lock OpenViewsLock = new();
+
+    private uint LastBuiltFrame;
+    private volatile bool Hidden;
+
+    // Render thread only
+    private bool HiddenTrimmed;
+
     private readonly long CreatedAt = Stopwatch.GetTimestamp();
 
     /// <summary>File name shown on the loading screen until the first frame.</summary>
@@ -64,6 +80,37 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
     protected RenderView(RenderThread thread) : base(thread)
     {
+        lock (OpenViewsLock)
+        {
+            OpenViews.Add(this);
+        }
+    }
+
+    /// <summary>
+    /// Has views not built this frame, such as those of hidden tabs, or every view with <paramref name="all"/> for a
+    /// minimized window, give back their streamed texture mips.
+    /// </summary>
+    public static void HideUnbuilt(Ui ui, bool all = false)
+    {
+        lock (OpenViewsLock)
+        {
+            foreach (var view in OpenViews)
+            {
+                if ((all || view.LastBuiltFrame != ui.FrameNumber) && !view.Hidden)
+                {
+                    view.Hidden = true;
+                    view.Thread.Signal();
+                }
+            }
+        }
+    }
+
+    /// <summary>Frees what a view not shown can load again, on the render thread.</summary>
+    protected virtual void OnHidden(RendererContext context)
+    {
+        var streaming = context.TextureStreaming;
+        streaming.Suspend();
+        streaming.TrimStorage();
     }
 
     public bool IsReady => (DisplayedTexture != 0 || Error != null) && !IsBusy;
@@ -84,6 +131,9 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
     public void Build(Ui ui)
     {
+        LastBuiltFrame = ui.FrameNumber;
+        Hidden = false;
+
         if (Error != null)
         {
             ui.CurrentNode.AlignContent(0.5f);
@@ -161,9 +211,10 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             ui.RequestFrame();
         }
 
+        UpdatePaused(ui);
         TakePublishedFrame(ui);
 
-        if (Continuous)
+        if (Continuous && !Paused)
         {
             // Keep polling for the next frame, which the render thread starts once this one was taken
             ui.RequestFrame();
@@ -228,7 +279,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
         ui.ForcePresent = true;
 
-        if (Continuous)
+        if (Continuous && !Paused)
         {
             Invalidate();
         }
@@ -241,6 +292,22 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
     /// <summary>Renders a new frame each time the UI takes the last one, for scenes that move on their own.</summary>
     protected virtual bool Continuous => false;
+
+    /// <summary>Stops a continuous view while the window is unfocused, rendering one frame that shows it paused.</summary>
+    private void UpdatePaused(Ui ui)
+    {
+        var paused = Continuous && !ui.WindowFocused;
+#if DEBUG
+        // Automation drives an unfocused window
+        paused &= !AutomationClock.IsEnabled;
+#endif
+
+        if (paused != Paused)
+        {
+            Paused = paused;
+            Invalidate();
+        }
+    }
 
     /// <summary>Ctrl+C copies the rendered image, F11 shows the view alone over the screen and Escape leaves that.</summary>
     private void HandleViewKeys(Ui ui, Node node, bool fullscreen)
@@ -450,6 +517,12 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             return;
         }
 
+        if (Hidden && !HiddenTrimmed)
+        {
+            HiddenTrimmed = true;
+            OnHidden(context);
+        }
+
         int version, width, height, target;
         nint releaseFence;
 
@@ -467,6 +540,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             target = 1 - Math.Max(DisplayedIndex, 0);
             releaseFence = ReleaseFences[target];
             ReleaseFences[target] = 0;
+            RenderPaused = Paused;
             Snapshot();
         }
 
@@ -492,6 +566,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 #if DEBUG
         TakeFrameWaiters();
 #endif
+        HiddenTrimmed = false;
         Render(context, buffer);
 
         if (CopyRequested)
@@ -519,6 +594,11 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
     /// <summary>Called by the render thread after the view closed.</summary>
     internal override void Release()
     {
+        lock (OpenViewsLock)
+        {
+            OpenViews.Remove(this);
+        }
+
         if (Loaded && Error == null)
         {
             Unload();

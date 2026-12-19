@@ -95,6 +95,17 @@ internal sealed partial class TextureView : RenderView
     private Vector2 LastMouse;
     private Vector2 ViewSize;
 
+    /// <summary>Seconds a zoom eases from the view shown when it started to <see cref="Position"/> and <see cref="Scale"/>.</summary>
+    private const float ZoomEaseSeconds = 0.4f;
+
+    private float ZoomEaseElapsed = ZoomEaseSeconds;
+    private Vector2 ZoomFromPosition;
+    private float ZoomFromScale;
+
+    /// <summary>Position and scale on screen, partway to the targets while a zoom eases.</summary>
+    private Vector2 ShownPosition;
+    private float ShownScale = 1;
+
     // Render thread copies
     private Vector2 RenderPosition;
     private float RenderScale;
@@ -330,6 +341,7 @@ internal sealed partial class TextureView : RenderView
 
     private void ResetZoom()
     {
+        StartZoomEase();
         Fitted = true;
         Fit();
         Invalidate();
@@ -407,6 +419,35 @@ internal sealed partial class TextureView : RenderView
         Position = Vector2.Round(((size * Scale) - ViewSize) / 2);
     }
 
+    /// <summary>Eases the next change of the targets from the view shown now.</summary>
+    private void StartZoomEase()
+    {
+        ZoomFromPosition = ShownPosition;
+        ZoomFromScale = ShownScale;
+        ZoomEaseElapsed = 0;
+    }
+
+    /// <summary>Stops a zoom where it is shown, for input that moves the image directly.</summary>
+    private void StopZoomEase()
+    {
+        Position = ShownPosition;
+        Scale = ShownScale;
+        ZoomEaseElapsed = ZoomEaseSeconds;
+    }
+
+    /// <summary>Advances an easing zoom and updates the shown view; returns whether it still eases.</summary>
+    private bool UpdateShownView(float deltaTime)
+    {
+        var easing = ZoomEaseElapsed < ZoomEaseSeconds;
+        ZoomEaseElapsed = MathF.Min(ZoomEaseElapsed + deltaTime, ZoomEaseSeconds);
+
+        // easeOutQuint
+        var t = 1 - MathF.Pow(1 - (ZoomEaseElapsed / ZoomEaseSeconds), 5);
+        ShownPosition = Vector2.Lerp(ZoomFromPosition, Position, t);
+        ShownScale = float.Lerp(ZoomFromScale, Scale, t);
+        return easing;
+    }
+
     private bool IsZoomedIn => LayoutSize.X * Scale > ViewSize.X || LayoutSize.Y * Scale > ViewSize.Y;
 
     /// <summary>
@@ -469,6 +510,7 @@ internal sealed partial class TextureView : RenderView
 
         if (Dragging && mouse != LastMouse)
         {
+            StopZoomEase();
             Position -= mouse - LastMouse;
             LastMouse = mouse;
             MovedFromOrigin |= !IsZoomedIn;
@@ -493,6 +535,7 @@ internal sealed partial class TextureView : RenderView
             }
             else if (ui.Input.CtrlPressed(UiKey.Zero))
             {
+                StartZoomEase();
                 Fitted = true;
                 changed = true;
             }
@@ -506,6 +549,7 @@ internal sealed partial class TextureView : RenderView
 
         if ((input.GestureZoom != 1 || input.GesturePan != Vector2.Zero) && rect.Contains(input.GestureCenter.X, input.GestureCenter.Y))
         {
+            StopZoomEase();
             var center = input.GestureCenter - new Vector2(rect.X, rect.Y);
             var previous = center - input.GesturePan;
             var scale = Math.Clamp(Scale * input.GestureZoom, MinScale, MaxScale);
@@ -521,6 +565,7 @@ internal sealed partial class TextureView : RenderView
 
         if (wheel != 0)
         {
+            StartZoomEase();
             var scale = Math.Clamp(Scale * MathF.Pow(ZoomStep, wheel), MinScale, MaxScale);
 
             // Keep the image pixel under the cursor in place
@@ -535,6 +580,12 @@ internal sealed partial class TextureView : RenderView
         var unclamped = Position;
         ClampPosition();
         changed |= Position != unclamped;
+
+        if (UpdateShownView(ui.DeltaTime))
+        {
+            ui.RequestFrame();
+            changed = true;
+        }
 
         if (changed)
         {
@@ -604,8 +655,8 @@ internal sealed partial class TextureView : RenderView
 
     protected override void Snapshot()
     {
-        RenderPosition = Position;
-        RenderScale = Scale;
+        RenderPosition = ShownPosition;
+        RenderScale = ShownScale;
         (RenderChannels, RenderSplit) = ChannelOptions[ChannelIndex];
         RenderMip = Mip;
         RenderDepth = DepthIndex;

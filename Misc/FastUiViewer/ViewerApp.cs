@@ -320,6 +320,7 @@ internal sealed partial class ViewerApp : UiApp
     {
         Ui = ui;
         Font = font;
+        ui.WindowMinimized += () => RenderView.HideUnbuilt(ui, all: true);
         SmallFont = new Font(Font.FindSystemFont(), font.PixelSize - (int)MathF.Round(ui.Scale), font.Atlas);
         SmallFont.Prewarm();
         Sidebar.SmallFont = SmallFont;
@@ -428,6 +429,7 @@ internal sealed partial class ViewerApp : UiApp
         }
 
         SceneView.SuspendHiddenSound(ui);
+        RenderView.HideUnbuilt(ui);
 
         BuildStatusBar(ui);
         BuildMenus(ui);

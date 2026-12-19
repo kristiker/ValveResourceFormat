@@ -96,6 +96,7 @@ internal abstract partial class SceneView : RenderView
     protected TextRenderer? Text { get; private set; }
     private UserInput? Input;
     private long LastFrame;
+    private bool WasPaused;
 
     protected SceneView(RenderThread thread, Package? package, string packagePath) : base(thread)
     {
@@ -779,6 +780,14 @@ internal abstract partial class SceneView : RenderView
         var frameTime = MathF.Min((float)Stopwatch.GetElapsedTime(LastFrame, now).TotalSeconds, 0.1f);
         LastFrame = now;
 
+        // Time stands still while paused, and the first frame after resuming does not catch up
+        if (RenderPaused || WasPaused)
+        {
+            frameTime = 0;
+        }
+
+        WasPaused = RenderPaused;
+
         while (Pending.TryDequeue(out var action))
         {
             action();
@@ -891,7 +900,15 @@ internal abstract partial class SceneView : RenderView
 
         AddOverlayText(camera);
         AddDebugText(camera);
-        AddFpsText(camera, frameTime, now);
+        if (RenderPaused)
+        {
+            DrawLowerCornerText(camera, "Paused", new Color32(255, 100, 0));
+        }
+        else
+        {
+            AddFpsText(camera, frameTime, now);
+        }
+
         Text!.Render(camera);
         EndFrameQuery();
         Picker.DispatchResults();
