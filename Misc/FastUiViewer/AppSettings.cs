@@ -15,7 +15,12 @@ internal static class AppSettings
     /// <summary>Folder of the settings file, which an installed copy of the app shares.</summary>
     public static string Folder { get; } = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FastUiViewer");
 
+#if DEBUG
+    // Test runs point this at a copy, so they never change the settings of the installed app
+    private static readonly string FilePath = Environment.GetEnvironmentVariable("FASTUIVIEWER_SETTINGS") ?? Path.Join(Folder, "settings.txt");
+#else
     private static readonly string FilePath = Path.Join(Folder, "settings.txt");
+#endif
 
     private static readonly List<string> Recent = [];
 
