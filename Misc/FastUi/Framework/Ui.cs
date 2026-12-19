@@ -1310,8 +1310,8 @@ internal sealed class Ui
             Input.Take(UiKey.Escape);
         }
 
-        // Ctrl chords also arrive as characters on some layouts
-        if (Input.Typed.Count > 0 && !Input.Ctrl)
+        // Ctrl chords also arrive as characters on some layouts, but AltGr reports Ctrl+Alt for the characters it types
+        if (Input.Typed.Count > 0 && (!Input.Ctrl || Input.Alt))
         {
             Insert(ref text, new string(CollectionsMarshal.AsSpan(Input.Typed)));
             typed = true;
