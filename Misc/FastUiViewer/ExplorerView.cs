@@ -182,6 +182,12 @@ internal sealed class ExplorerView
         }
 
         var list = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(4).ScrollY();
+
+        if (list.Focusable(FocusKind.Keys) && HandleKeys(ui, ListKeys.PageRows(ui, list, RowHeight)))
+        {
+            list.ScrollIntoView(ui.Px(4 + (Selected * RowHeight)), ui.Px(RowHeight));
+        }
+
         var (first, last) = ui.VisibleRows(list, Rows.Count, RowHeight);
 
         using var scope = list.Enter();
@@ -194,6 +200,62 @@ internal sealed class ExplorerView
         }
 
         ui.Node(1, (Rows.Count - last) * RowHeight);
+    }
+
+    /// <summary>
+    /// Keys of the focused list: arrows, Page Up, Page Down, Home and End move the selection, Left folds a group or
+    /// goes to it from a file, Right unfolds a group or goes to its first file, and Enter toggles a group or opens a
+    /// file. Returns true when the selection moved.
+    /// </summary>
+    private bool HandleKeys(Ui ui, int pageRows)
+    {
+        var moved = false;
+
+        foreach (var key in ui.Input.Keys)
+        {
+            if (ListKeys.TryMove(key, Selected, Rows.Count, pageRows, out var target))
+            {
+                moved |= target != Selected;
+                Selected = target;
+                continue;
+            }
+
+            if (Selected < 0)
+            {
+                continue;
+            }
+
+            var row = Rows[Selected];
+            var isHeader = row.File < 0;
+
+            switch (key)
+            {
+                case UiKey.Left when isHeader && row.Group.Expanded:
+                case UiKey.Right when isHeader && !row.Group.Expanded:
+                case UiKey.Enter when isHeader:
+                    // Folding changes only the rows below the header, so the selection stays on it
+                    row.Group.Expanded = !row.Group.Expanded;
+                    CollectRows();
+                    break;
+                case UiKey.Left when !isHeader:
+                    while (Rows[Selected].File >= 0)
+                    {
+                        Selected--;
+                    }
+
+                    moved = true;
+                    break;
+                case UiKey.Right when isHeader && Selected + 1 < Rows.Count && Rows[Selected + 1].File >= 0:
+                    Selected++;
+                    moved = true;
+                    break;
+                case UiKey.Enter when !isHeader:
+                    OpenFile?.Invoke(row.Group.Paths[row.File]);
+                    break;
+            }
+        }
+
+        return moved;
     }
 
     private MenuItem[] MenuItemsFor(Group group, string path)
@@ -315,7 +377,11 @@ internal sealed class ExplorerView
         {
             node.PaddingX(6);
 
-            if (node.OnHover())
+            if (index == Selected)
+            {
+                node.Background(Theme.HoverAccent, 4);
+            }
+            else if (node.OnHover())
             {
                 node.Background(Theme.Border, 4);
             }
