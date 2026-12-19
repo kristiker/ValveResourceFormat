@@ -975,6 +975,7 @@ internal sealed class ViewerApp : UiApp
         {
             return new TextureView(previewThread ?? TakeRenderThread(), FileView.RasterizeSvg(panorama.Data), "TEXTURE")
             {
+                SvgData = panorama.Data,
                 SidebarOnLeft = inTab,
                 HeaderName = headerName,
                 HeaderIcon = headerIcon,

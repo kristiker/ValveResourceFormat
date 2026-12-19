@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using OpenTK.Graphics.OpenGL;
 using SkiaSharp;
 using ValveResourceFormat.CompiledShader;
@@ -16,7 +17,20 @@ internal sealed partial class TextureView
     private const string ImageFilter = "PNG Image\0*.png\0JPG Image\0*.jpg\0\0";
     private const string HdrImageFilter = "EXR Image\0*.exr\0PNG Image\0*.png\0JPG Image\0*.jpg\0\0";
 
+    private static readonly string[] SvgFormatNames = ["SVG (vector)", "PNG", "JPG"];
+    private static readonly int[] PresetLongEdges = [64, 128, 256, 512, 1024, 2048, 4096];
+
     private sealed record SaveRequest(string Path, int Width, int Height);
+
+    /// <summary>Source of a vector image, saved as is or rasterized at a chosen size.</summary>
+    public byte[]? SvgData { get; init; }
+
+    private int SvgFormat;
+    private bool SvgFormatOpen;
+    private int SvgResolution;
+    private bool SvgResolutionOpen;
+    private string[]? SvgResolutionNames;
+    private float[] SvgLongEdges = [];
 
     private volatile SaveRequest? PendingSave;
     private volatile string? SaveStatus;
@@ -29,6 +43,12 @@ internal sealed partial class TextureView
     private void BuildSave(Ui ui)
     {
         using var section = Sidebar.Section(ui, "EXPORT");
+
+        if (SvgData != null)
+        {
+            BuildSvgSave(ui, SvgData);
+            return;
+        }
 
         if (Sidebar.Button(ui, "Save to disk"))
         {
@@ -58,6 +78,100 @@ internal sealed partial class TextureView
         {
             Sidebar.Label(ui, status);
         }
+    }
+
+    /// <summary>Format and resolution choices for a vector image, as Source 2 Viewer's SVG export dialog offers them.</summary>
+    private void BuildSvgSave(Ui ui, byte[] svg)
+    {
+        Sidebar.Dropdown(ui, "Format", SvgFormatNames, ref SvgFormat, ref SvgFormatOpen);
+
+        if (SvgFormat > 0)
+        {
+            SvgResolutionNames ??= ListSvgResolutions(svg);
+            Sidebar.Dropdown(ui, "Resolution", SvgResolutionNames, ref SvgResolution, ref SvgResolutionOpen);
+        }
+
+        if (Sidebar.Button(ui, "Save to disk"))
+        {
+            var name = Path.GetFileNameWithoutExtension(Resource?.FileName) ?? "image";
+            var (filter, extension) = SvgFormat switch
+            {
+                0 => ("SVG (Scalable Vector Graphics)\0*.svg\0\0", "svg"),
+                1 => ("PNG Image\0*.png\0\0", "png"),
+                _ => ("JPG Image\0*.jpg\0\0", "jpg"),
+            };
+
+            if (FileDialog.Save(ui.Window.NativeHandle, name + "." + extension, filter, extension) is { } path)
+            {
+                float? longEdge = SvgFormat == 0 ? null : SvgLongEdges[SvgResolution];
+                Saving = true;
+                SaveStatus = "Saving\u2026";
+                ThreadPool.QueueUserWorkItem(_ => SaveSvg(svg, path, longEdge));
+            }
+        }
+
+        if (SaveStatus is { } status)
+        {
+            Sidebar.Label(ui, status);
+        }
+    }
+
+    /// <summary>The image's own size, then the larger preset sizes keeping its aspect ratio.</summary>
+    private string[] ListSvgResolutions(byte[] svg)
+    {
+        Vector2 size;
+
+        using (var picture = SvgRasterizer.Record(new MemoryStream(svg)))
+        {
+            size = new Vector2(picture.CullRect.Width, picture.CullRect.Height);
+        }
+
+        var nativeLongEdge = MathF.Max(size.X, size.Y);
+        var names = new List<string> { string.Create(CultureInfo.InvariantCulture, $"Original ({(int)size.X} x {(int)size.Y})") };
+        var edges = new List<float> { nativeLongEdge };
+
+        foreach (var preset in PresetLongEdges)
+        {
+            if (preset <= nativeLongEdge)
+            {
+                continue;
+            }
+
+            var scaled = size * (preset / nativeLongEdge);
+            names.Add(string.Create(CultureInfo.InvariantCulture, $"{(int)scaled.X} x {(int)scaled.Y}"));
+            edges.Add(preset);
+        }
+
+        SvgLongEdges = [.. edges];
+        return [.. names];
+    }
+
+    private void SaveSvg(byte[] svg, string path, float? longEdge)
+    {
+        try
+        {
+            if (longEdge == null)
+            {
+                File.WriteAllBytes(path, svg);
+            }
+            else
+            {
+                using var bitmap = FileView.RasterizeSvg(svg, longEdge);
+                using var stream = File.Create(path);
+                using var pixmap = bitmap.PeekPixels();
+                var format = Path.GetExtension(path).Equals(".jpg", StringComparison.OrdinalIgnoreCase) ? SKEncodedImageFormat.Jpeg : SKEncodedImageFormat.Png;
+                pixmap.Encode(stream, format, 100);
+            }
+
+            SaveStatus = "Saved " + Path.GetFileName(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            SaveStatus = "Save failed: " + e.Message;
+        }
+
+        Saving = false;
+        Thread.WakeUi();
     }
 
     /// <summary>Draws a requested save offscreen and reads it back, on the render thread, encoding on the thread pool.</summary>

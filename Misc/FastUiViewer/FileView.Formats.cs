@@ -312,7 +312,11 @@ internal sealed partial class FileView
         return SKBitmap.Decode(codec, info) ?? throw new InvalidDataException("Failed to decode image");
     }
 
-    internal static SKBitmap RasterizeSvg(byte[] bytes)
+    /// <summary>Draws an SVG for viewing, scaled up when small so it stays sharp when fitted to the view.</summary>
+    internal static SKBitmap RasterizeSvg(byte[] bytes) => RasterizeSvg(bytes, longEdge: null);
+
+    /// <summary>Draws an SVG with its long edge at <paramref name="longEdge"/> pixels, or for null at the viewing size.</summary>
+    internal static SKBitmap RasterizeSvg(byte[] bytes, float? longEdge)
     {
         SKPicture picture;
 
@@ -328,15 +332,20 @@ internal sealed partial class FileView
         using (picture)
         {
             var bounds = picture.CullRect;
-            var longEdge = MathF.Max(bounds.Width, bounds.Height);
+            var sourceLongEdge = MathF.Max(bounds.Width, bounds.Height);
 
-            if (longEdge <= 0)
+            if (sourceLongEdge <= 0)
             {
                 throw new InvalidDataException("SVG has no size");
             }
 
-            // Small icons are scaled up so they stay sharp when fitted to the view
-            var scale = MathF.Max(1, MinSvgSize / longEdge);
+            var scale = MathF.Max(1, MinSvgSize / sourceLongEdge);
+
+            if (longEdge is { } edge)
+            {
+                scale = edge / sourceLongEdge;
+            }
+
             var bitmap = new SKBitmap(new SKImageInfo((int)MathF.Ceiling(bounds.Width * scale), (int)MathF.Ceiling(bounds.Height * scale), SKColorType.Bgra8888, SKAlphaType.Premul));
 
             using var canvas = new SKCanvas(bitmap);
