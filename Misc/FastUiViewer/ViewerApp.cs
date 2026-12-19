@@ -121,11 +121,15 @@ internal sealed class ViewerApp : UiApp
     [
         new("Open", "Ctrl+O"),
         MenuItem.Separator,
+        new("Install app"),
         new("Create VPK"),
         new("Create VPK from folder"),
         new("Edit VPK"),
         MenuItem.Separator,
         new("Open welcome screen"),
+#if DEBUG
+        new("Validate shaders"),
+#endif
         new("Close all tabs", "Ctrl+Q"),
         new("Exit"),
     ];
@@ -332,37 +336,11 @@ internal sealed class ViewerApp : UiApp
 
     private void BuildMenus(Ui ui)
     {
-        switch (FileMenu.Build(ui, FileMenuItems, FileMenuButton))
+        var pickedFile = FileMenu.Build(ui, FileMenuItems, FileMenuButton);
+
+        if (pickedFile >= 0 && FileMenuItems[pickedFile].Label is { } fileItem)
         {
-            case 0:
-                ShowOpenDialog(ui);
-                break;
-            case 2:
-                CreatePackageEditor(null);
-                break;
-            case 3:
-                if (FileDialog.PickFolders(ui.Window.NativeHandle, "Choose which folder to pack into a VPK", multiple: false) is [var folder])
-                {
-                    CreatePackageEditor(folder);
-                }
-
-                break;
-            case 4:
-                if (FileDialog.OpenPackage(ui.Window.NativeHandle) is { } packagePath)
-                {
-                    OpenPackageEditor(packagePath, Tabs.Count);
-                }
-
-                break;
-            case 6:
-                ShowWelcome();
-                break;
-            case 7:
-                CloseTabs(1, Tabs.Count);
-                break;
-            case 8:
-                ui.Window.Close();
-                break;
+            HandleFileMenu(ui, fileItem);
         }
 
         var index = TabMenuIndex;
@@ -372,6 +350,50 @@ internal sealed class ViewerApp : UiApp
         if (picked >= 0 && items[picked].Label is { } label)
         {
             HandleTabMenu(ui, label, index);
+        }
+    }
+
+    private void HandleFileMenu(Ui ui, string label)
+    {
+        switch (label)
+        {
+            case "Open":
+                ShowOpenDialog(ui);
+                break;
+            case "Install app":
+                InstallApp();
+                break;
+            case "Create VPK":
+                CreatePackageEditor(null);
+                break;
+            case "Create VPK from folder":
+                if (FileDialog.PickFolders(ui.Window.NativeHandle, "Choose which folder to pack into a VPK", multiple: false) is [var folder])
+                {
+                    CreatePackageEditor(folder);
+                }
+
+                break;
+            case "Edit VPK":
+                if (FileDialog.OpenPackage(ui.Window.NativeHandle) is { } packagePath)
+                {
+                    OpenPackageEditor(packagePath, Tabs.Count);
+                }
+
+                break;
+            case "Open welcome screen":
+                ShowWelcome();
+                break;
+#if DEBUG
+            case "Validate shaders":
+                ValidateShaders();
+                break;
+#endif
+            case "Close all tabs":
+                CloseTabs(1, Tabs.Count);
+                break;
+            case "Exit":
+                ui.Window.Close();
+                break;
         }
     }
 
@@ -566,6 +588,45 @@ internal sealed class ViewerApp : UiApp
             OpenFromDisk(path);
         }
     }
+
+    /// <summary>Installs or registers the app, then restarts into the installed copy or reports the registration.</summary>
+    private void InstallApp()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            if (AppInstaller.Install())
+            {
+                Process.Start(new ProcessStartInfo(AppInstaller.InstallPath) { UseShellExecute = false })?.Dispose();
+                Ui!.Window.Close();
+                return;
+            }
+
+            MessageDialog.Info("Registered .vpk file association as well as \"vpk:\" protocol link handling.", "File association registered");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            MessageDialog.Error("Install failed: " + e.Message, "Install app");
+        }
+    }
+
+#if DEBUG
+    /// <summary>Compiles every renderer shader on a render thread of its own, logging to the console.</summary>
+    private void ValidateShaders()
+    {
+        SelectedTab = 0;
+        var validation = new ShaderValidation(StartRenderThread(), line =>
+        {
+            PendingConsoleLines.Enqueue(line);
+            Wake();
+        });
+        validation.Start();
+    }
+#endif
 
     private void ShowWelcome() => ShowTab(static tab => tab.IsWelcome, static () => new Tab("Welcome", "WelcomeScreen", isExtensionIcon: false) { IsWelcome = true });
 

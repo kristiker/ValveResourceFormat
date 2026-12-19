@@ -11,7 +11,10 @@ internal static class AppSettings
 {
     private const int MaxRecentFiles = 20;
 
-    private static readonly string FilePath = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FastUiViewer", "settings.txt");
+    /// <summary>Folder of the settings file, which an installed copy of the app shares.</summary>
+    public static string Folder { get; } = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FastUiViewer");
+
+    private static readonly string FilePath = Path.Join(Folder, "settings.txt");
 
     private static readonly List<string> Recent = [];
 

@@ -15,7 +15,7 @@ internal static class AboutView
         ("Discord", DiscordUrl),
     ];
 
-    private static readonly string Version = typeof(ValveResourceFormat.Resource).Assembly
+    public static readonly string Version = typeof(ValveResourceFormat.Resource).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
 
     public static void Build(Ui ui)
