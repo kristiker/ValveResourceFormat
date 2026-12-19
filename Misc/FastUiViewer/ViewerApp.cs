@@ -822,7 +822,7 @@ internal sealed partial class ViewerApp : UiApp
         Action<string> log = exitWhenDone ? Console.WriteLine : line => Log.Info(nameof(ShaderValidation), line);
         var validation = new ShaderValidation(StartRenderThread(), log)
         {
-            Finished = exitWhenDone ? () => ExitRequested = true : null,
+            Finished = exitWhenDone ? RequestExit : null,
         };
         validation.Start();
     }
@@ -830,6 +830,13 @@ internal sealed partial class ViewerApp : UiApp
     /// <summary>Set by the validate_shaders argument to run the validation and exit, as Source 2 Viewer does.</summary>
     private bool ValidateShadersOnStart;
     private volatile bool ExitRequested;
+
+    /// <summary>Closes the app at the next build, from any thread.</summary>
+    private void RequestExit()
+    {
+        ExitRequested = true;
+        Wake();
+    }
 #endif
 
     /// <summary>Badges the taskbar button with the game the selected tab's file comes from, as Source 2 Viewer does.</summary>

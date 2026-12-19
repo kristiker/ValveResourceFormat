@@ -1054,7 +1054,7 @@ internal sealed partial class ViewerApp
 
     private JsonObject Quit()
     {
-        ExitRequested = true;
+        RequestExit();
         return Reply(new JsonObject { ["closing"] = true });
     }
 }
