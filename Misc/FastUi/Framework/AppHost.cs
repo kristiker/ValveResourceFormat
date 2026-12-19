@@ -12,7 +12,8 @@ namespace FastUi;
 /// </summary>
 internal static unsafe partial class AppHost
 {
-    private const float BaseFontSize = 14;
+    // Segoe UI 10 pt at 96 DPI, as Source 2 Viewer's forms
+    private const float BaseFontSize = 40f / 3;
 
     private static readonly long StartTimestamp = Stopwatch.GetTimestamp();
     private static readonly List<(string Stage, double Milliseconds)> Timeline = [];

@@ -65,7 +65,7 @@ internal static class Sidebar
 #if DEBUG
         ControlProbe.EnterSection(title);
 #endif
-        ui.SetFont(BodyFont);
+        ui.SetFont(SmallFont);
         ui.Text(title).Absolute(left: 8, top: -9).PaddingX(4).Background(background ?? Theme.AppMiddle).TextColor(Theme.Contrast);
         return scope;
     }
@@ -90,7 +90,7 @@ internal static class Sidebar
     public static NodeScope LabeledRow(Ui ui, string label)
     {
         var row = ui.Node().ExpandWidth().Height(ControlHeight).Gap(8).AlignContentY(0.5f).Enter();
-        ui.SetFont(BodyFont);
+        ui.SetFont(SmallFont);
 #if DEBUG
         ControlProbe.LabelRow(label);
 #endif
@@ -227,7 +227,7 @@ internal static class Sidebar
         }
 
         open = false;
-        ui.SetFont(BodyFont);
+        ui.SetFont(SmallFont);
 
         using (ui.Node().ExpandWidth().Height(ControlHeight).PaddingX(8).AlignContentY(0.5f).Background(Theme.AppSoft, 4).Border(Theme.Border, 1, 4).Enter())
         {
@@ -248,7 +248,7 @@ internal static class Sidebar
     {
         const float MaxListHeight = 420;
 
-        ui.SetFont(BodyFont);
+        ui.SetFont(SmallFont);
 
         var field = ui.Node().Width(width).Height(ControlHeight).PaddingX(8).AlignContentY(0.5f).Background(Theme.AppSoft, 4);
         field.Border(open ? Theme.Accent : Theme.Border, 1, 4);
@@ -519,7 +519,7 @@ internal static class Sidebar
             box.Background(Theme.AppSoft, 3).Border(enabled && row.OnHover() ? Theme.ContrastSoft : Theme.Border, 1, 3);
         }
 
-        ui.SetFont(BodyFont);
+        ui.SetFont(SmallFont);
         ui.Text(label).TextColor(enabled ? Theme.Contrast : Theme.ContrastSoft);
         return changed;
     }
@@ -688,7 +688,7 @@ internal static class Sidebar
         {
             button.Border(Theme.Border, 1, 4);
             using var disabledScope = button.Enter();
-            ui.SetFont(BodyFont);
+            ui.SetFont(SmallFont);
             ui.Text(text).TextColor(Theme.ContrastSoft);
             return false;
         }
@@ -697,7 +697,7 @@ internal static class Sidebar
         clicked |= button.OnActivate();
 
         using var scope = button.Enter();
-        ui.SetFont(BodyFont);
+        ui.SetFont(SmallFont);
         ui.Text(text).TextColor(Theme.Contrast);
         return clicked;
     }
@@ -708,7 +708,7 @@ internal static class Sidebar
     /// <summary>A text field for a number; returns true when the text changed.</summary>
     public static bool NumberField(Ui ui, ref string text, Size width)
     {
-        ui.SetFont(BodyFont);
+        ui.SetFont(SmallFont);
         var field = ui.Node().Width(width).Height(ControlHeight).PaddingX(6).AlignContentY(0.5f).Clip().Background(Theme.AppSoft, 4).Border(Theme.Border, 1, 4);
         return ui.TextField(field, ref text, string.Empty, Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out _);
     }

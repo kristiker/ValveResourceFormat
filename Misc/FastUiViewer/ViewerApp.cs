@@ -331,7 +331,8 @@ internal sealed partial class ViewerApp : UiApp
         Ui = ui;
         Font = font;
         ui.WindowMinimized += () => RenderView.HideUnbuilt(ui, all: true);
-        SmallFont = new Font(Font.FindSystemFont(), font.PixelSize - (int)MathF.Round(ui.Scale), font.Atlas);
+        // 9 pt, as Source 2 Viewer's controls panel
+        SmallFont = new Font(Font.FindSystemFont(), (int)MathF.Round(12 * ui.Scale), font.Atlas);
         SmallFont.Prewarm();
         Sidebar.SmallFont = SmallFont;
         Sidebar.BodyFont = font;
