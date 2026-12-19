@@ -195,6 +195,33 @@ public static class GLEnvironment
     }
 
     /// <summary>
+    /// Sleeps until the driver has finished linking <paramref name="program"/>, when it links on its own threads.
+    /// </summary>
+    /// <remarks>
+    /// Asking for the link status blocks inside the driver, and on NVIDIA that also blocks other contexts in the
+    /// share group, so a UI drawn on a shared context could not present for the whole link.
+    /// </remarks>
+    internal static void WaitForProgramLink(int program)
+    {
+        if (ParallelShaderCompileSupport == ParallelShaderCompileType.None)
+        {
+            return;
+        }
+
+        while (true)
+        {
+            GL.GetProgram(program, (GetProgramParameterName)All.CompletionStatusKhr, out var completed);
+
+            if (completed != 0)
+            {
+                return;
+            }
+
+            Thread.Sleep(1);
+        }
+    }
+
+    /// <summary>
     /// Queries the free dedicated video memory in bytes, or <see cref="long.MaxValue"/> when the driver has no query for it.
     /// </summary>
     public static unsafe long GetAvailableVideoMemory()
