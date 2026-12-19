@@ -39,14 +39,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
     private sealed class RangeControl(string name, float min, float max, float value)
     {
         public string Name { get; } = name;
-        public float Min { get; } = min;
-        public float Max { get; } = max;
-        public float Slider = max > min ? (value - min) / (max - min) : 0;
-        public string ValueText = value.ToString("0.##", CultureInfo.InvariantCulture);
-
-        public float Value => Min + (Slider * (Max - Min));
-
-        public void UpdateText() => ValueText = Value.ToString("0.##", CultureInfo.InvariantCulture);
+        public RangeValue Range { get; } = new(min, max, value);
     }
 
     /// <summary>A body group with more than one choice, shown as a dropdown of its choices.</summary>
@@ -477,13 +470,12 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
             using var id = ui.PushId(i);
             var control = controls[i];
 
-            if (!Sidebar.SliderContinuous(ui, control.Name, control.ValueText, ref control.Slider))
+            if (!control.Range.Build(ui, control.Name))
             {
                 continue;
             }
 
-            control.UpdateText();
-            var value = control.Value;
+            var value = control.Range.Value;
 
             if (flex)
             {

@@ -67,8 +67,7 @@ internal sealed partial class ModelView
                 return;
             }
 
-            Slider = MathUtils.Saturate(MathUtils.Remap(value, known.Min, known.Max));
-            UpdateText();
+            Ranged = new RangeValue(MathF.Min(known.Min, value), MathF.Max(known.Max, value), value, known.IsWholeNumber);
         }
 
         public string Name { get; }
@@ -76,26 +75,12 @@ internal sealed partial class ModelView
         public string[] Options { get; } = [];
         public int Selected;
         public bool Open;
-        public float Slider;
 
-        /// <summary>The value shown beside the slider, or the text of the number field.</summary>
+        /// <summary>Slider and number field of a continuous range.</summary>
+        public RangeValue? Ranged { get; }
+
+        /// <summary>The text of the number field when the range is not known.</summary>
         public string Text;
-
-        public float SliderValue
-        {
-            get
-            {
-                var range = Range!.Value;
-                var value = float.Lerp(range.Min, range.Max, Slider);
-                return range.IsWholeNumber ? MathF.Round(value) : value;
-            }
-        }
-
-        public void UpdateText()
-        {
-            var format = Range!.Value.IsWholeNumber ? "0" : "0.##";
-            Text = SliderValue.ToString(format, CultureInfo.InvariantCulture);
-        }
     }
 
     /// <summary>An ID parameter as a dropdown of the IDs the graph compares it with, unset first.</summary>
@@ -383,13 +368,12 @@ internal sealed partial class ModelView
             return true;
         }
 
-        if (!Sidebar.SliderContinuous(ui, control.Name, control.Text, ref control.Slider))
+        if (!control.Ranged!.Build(ui, control.Name))
         {
             return false;
         }
 
-        control.UpdateText();
-        value = control.SliderValue;
+        value = control.Ranged.Value;
         return true;
     }
 

@@ -281,7 +281,12 @@ internal static class Sidebar
             ui.Text(valueText).TextColor(Theme.Contrast);
         }
 
-        var slider = ui.Node().ExpandWidth().Height(18);
+        return SliderBar(ui, ui.Node().ExpandWidth().Height(18), ref value);
+    }
+
+    /// <summary>The track and thumb of a slider over 0 to 1 in <paramref name="slider"/>; returns true while dragged.</summary>
+    public static bool SliderBar(Ui ui, Node slider, ref float value)
+    {
         var dragged = slider.OnDrag(out _) && slider.Rect.Width > 0;
 
         if (dragged)
