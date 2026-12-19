@@ -1163,6 +1163,7 @@ internal sealed class ViewerApp : UiApp
                 : static _ => null;
             var file = new FileView(package.Package!, entry, Wake, createViewer)
             {
+                OpenReference = path => OpenPath(package, path),
                 CreateImageViewer = bitmap => CreateImageViewer(bitmap, null),
                 CreateNavViewer = nav => CreateNavViewer(nav, package.Package, package.Path, inTab: true),
             };

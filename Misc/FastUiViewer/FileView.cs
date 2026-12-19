@@ -41,6 +41,9 @@ internal sealed partial class FileView : IDisposable
     /// <summary>Read, and showing its viewer's first frame if it has a viewer.</summary>
     public bool IsReady => Done && (Error != null || (TriedViewer && (Viewer == null || Viewer.IsReady)));
 
+    /// <summary>Opens a file the resource refers to by its path, from the References tab.</summary>
+    public Action<string>? OpenReference { get; init; }
+
     /// <summary>Viewer for the resource type, created on the GL thread once the resource is read.</summary>
     public IResourceViewer? Viewer { get; set; }
 
@@ -158,7 +161,7 @@ internal sealed partial class FileView : IDisposable
 
             if (block is ResourceExtRefList references)
             {
-                Tabs.Add(new ContentTab("References", () => new TextLines(ReferencesText(references))));
+                Tabs.Add(new ContentTab("References", null) { Viewer = new ReferenceTree(references) { OpenFile = OpenReference } });
                 continue;
             }
 
@@ -254,18 +257,6 @@ internal sealed partial class FileView : IDisposable
         }
 
         return new TextLines(builder.ToString());
-    }
-
-    private static string ReferencesText(ResourceExtRefList references)
-    {
-        var builder = new StringBuilder();
-
-        foreach (var reference in references.ResourceRefInfoList)
-        {
-            builder.Append(CultureInfo.InvariantCulture, $"{reference.Id:X16}  {reference.Name}").AppendLine();
-        }
-
-        return builder.ToString();
     }
 
     public void Build(Ui ui)
