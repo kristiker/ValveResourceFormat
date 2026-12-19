@@ -769,6 +769,25 @@ internal sealed class ViewerApp : UiApp
         if (package.Package!.FindEntry(compiled) is { } entry)
         {
             OpenEntry(package, entry);
+            return;
+        }
+
+        // Look in the other packages and folders of the game, as resources load their dependencies
+        using var loader = new GameFileLoader(package.Package, package.Path);
+        var (pathOnDisk, foundPackage, foundEntry) = loader.FindFile(compiled, logNotFound: false);
+
+        if (pathOnDisk != null)
+        {
+            OpenFromDisk(pathOnDisk);
+        }
+        else if (foundPackage is not null and not NestedPackage && foundEntry != null)
+        {
+            var packagePath = foundPackage.FileName + (foundPackage.IsDirVPK ? "_dir.vpk" : ".vpk");
+            OpenFromDisk(VpkLink.Create([packagePath, foundEntry.GetFullPath()]));
+        }
+        else
+        {
+            ConsoleLines.Add("File not found: " + compiled);
         }
     }
 
