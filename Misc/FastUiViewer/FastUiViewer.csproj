@@ -16,6 +16,7 @@
     <EmbeddedResource Include="../../GUI/Icons/**/*.svg" Exclude="../../GUI/Icons/**/*_light.svg" LogicalName="Icons/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../GUI/Icons/AssetTypes/aliases.txt" LogicalName="Icons/AssetTypes/aliases.txt" />
     <EmbeddedResource Include="../../GUI/Utils/industrial_sunset_puresky.vtex_c" LogicalName="default_cubemap.vtex_c" />
+    <EmbeddedResource Include="../../THIRD_PARTY_NOTICES.txt" LogicalName="THIRD_PARTY_NOTICES.txt" />
   </ItemGroup>
 
   <ItemGroup>

@@ -18,8 +18,19 @@ internal static class AboutView
     public static readonly string Version = typeof(ValveResourceFormat.Resource).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
 
-    public static void Build(Ui ui)
+    /// <summary>The third-party license notices shipped with the app.</summary>
+    public static string ReadLicenses()
     {
+        using var stream = typeof(AboutView).Assembly.GetManifestResourceStream("THIRD_PARTY_NOTICES.txt")!;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>Builds the page; returns true when Licenses was clicked.</summary>
+    public static bool Build(Ui ui)
+    {
+        var licenses = false;
+
         using var pane = ui.Node().Expand().FlowDir(Axis.Y).AlignContent(0.5f).Gap(10).Enter();
         ui.DrawBackground(Theme.AppSoft);
 
@@ -45,12 +56,16 @@ internal static class AboutView
             {
                 ui.Window.SetClipboard(Version);
             }
+
+            licenses = Sidebar.Button(ui, "Licenses");
         }
 
         ui.SetFont(Sidebar.SmallFont);
         ui.Text("This is open-source software under the MIT license.").MarginTop(12).TextColor(Theme.ContrastSoft);
         ui.Text("This project is not affiliated with Valve Corporation.").TextColor(Theme.ContrastSoft);
         ui.Text("Source is a trademark and/or registered trademark of Valve Corporation.").TextColor(Theme.ContrastSoft);
+
+        return licenses;
     }
 
     public static void OpenUrl(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
