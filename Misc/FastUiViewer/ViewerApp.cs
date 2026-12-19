@@ -200,7 +200,6 @@ internal sealed partial class ViewerApp : UiApp
     private readonly List<Log.Line> ConsoleLines = [];
 
     /// <summary>Console lines there were when the console was last built, to follow lines added since.</summary>
-    private int ConsoleRowsShown;
 
     /// <summary>Work handed from other threads to run on the UI thread on the next build.</summary>
     private readonly ConcurrentQueue<Action> PendingActions = new();
@@ -574,7 +573,6 @@ internal sealed partial class ViewerApp : UiApp
                 break;
             case "Clear console":
                 ConsoleLines.Clear();
-                ConsoleRowsShown = 0;
                 break;
         }
     }
@@ -1929,14 +1927,12 @@ internal sealed partial class ViewerApp : UiApp
         var scroll = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(Padding).ScrollY();
         var rowCount = HeaderRows + ConsoleLines.Count;
 
-        // Follow new lines while scrolled to the end, as a terminal does
-        var shownBottom = ui.Px(Padding + (RowHeight * (HeaderRows + ConsoleRowsShown))) - scroll.Rect.Height;
-        if (rowCount > HeaderRows + ConsoleRowsShown && scroll.ScrollOffset >= shownBottom - ui.Px(RowHeight))
+        // Follow new lines while at the end: scrolling up stops it, scrolling back down resumes it. The end is
+        // the last layout's, so lines added since then do not count as scrolling up
+        if (scroll.IsScrolledToEnd)
         {
-            scroll.ScrollIntoView(ui.Px(Padding + (RowHeight * (rowCount - 1))), ui.Px(RowHeight + Padding));
+            scroll.ScrollToEnd();
         }
-
-        ConsoleRowsShown = ConsoleLines.Count;
 
         using var scope = scroll.Enter();
         ui.SetFont(CodeView.Font);

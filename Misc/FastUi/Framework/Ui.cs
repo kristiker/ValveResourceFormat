@@ -320,6 +320,9 @@ internal sealed class Box
     public float ScrollTarget;
     public float ContentHeight;
 
+    /// <summary>Jumps to <see cref="ScrollTarget"/> at the next scroll update instead of easing there.</summary>
+    public bool SnapScroll;
+
     /// <summary>Start and end of the running scroll ease, and seconds into it.</summary>
     public float ScrollFrom;
     public float ScrollTo;
@@ -414,6 +417,16 @@ internal readonly struct Node(Ui ui, Box box)
     public RectI Rect => box.Rect;
 
     public float ScrollOffset => box.ScrollY;
+
+    /// <summary>Whether the scroll target is at the end of the content, as of the last layout.</summary>
+    public bool IsScrolledToEnd => box.ScrollTarget >= box.ContentHeight - box.Rect.Height - 1;
+
+    /// <summary>Shows the end of the content after this frame's layout without easing, as a log follows new lines.</summary>
+    public void ScrollToEnd()
+    {
+        box.ScrollTarget = float.MaxValue;
+        box.SnapScroll = true;
+    }
 
     public NodeScope Enter() => ui.Enter(box);
 
@@ -2108,7 +2121,8 @@ internal sealed class Ui
 
             var maxScroll = Math.Max(0, box.ContentHeight - box.Rect.Height);
             box.ScrollTarget = Math.Clamp(box.ScrollTarget, 0, maxScroll);
-            EaseScroll(box, box == preciseScrolled);
+            EaseScroll(box, box == preciseScrolled || box.SnapScroll);
+            box.SnapScroll = false;
 
             var emphasized = box.Key == ScrollbarKey || box.Key == DraggedScrollbarKey;
             box.ScrollbarHover = Approach(box.ScrollbarHover, emphasized ? 1 : 0, 18f, 0.01f);
