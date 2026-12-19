@@ -82,6 +82,9 @@ internal abstract class SceneView : RenderView
 
     protected Scene Scene => Renderer.Scene;
 
+    /// <summary>Text drawn in the scene, such as bone names.</summary>
+    protected TextRenderer TextRenderer => Text!;
+
     protected override bool Continuous => true;
 
     /// <summary>Adds the resource's nodes to <see cref="Scene"/>, on the render thread.</summary>
@@ -122,6 +125,11 @@ internal abstract class SceneView : RenderView
     {
         Input!.SaveCameraForTransition();
         Input.Camera.SetFromTransformMatrix(transform);
+    }
+
+    /// <summary>Advances state the renderer does not update itself, on the render thread before the scene updates.</summary>
+    protected virtual void UpdateScene(float frameTime)
+    {
     }
 
     /// <summary>Publishes per frame state to the sidebar, on the render thread after each frame.</summary>
@@ -440,6 +448,7 @@ internal abstract class SceneView : RenderView
             Timestep = frameTime,
         };
 
+        UpdateScene(frameTime);
         Renderer.Update(updateContext);
 
         input.LateUpdate(camera);

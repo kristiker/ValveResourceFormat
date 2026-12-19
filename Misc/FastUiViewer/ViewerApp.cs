@@ -690,6 +690,7 @@ internal sealed class ViewerApp : UiApp
             ResourceType.Material => new MaterialView(TakeRenderThread(), vpk, path, resource),
             ResourceType.PhysicsCollisionMesh when resource.DataBlock is PhysAggregateData physics => new PhysicsView(TakeRenderThread(), vpk, path, physics, resource.FileName!),
             ResourceType.WorldNode when resource.DataBlock is WorldNode node => new WorldNodeView(TakeRenderThread(), vpk, path, node, resource.ExternalReferences),
+            ResourceType.NmClip or ResourceType.NmSkeleton => new AnimationView(TakeRenderThread(), vpk, path, resource),
             ResourceType.SmartProp when resource.DataBlock is SmartProp smartProp => new SmartPropView(TakeRenderThread(), vpk, path, smartProp),
             ResourceType.World or ResourceType.Map => new WorldView(TakeRenderThread(), vpk, path, resource),
             _ => null,
