@@ -264,6 +264,9 @@ internal sealed partial class FileView : IDisposable
         return new TextLines(builder.ToString());
     }
 
+    private static readonly string[] StructColumns = ["Name", "Id", "Version", "DiskCrc", "UserVersion", "DiskSize", "Alignment", "BaseStructId", "Flags", "Fields"];
+    private static readonly string[] EnumColumns = ["Name", "Id", "Version", "DiskCrc", "UserVersion", "Values"];
+
     /// <summary>Tables of the structs and enums an introspection manifest describes, as Source 2 Viewer shows them.</summary>
     private void AddIntrospectionTabs(ResourceIntrospectionManifest manifest)
     {
@@ -280,7 +283,7 @@ internal sealed partial class FileView : IDisposable
 
     private static string IntrospectionStructsText(ResourceIntrospectionManifest manifest)
     {
-        var rows = new List<string[]> { new[] { "Name", "Id", "Version", "DiskCrc", "UserVersion", "DiskSize", "Alignment", "BaseStructId", "Flags", "Fields" } };
+        var rows = new List<string[]> { StructColumns };
 
         foreach (var item in manifest.ReferencedStructs)
         {
@@ -303,7 +306,7 @@ internal sealed partial class FileView : IDisposable
 
     private static string IntrospectionEnumsText(ResourceIntrospectionManifest manifest)
     {
-        var rows = new List<string[]> { new[] { "Name", "Id", "Version", "DiskCrc", "UserVersion", "Values" } };
+        var rows = new List<string[]> { EnumColumns };
 
         foreach (var item in manifest.ReferencedEnums)
         {
