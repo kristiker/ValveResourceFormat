@@ -99,8 +99,17 @@ internal sealed class AnimationView(RenderThread thread, Package? package, strin
 
     protected override void OnFrameRendered()
     {
-        CycleFrames = Controller?.ActiveAnimation?.CycleFrames ?? 0;
-        CurrentFrame = Controller?.Frame ?? 0;
+        var cycleFrames = Controller?.ActiveAnimation?.CycleFrames ?? 0;
+        var frame = Controller?.Frame ?? 0;
+
+        if (cycleFrames == CycleFrames && frame == CurrentFrame)
+        {
+            return;
+        }
+
+        CycleFrames = cycleFrames;
+        CurrentFrame = frame;
+        Thread.WakeUi();
     }
 
     protected override void BuildSceneSidebar(Ui ui)

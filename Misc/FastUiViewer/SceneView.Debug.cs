@@ -292,14 +292,28 @@ internal abstract partial class SceneView
         Renderer.PerfStats.Timings.Capture = perf == PerfDisplay.Timings;
         Renderer.PerfStats.Allocations.Capture = perf == PerfDisplay.Allocations;
         Renderer.PerfStats.MarkFrameBegin();
-        HasVoxelVisibility = Scene.VoxelVisibility != null;
-        HasPhysicsWorld = !Renderer.EntitySystem.PhysicsWorld.IsEmpty;
+
+        var hasVoxelVisibility = Scene.VoxelVisibility != null;
+        var hasPhysicsWorld = !Renderer.EntitySystem.PhysicsWorld.IsEmpty;
+
+        if (hasVoxelVisibility != HasVoxelVisibility || hasPhysicsWorld != HasPhysicsWorld)
+        {
+            HasVoxelVisibility = hasVoxelVisibility;
+            HasPhysicsWorld = hasPhysicsWorld;
+            Thread.WakeUi();
+        }
     }
 
     private void ApplyCubemapColors()
     {
         var mode = CubemapsMode ? CubemapColors : EnvMapDebugColorsMode.Off;
-        HasCubemapEntities = Renderer.Scenes.Any(static scene => scene.LightingInfo.EnvMaps.Exists(static envMap => envMap.EntityData != null));
+        var hasCubemapEntities = Renderer.Scenes.Any(static scene => scene.LightingInfo.EnvMaps.Exists(static envMap => envMap.EntityData != null));
+
+        if (hasCubemapEntities != HasCubemapEntities)
+        {
+            HasCubemapEntities = hasCubemapEntities;
+            Thread.WakeUi();
+        }
 
         foreach (var scene in Renderer.Scenes)
         {

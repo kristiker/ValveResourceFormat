@@ -677,10 +677,19 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
             return;
         }
 
-        CycleFrames = controller.ActiveAnimation?.CycleFrames ?? 0;
-        CurrentFrame = controller.Frame;
-
         var active = controller.ActiveAnimation;
-        AdditiveAvailable = active is not null && (active is not ClipAnimation || active.IsAdditive);
+        var cycleFrames = active?.CycleFrames ?? 0;
+        var frame = controller.Frame;
+        var additiveAvailable = active is not null && (active is not ClipAnimation || active.IsAdditive);
+
+        if (cycleFrames == CycleFrames && frame == CurrentFrame && additiveAvailable == AdditiveAvailable)
+        {
+            return;
+        }
+
+        CycleFrames = cycleFrames;
+        CurrentFrame = frame;
+        AdditiveAvailable = additiveAvailable;
+        Thread.WakeUi();
     }
 }

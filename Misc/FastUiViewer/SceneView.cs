@@ -169,7 +169,10 @@ internal abstract partial class SceneView : RenderView
     {
     }
 
-    /// <summary>Publishes per frame state to the sidebar, on the render thread after each frame.</summary>
+    /// <summary>
+    /// Publishes per frame state to the sidebar, on the render thread after each frame, waking the UI with
+    /// <see cref="RenderThread.WakeUi"/> when it changed, as new frames alone do not build the UI.
+    /// </summary>
     protected virtual void OnFrameRendered()
     {
     }
@@ -937,7 +940,14 @@ internal abstract partial class SceneView : RenderView
         BeforeInputTick(input);
         input.Tick(frameTime, RenderKeys, RenderMouseDelta, camera);
 
-        WantsMouseLook = input.WalkMode || input.MouseLook;
+        var wantsMouseLook = input.WalkMode || input.MouseLook;
+
+        if (wantsMouseLook != WantsMouseLook)
+        {
+            // The UI captures the cursor while building
+            WantsMouseLook = wantsMouseLook;
+            Thread.WakeUi();
+        }
 
         if (input.WalkMode != WalkingFlag)
         {
@@ -950,6 +960,7 @@ internal abstract partial class SceneView : RenderView
             }
 
             OnWalkModeChanged(Walking);
+            Thread.WakeUi();
         }
 
         // The camera and input keep real time, the simulation may follow the automation clock

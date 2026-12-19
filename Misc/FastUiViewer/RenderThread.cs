@@ -64,7 +64,7 @@ internal sealed unsafe class RenderThread : IDisposable
     /// <summary>Wakes the thread to render views that changed.</summary>
     public void Signal() => Work.Set();
 
-    /// <summary>Wakes the UI thread to show a finished frame.</summary>
+    /// <summary>Builds the UI again, for state a view published.</summary>
     public void WakeUi() => WakeUiAction();
 
     private void Run()

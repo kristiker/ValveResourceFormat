@@ -14,9 +14,10 @@ namespace FastUi;
 /// It re-renders only after <see cref="Invalidate"/> or a size change, so an idle view costs nothing.
 /// </summary>
 /// <remarks>
-/// Two output buffers alternate: the UI shows the last finished one while the next renders. Each finished frame
-/// carries a fence the UI context waits on before sampling, and the UI hands back a fence for the buffer it stops
-/// showing, which the renderer waits on before drawing into it again.
+/// Two output buffers alternate: the UI shows the last finished one while the next renders. The render thread
+/// publishes a frame once the GPU completed it, so the UI never waits on the GPU, and the UI hands back a fence for
+/// the buffer it stops showing, which the renderer waits on before drawing into it again. A frame shown in place of
+/// the last one presents without building the UI, see <see cref="LiveTexture"/>.
 /// </remarks>
 internal abstract unsafe partial class RenderView : RenderClient, IResourceViewer
 {
@@ -31,9 +32,9 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
     // Written by the render thread under Sync; -1 when no finished frame is waiting
     private int PublishedIndex = -1;
-    private nint PublishedFence;
     private int DisplayedIndex = -1;
-    private uint DisplayedTexture;
+
+    private readonly ViewTexture ShownFrame;
 
     // Render thread only
     private int RenderedVersion;
@@ -78,8 +79,18 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         }
     }
 
+    /// <summary>The frame the UI shows, switched to each newly finished one between builds.</summary>
+    private sealed class ViewTexture(RenderView view) : LiveTexture
+    {
+        public override bool TakeImage() => view.TakePublishedFrame();
+
+        public void Show(uint texture) => Handle = texture;
+    }
+
     protected RenderView(RenderThread thread) : base(thread)
     {
+        ShownFrame = new ViewTexture(this);
+
         lock (OpenViewsLock)
         {
             OpenViews.Add(this);
@@ -113,7 +124,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         streaming.TrimStorage();
     }
 
-    public bool IsReady => (DisplayedTexture != 0 || Error != null) && !IsBusy;
+    public bool IsReady => (ShownFrame.Handle != 0 || Error != null) && !IsBusy;
 
     /// <summary>Corner radius of the viewport in logical pixels.</summary>
     private const float ViewportRadius = 6;
@@ -145,8 +156,13 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         using var row = rowNode.Enter();
         var fullscreen = FullscreenView == this;
 
+        UpdatePaused(ui);
+
+        // The host takes frames only for views on screen, so take the first one and those finished while hidden
+        TakePublishedFrame();
+
         // The loading screen takes the whole tab, without the controls of a scene not there yet
-        var loading = DisplayedTexture == 0;
+        var loading = ShownFrame.Handle == 0;
         var chrome = !fullscreen && !loading;
         var sidebar = chrome && HasRoomForSidebar(ui, rowNode.Rect.Width);
 
@@ -216,50 +232,23 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             ui.RequestFrame();
         }
 
-        UpdatePaused(ui);
-        TakePublishedFrame(ui);
-
-        if (Continuous && !Paused)
-        {
-            // Keep polling for the next frame, which the render thread starts once this one was taken
-            ui.RequestFrame();
-        }
-
-        if (loading)
-        {
-            // The first frame may have arrived after the loading screen was built, so it shows on the next build
-            ui.RequestFrame();
-        }
-        else if (DisplayedTexture != 0)
+        if (!loading)
         {
             // Rounded like the group boxes beside it, square when it fills the screen
             var radius = fullscreen ? 0 : ViewportRadius;
-            node.Texture(DisplayedTexture, new Vector4(0, 0, 1, 1), opaque: true, radius: radius);
+            node.Texture(ShownFrame, new Vector4(0, 0, 1, 1), opaque: true, radius: radius);
         }
     }
 
-    /// <summary>
-    /// Switches to a newly finished frame once the GPU completed it, polling each frame until then, so a slow
-    /// render never holds back the UI on the CPU or GPU.
-    /// </summary>
-    private void TakePublishedFrame(Ui ui)
+    /// <summary>Switches to a newly finished frame, on the UI thread. Returns whether there was one.</summary>
+    private bool TakePublishedFrame()
     {
         lock (Sync)
         {
             if (PublishedIndex < 0)
             {
-                return;
+                return false;
             }
-
-            var status = Gl.ClientWaitSync(PublishedFence, 0, 0);
-
-            if (status == Gl.TIMEOUT_EXPIRED)
-            {
-                ui.RequestFrame();
-                return;
-            }
-
-            Gl.DeleteSync(PublishedFence);
 
             if (DisplayedIndex >= 0)
             {
@@ -267,22 +256,18 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
                 ReleaseFences[DisplayedIndex] = Gl.FenceSync(Gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
                 Gl.Flush();
             }
-
-            if (DisplayedIndex < 0)
+            else
             {
                 RenderThread.Log("view opened to first frame shown", CreatedAt);
             }
 
             DisplayedIndex = PublishedIndex;
-            DisplayedTexture = (uint)Buffers[PublishedIndex]!.Color!.Handle;
+            ShownFrame.Show((uint)Buffers[PublishedIndex]!.Color!.Handle);
             PublishedIndex = -1;
-            PublishedFence = 0;
 #if DEBUG
             ReleaseShownWaiters();
 #endif
         }
-
-        ui.ForcePresent = true;
 
         if (Continuous && !Paused)
         {
@@ -293,6 +278,8 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             // Render changes that arrived while this frame waited to be taken
             Thread.Signal();
         }
+
+        return true;
     }
 
     /// <summary>Renders a new frame each time the UI takes the last one, for scenes that move on their own.</summary>
@@ -623,20 +610,32 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             CopyToClipboard(buffer);
         }
 
+        // Waiting here rather than on the UI thread costs no overlap, as the next frame starts once the UI took this one
         var fence = GL.FenceSync(SyncCondition.SyncGpuCommandsComplete, WaitSyncFlags.None);
-        GL.Flush();
+        GL.ClientWaitSync(fence, ClientWaitSyncFlags.SyncFlushCommandsBit, long.MaxValue);
+        GL.DeleteSync(fence);
+        bool shown;
 
         lock (Sync)
         {
             PublishedIndex = target;
-            PublishedFence = fence;
+            shown = DisplayedIndex >= 0;
 #if DEBUG
             PublishFrameWaiters();
 #endif
         }
 
         RenderedVersion = version;
-        Thread.WakeUi();
+
+        // The first frame replaces the loading screen, which takes a build
+        if (shown)
+        {
+            AppHost.WakeToPresent();
+        }
+        else
+        {
+            Thread.WakeUi();
+        }
     }
 
     /// <summary>Called by the render thread after the view closed.</summary>
@@ -663,11 +662,6 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             {
                 GL.DeleteSync(fence);
             }
-        }
-
-        if (PublishedFence != 0)
-        {
-            GL.DeleteSync(PublishedFence);
         }
     }
 
