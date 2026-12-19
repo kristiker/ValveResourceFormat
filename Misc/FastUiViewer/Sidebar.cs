@@ -73,12 +73,9 @@ internal static class Sidebar
 #endif
     }
 
-    /// <summary>Share of the line the label column of <see cref="LabeledRow"/> takes, in percent.</summary>
-    private const float LabelPercent = 40;
-
     /// <summary>
-    /// Starts a line with <paramref name="label"/> in a fixed width column on the left, clipped when longer; the
-    /// control built in the returned scope fills the rest of the line.
+    /// Starts a line with <paramref name="label"/> on the left at its own width; the control built in the returned
+    /// scope fills the rest of the line.
     /// </summary>
     public static NodeScope LabeledRow(Ui ui, string label)
     {
@@ -88,10 +85,7 @@ internal static class Sidebar
         ControlProbe.LabelRow(label);
 #endif
 
-        using (ui.Node().Width(Size.Percent(LabelPercent)).AlignContentY(0.5f).Clip().Enter())
-        {
-            ui.Text(label).TextColor(Theme.ContrastSoft);
-        }
+        ui.Text(label).TextColor(Theme.ContrastSoft);
 
         return row;
     }
