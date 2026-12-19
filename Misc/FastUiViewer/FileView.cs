@@ -201,8 +201,18 @@ internal sealed partial class FileView : IDisposable
                 Tabs.Add(new ContentTab("Reconstructed vpost", () => new TextLines(postProcessing.ToValvePostProcessing())));
                 break;
             case ResourceType.Texture:
-                Tabs.Add(new ContentTab("Reconstructed vtex", () => new TextLines(new TextureExtract(resource).ToValveTexture())));
+            {
+                var textureExtract = new TextureExtract(resource);
+                Tabs.Add(new ContentTab("Reconstructed vtex", () => new TextLines(textureExtract.ToValveTexture())));
+
+                // Sprite sheets also reconstruct the mks that lists their frames
+                if (textureExtract.TryGetMksData(out _, out var mks))
+                {
+                    Tabs.Add(new ContentTab("Reconstructed mks", () => new TextLines(mks)));
+                }
+
                 break;
+            }
             case ResourceType.Panorama when resource.DataBlock is Panorama { Images.Count: > 0 } panorama:
                 Tabs.Insert(0, PanoramaImagesTab(panorama));
                 SelectedTab++;
