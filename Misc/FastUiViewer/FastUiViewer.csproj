@@ -9,6 +9,8 @@
     <!-- XDocument parses the icon SVGs; without this the URL resolver links the whole HTTP stack -->
     <XmlResolverIsNetworkingEnabledByDefault>false</XmlResolverIsNetworkingEnabledByDefault>
     <IsAotCompatible>true</IsAotCompatible>
+    <!-- SharpGLTF's unknown extension nodes serialize through reflection-based JsonNode APIs, and its assembly summaries count too -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2026;IL2104;IL3053</WarningsNotAsErrors>
     <RootNamespace>FastUi</RootNamespace>
     <ApplicationIcon>../Icons/source2viewer.ico</ApplicationIcon>
   </PropertyGroup>
