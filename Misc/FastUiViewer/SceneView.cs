@@ -623,6 +623,8 @@ internal abstract partial class SceneView : RenderView
             scene.Initialize();
         }
 
+        // The player collides with the map's physics, and walking without it falls through the floor
+        Input.PhysicsWorld = Renderer.EntitySystem.PhysicsWorld;
         PlaceCamera(Input.Camera);
         Input.SetMoveSpeedRange(SceneBounds().Size.MaxComponent());
         Renderer.Camera.CopyFrom(Input.Camera);
