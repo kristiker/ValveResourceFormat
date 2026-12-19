@@ -18,7 +18,7 @@ namespace FastUi;
 /// <summary>
 /// Source 2 Viewer on FastUi: custom title bar, tab strip and status bar around package and console tabs.
 /// </summary>
-internal sealed class ViewerApp : UiApp
+internal sealed partial class ViewerApp : UiApp
 {
     private const string DefaultPackage = @"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\pak01_dir.vpk";
 
@@ -264,6 +264,11 @@ internal sealed class ViewerApp : UiApp
                 ValidateShadersOnStart = true;
                 continue;
             }
+
+            if (ParseAutomationArgument(args[i]))
+            {
+                continue;
+            }
 #endif
 
             if (args[i] == "--grid")
@@ -318,8 +323,18 @@ internal sealed class ViewerApp : UiApp
         Sidebar.SmallFont = SmallFont;
         Sidebar.BodyFont = font;
         Theme.Apply(Theme.WantsLight(AppSettings.Theme));
-        Ipc.Listen(OpenForwarded);
-        UpdateCheck.StartIfDue(Wake);
+#if DEBUG
+        // An automated window opens what it is told to, so files the user opens go to another window
+        if (AutomationPort != 0)
+        {
+            StartAutomation();
+        }
+        else
+#endif
+        {
+            Ipc.Listen(OpenForwarded);
+            UpdateCheck.StartIfDue(Wake);
+        }
         Icons = new IconSet(font.Atlas);
         Icons.SetLight(Theme.IsLight);
         Sidebar.Icons = Icons;

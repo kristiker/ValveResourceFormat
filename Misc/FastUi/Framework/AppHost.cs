@@ -62,6 +62,10 @@ internal static unsafe partial class AppHost
     private static string? ScreenshotPath;
     private static Recorder? Recorder;
 
+    // A capture asked for while the app runs, saved with the next presented frame
+    private static string? CapturePath;
+    private static TaskCompletionSource? CaptureDone;
+
     // GLFW keeps raw pointers to these, so they must stay rooted
     private static GLFWCallbacks.CursorPosCallback? CursorPosCallback;
     private static GLFWCallbacks.MouseButtonCallback? MouseButtonCallback;
@@ -615,8 +619,19 @@ internal static unsafe partial class AppHost
     }
 
     /// <summary>Builds the UI and presents only when the draw data changed. Returns true when another frame is wanted.</summary>
+    /// <summary>Saves the next frame of the window as an image; call on the UI thread.</summary>
+    public static Task CaptureWindow(string path)
+    {
+        CapturePath = path;
+        CaptureDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        GLFW.PostEmptyEvent();
+        return CaptureDone.Task;
+    }
+
     private static bool RunFrame(bool force)
     {
+        force |= CapturePath != null;
+
         GLFW.GetFramebufferSize(MainWindow, out var width, out var height);
         if (width == 0 || height == 0)
         {
@@ -654,6 +669,13 @@ internal static unsafe partial class AppHost
             {
                 Screenshot.Save(ScreenshotPath, width, height);
                 Console.WriteLine($"Saved {ScreenshotPath}");
+            }
+
+            if (CapturePath != null)
+            {
+                Screenshot.Save(CapturePath, width, height);
+                CapturePath = null;
+                CaptureDone!.SetResult();
             }
 
             GLFW.SwapBuffers(MainWindow);
