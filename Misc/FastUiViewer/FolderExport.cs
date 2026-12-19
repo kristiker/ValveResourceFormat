@@ -169,6 +169,7 @@ internal sealed class FolderExport : IDisposable
         try
         {
             using var fileLoader = new GameFileLoader(Package, PackagePath, new ConsoleLogger(nameof(GameFileLoader)));
+            AppSettings.ApplyGameSearchPaths(fileLoader);
 
             if (Decompile)
             {

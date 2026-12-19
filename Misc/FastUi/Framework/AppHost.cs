@@ -242,7 +242,11 @@ internal static unsafe class AppHost
             }
 
             wantsFrame = RunFrame(force: false);
+            TrackRestoredBounds();
         }
+
+        TrackRestoredBounds();
+        App.SaveWindowPlacement(RestoredBounds, GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Maximized));
 
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{FrameCount} frames built, {PresentCount} presented, last present {LastFrameMicroseconds:0} us CPU"));
         GLFW.Terminate();
@@ -276,6 +280,37 @@ internal static unsafe class AppHost
 
         recorder.Finish(holdSeconds: 1);
         recorder.Dispose();
+    }
+
+    /// <summary>Whether the title bar area of a saved window position is on a connected monitor, so it can be dragged.</summary>
+    private static bool IsOnAMonitor((int X, int Y, int Width, int Height) bounds)
+    {
+        foreach (var monitor in GLFW.GetMonitors())
+        {
+            GLFW.GetMonitorWorkarea(monitor, out var x, out var y, out var width, out var height);
+
+            if (bounds.X + 64 > x && bounds.X + 64 < x + width && bounds.Y + 8 > y && bounds.Y + 8 < y + height)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Remembers the restored position of the window, which GLFW cannot read while it is maximized.</summary>
+    private static (int X, int Y, int Width, int Height) RestoredBounds;
+
+    private static void TrackRestoredBounds()
+    {
+        if (GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Maximized) || GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Iconified) || ((GlfwHostWindow)Ui.Window).IsFullscreen)
+        {
+            return;
+        }
+
+        GLFW.GetWindowPos(MainWindow, out var x, out var y);
+        GLFW.GetWindowSize(MainWindow, out var width, out var height);
+        RestoredBounds = (x, y, width, height);
     }
 
     private static void WaitUntilReady()
@@ -368,10 +403,23 @@ internal static unsafe class AppHost
             throw new InvalidOperationException("Failed to create an OpenGL 4.6 core window");
         }
 
-        // A borderless window opens at the work area origin, so center it like a decorated one
-        GLFW.GetMonitorWorkarea(GLFW.GetPrimaryMonitor(), out var areaX, out var areaY, out var areaWidth, out var areaHeight);
-        GLFW.GetWindowSize(MainWindow, out var width, out var height);
-        GLFW.SetWindowPos(MainWindow, areaX + ((areaWidth - width) / 2), areaY + ((areaHeight - height) / 2));
+        if (App.WindowBounds is { } bounds && IsOnAMonitor(bounds))
+        {
+            GLFW.SetWindowPos(MainWindow, bounds.X, bounds.Y);
+            GLFW.SetWindowSize(MainWindow, bounds.Width, bounds.Height);
+        }
+        else
+        {
+            // A borderless window opens at the work area origin, so center it like a decorated one
+            GLFW.GetMonitorWorkarea(GLFW.GetPrimaryMonitor(), out var areaX, out var areaY, out var areaWidth, out var areaHeight);
+            GLFW.GetWindowSize(MainWindow, out var width, out var height);
+            GLFW.SetWindowPos(MainWindow, areaX + ((areaWidth - width) / 2), areaY + ((areaHeight - height) / 2));
+        }
+
+        if (App.WindowMaximized)
+        {
+            GLFW.MaximizeWindow(MainWindow);
+        }
 
         GLFW.MakeContextCurrent(MainWindow);
         GLFW.SwapInterval(1);

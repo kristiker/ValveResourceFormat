@@ -1,4 +1,5 @@
 using System.Globalization;
+using ValveResourceFormat.IO;
 using ValveResourceFormat.Utils;
 
 namespace FastUi;
@@ -36,6 +37,70 @@ internal static class AppSettings
     public static float ViewmodelFieldOfView { get; set; } = 64;
     public static float MouseSensitivity { get; set; } = 4;
     public static float Volume { get; set; } = 0.5f;
+
+    /// <summary>0 follows the system, 1 is light and 2 is dark, as in Source 2 Viewer.</summary>
+    public static int Theme { get; set; }
+
+    /// <summary>Whether packages list their files as a grid of thumbnails rather than rows.</summary>
+    public static bool PackageGridView { get; set; }
+
+    /// <summary>Thumbnail size step of the package grid.</summary>
+    public static int PackageGridSize { get; set; } = 1;
+
+    /// <summary>Folders last used to open and to save files, for the file dialogs to start in.</summary>
+    public static string OpenDirectory { get; set; } = string.Empty;
+    public static string SaveDirectory { get; set; } = string.Empty;
+
+    /// <summary>Position and size of the restored window, in screen pixels, or zero size before the first save.</summary>
+    public static (int X, int Y, int Width, int Height) WindowBounds { get; set; }
+    public static bool WindowMaximized { get; set; }
+
+    private static readonly List<string> SearchPaths = [];
+
+    /// <summary>Folders, packages and gameinfo.gi files searched for files a resource refers to.</summary>
+    public static IReadOnlyList<string> GameSearchPaths => SearchPaths;
+
+    public static void AddGameSearchPath(string path)
+    {
+        if (!SearchPaths.Contains(path))
+        {
+            SearchPaths.Add(path);
+            Save();
+        }
+    }
+
+    public static void RemoveGameSearchPath(string path)
+    {
+        SearchPaths.Remove(path);
+        Save();
+    }
+
+    /// <summary>Adds the game search paths to a loader, gameinfo.gi files with the paths they list.</summary>
+    public static void ApplyGameSearchPaths(GameFileLoader loader)
+    {
+        foreach (var path in SearchPaths)
+        {
+            try
+            {
+                if (path.EndsWith("gameinfo.gi", StringComparison.OrdinalIgnoreCase))
+                {
+                    loader.FindAndLoadSearchPaths(path);
+                }
+                else if (path.EndsWith(".vpk", StringComparison.OrdinalIgnoreCase))
+                {
+                    loader.AddPackageToSearch(path);
+                }
+                else
+                {
+                    loader.AddDiskPathToSearch(path);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                Console.Error.WriteLine($"Failed to add search path {path}: {e.Message}");
+            }
+        }
+    }
 
     /// <summary>Most recently opened first.</summary>
     public static IReadOnlyList<string> RecentFiles => Recent;
@@ -152,6 +217,14 @@ internal static class AppSettings
         {
             case "recent": Recent.Add(value); break;
             case "bookmark": Bookmarks.Add(value); break;
+            case "search_path": SearchPaths.Add(value); break;
+            case "theme" when ValueParsing.TryParseInt(value, out var theme): Theme = Math.Clamp(theme, 0, 2); break;
+            case "grid_view": PackageGridView = ValueParsing.ParseBool(value, PackageGridView); break;
+            case "grid_size" when ValueParsing.TryParseInt(value, out var gridSize): PackageGridSize = Math.Max(0, gridSize); break;
+            case "open_dir": OpenDirectory = value; break;
+            case "save_dir": SaveDirectory = value; break;
+            case "window_maximized": WindowMaximized = ValueParsing.ParseBool(value, WindowMaximized); break;
+            case "window": WindowBounds = ParseBounds(value); break;
             case "camera": AddCameraLine(value); break;
             case "explorer_on_start": OpenExplorerOnStart = ValueParsing.ParseBool(value, OpenExplorerOnStart); break;
             case "quick_preview": QuickFilePreview = ValueParsing.ParseBool(value, QuickFilePreview); break;
@@ -168,6 +241,23 @@ internal static class AppSettings
             case "mouse_sensitivity": MouseSensitivity = Math.Clamp(ValueParsing.ParseFloat(value, MouseSensitivity), 0, 8); break;
             case "volume": Volume = Math.Clamp(ValueParsing.ParseFloat(value, Volume), 0, 1); break;
         }
+    }
+
+    // A window line is "x y width height"
+    private static (int, int, int, int) ParseBounds(string value)
+    {
+        var parts = value.Split(' ');
+
+        if (parts.Length == 4
+            && ValueParsing.TryParseInt(parts[0], out var x)
+            && ValueParsing.TryParseInt(parts[1], out var y)
+            && ValueParsing.TryParseInt(parts[2], out var width)
+            && ValueParsing.TryParseInt(parts[3], out var height))
+        {
+            return (x, y, width, height);
+        }
+
+        return default;
     }
 
     // A camera line is "x y z pitch yaw|name"
@@ -231,7 +321,21 @@ internal static class AppSettings
             string.Create(CultureInfo.InvariantCulture, $"viewmodel_fov={ViewmodelFieldOfView}"),
             string.Create(CultureInfo.InvariantCulture, $"mouse_sensitivity={MouseSensitivity}"),
             string.Create(CultureInfo.InvariantCulture, $"volume={Volume}"),
+            string.Create(CultureInfo.InvariantCulture, $"theme={Theme}"),
+            "grid_view=" + Flag(PackageGridView),
+            string.Create(CultureInfo.InvariantCulture, $"grid_size={PackageGridSize}"),
+            "open_dir=" + OpenDirectory,
+            "save_dir=" + SaveDirectory,
+            "window_maximized=" + Flag(WindowMaximized),
         };
+
+        if (WindowBounds.Width > 0)
+        {
+            var (x, y, width, height) = WindowBounds;
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"window={x} {y} {width} {height}"));
+        }
+
+        lines.AddRange(SearchPaths.Select(static path => "search_path=" + path));
 
         lines.AddRange(Recent.Select(static path => "recent=" + path));
         lines.AddRange(Bookmarks.Select(static path => "bookmark=" + path));

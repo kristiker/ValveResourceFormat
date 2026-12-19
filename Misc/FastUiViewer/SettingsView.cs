@@ -1,4 +1,5 @@
 using System.Globalization;
+using ValveResourceFormat.IO;
 
 namespace FastUi;
 
@@ -51,6 +52,8 @@ internal sealed class SettingsView
     private int TextureSize = Math.Max(0, Array.IndexOf(TextureSizes, AppSettings.MaxTextureSize));
     private int ShadowQuality = Math.Max(0, Array.IndexOf(ShadowResolutions, AppSettings.ShadowResolution));
     private int Samples = Math.Max(0, Array.IndexOf(SampleOptions, AppSettings.AntiAliasingSamples));
+    private static readonly string[] ThemeNames = ["System", "Light", "Dark"];
+    private bool ThemeOpen;
     private bool TextureSizeOpen;
     private bool ShadowQualityOpen;
     private bool SamplesOpen;
@@ -61,6 +64,19 @@ internal sealed class SettingsView
         ui.DrawBackground(Theme.AppSoft);
 
         using var column = ui.Node().Width(440).ExpandHeight().FlowDir(Axis.Y).PaddingY(12).PaddingRight(20).Gap(14).ScrollY().Enter();
+
+        using (Sidebar.Section(ui, "APPEARANCE"))
+        {
+            var theme = AppSettings.Theme;
+
+            if (Sidebar.Dropdown(ui, "Theme", ThemeNames, ref theme, ref ThemeOpen))
+            {
+                AppSettings.Theme = theme;
+                AppSettings.Save();
+                Theme.Apply(Theme.WantsLight(theme));
+                Sidebar.Icons.SetLight(Theme.IsLight);
+            }
+        }
 
         using (Sidebar.Section(ui, "EXPLORER"))
         {
@@ -132,6 +148,8 @@ internal sealed class SettingsView
             VolumeSlider.Build(ui);
         }
 
+        BuildGameSearchPaths(ui);
+
         using (Sidebar.Section(ui, "RECENT FILES"))
         {
             if (Sidebar.Button(ui, "Clear recent files"))
@@ -140,6 +158,64 @@ internal sealed class SettingsView
             }
         }
     }
+
+    /// <summary>Folders, packages and gameinfo.gi files searched for referenced files, as in Source 2 Viewer's settings.</summary>
+    private void BuildGameSearchPaths(Ui ui)
+    {
+        using var section = Sidebar.Section(ui, "GAME CONTENT SEARCH PATHS");
+        var paths = AppSettings.GameSearchPaths;
+
+        for (var i = 0; i < paths.Count; i++)
+        {
+            using var id = ui.PushId(i);
+            var selected = i == SelectedSearchPath;
+            var row = ui.Node().ExpandWidth().Height(Sidebar.ControlHeight).PaddingX(6).AlignContentY(0.5f).Clip();
+
+            if (selected)
+            {
+                row.Background(Theme.HoverAccent, 4);
+            }
+            else if (row.OnHover())
+            {
+                row.Background(Theme.Border, 4);
+            }
+
+            if (row.OnClick())
+            {
+                SelectedSearchPath = i;
+            }
+
+            using var scope = row.Enter();
+            ui.Text(paths[i]).TextColor(selected ? Theme.Contrast : Theme.ContrastSoft);
+        }
+
+        using (Sidebar.ButtonRow(ui))
+        {
+            if (Sidebar.Button(ui, "Add .vpk or gameinfo.gi") && FileDialog.OpenSearchPath(ui.Window.NativeHandle) is { } file)
+            {
+                // A chunk of a split package stands for its directory file
+                if (PackageFileNames.TryGetArchiveChunkDirectoryFile(file, out var directoryFile))
+                {
+                    file = directoryFile;
+                }
+
+                AppSettings.AddGameSearchPath(file);
+            }
+
+            if (Sidebar.Button(ui, "Add folder") && FileDialog.PickFolders(ui.Window.NativeHandle, "Choose a folder to search", multiple: false) is [var folder])
+            {
+                AppSettings.AddGameSearchPath(folder);
+            }
+
+            if (SelectedSearchPath < paths.Count && Sidebar.Button(ui, "Remove"))
+            {
+                AppSettings.RemoveGameSearchPath(paths[SelectedSearchPath]);
+                SelectedSearchPath = int.MaxValue;
+            }
+        }
+    }
+
+    private int SelectedSearchPath = int.MaxValue;
 
     private static void Toggle(Ui ui, string label, bool value, Action<bool> set)
     {

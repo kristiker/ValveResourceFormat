@@ -217,6 +217,21 @@ internal sealed class ViewerApp : UiApp
 
     public override string Title => "Source 2 Viewer";
     public override uint ClearColor => Theme.App;
+
+    public override (int X, int Y, int Width, int Height)? WindowBounds => AppSettings.WindowBounds.Width > 0 ? AppSettings.WindowBounds : null;
+
+    public override bool WindowMaximized => AppSettings.WindowMaximized;
+
+    public override void SaveWindowPlacement((int X, int Y, int Width, int Height) bounds, bool maximized)
+    {
+        if (bounds.Width > 0)
+        {
+            AppSettings.WindowBounds = bounds;
+        }
+
+        AppSettings.WindowMaximized = maximized;
+        AppSettings.Save();
+    }
     public override bool CustomTitleBar => true;
     public override bool IsReady => Tabs.TrueForAll(static tab => IsTabReady(tab));
 
@@ -238,6 +253,14 @@ internal sealed class ViewerApp : UiApp
 
         for (var i = 0; i < args.Count; i++)
         {
+#if DEBUG
+            if (i == 0 && args[i] == "validate_shaders")
+            {
+                ValidateShadersOnStart = true;
+                continue;
+            }
+#endif
+
             if (args[i] == "--grid")
             {
                 StartInGrid = true;
@@ -289,7 +312,9 @@ internal sealed class ViewerApp : UiApp
         SmallFont.Prewarm();
         Sidebar.SmallFont = SmallFont;
         Sidebar.BodyFont = font;
+        Theme.Apply(Theme.WantsLight(AppSettings.Theme));
         Icons = new IconSet(font.Atlas);
+        Icons.SetLight(Theme.IsLight);
         Sidebar.Icons = Icons;
         CodeView.SetFontSize(AppSettings.TextViewerFontSize, ui.Scale, font.Atlas);
         Icons.Register("CaptionMinimize", MinimizeSvg);
@@ -313,7 +338,21 @@ internal sealed class ViewerApp : UiApp
         {
             MessageDialog.Owner = ui.Window.NativeHandle;
             ui.Window.SetVerticalSync(AppSettings.VerticalSync);
+
+#if DEBUG
+            if (ValidateShadersOnStart)
+            {
+                ValidateShaders(exitWhenDone: true);
+            }
+#endif
         }
+
+#if DEBUG
+        if (ExitRequested)
+        {
+            ui.Window.Close();
+        }
+#endif
 
         ui.SetFont(Font);
         ui.SetTextColor(Theme.Contrast);
@@ -598,20 +637,25 @@ internal sealed class ViewerApp : UiApp
     }
 
     /// <summary>Opens a tab to export the files of a folder and its subfolders.</summary>
-    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The export view owns the export and disposes it with its tab")]
     private void ExportFolder(PackageTree package, PackageFolder folder, bool decompile)
     {
         var entries = new List<PackageEntry>();
-        CollectFiles(folder, entries);
+        folder.CollectFiles(entries);
+        var name = folder.Parent == null ? Path.GetFileName(package.Path) : folder.FullPath;
+        ExportEntries(package, entries, name, decompile);
+    }
 
+    /// <summary>Opens an export tab for files of a package, which asks for the folder to save them to.</summary>
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The export view owns the export and disposes it with its tab")]
+    private void ExportEntries(PackageTree package, List<PackageEntry> entries, string name, bool decompile)
+    {
         if (entries.Count == 0)
         {
-            ConsoleLines.Add("There are no files to export in " + folder.FullPath);
+            ConsoleLines.Add("There are no files to export in " + name);
             SelectedTab = 0;
             return;
         }
 
-        var name = folder.Parent == null ? Path.GetFileName(package.Path) : folder.FullPath;
         var verb = decompile ? "Decompile & export" : "Export";
         var title = string.Create(CultureInfo.InvariantCulture, $"{verb} {name} ({entries.Count} files)");
         var export = new FolderExport(package.Package!, package.Path, entries, decompile, Wake);
@@ -622,16 +666,6 @@ internal sealed class ViewerApp : UiApp
 
         Tabs.Add(new Tab(verb, "Export", isExtensionIcon: false) { Export = view });
         SelectedTab = Tabs.Count - 1;
-    }
-
-    private static void CollectFiles(PackageFolder folder, List<PackageEntry> entries)
-    {
-        entries.AddRange(folder.Files);
-
-        foreach (var child in folder.Folders)
-        {
-            CollectFiles(child, entries);
-        }
     }
 
     private void ShowOpenDialog(Ui ui)
@@ -669,16 +703,29 @@ internal sealed class ViewerApp : UiApp
 
 #if DEBUG
     /// <summary>Compiles every renderer shader on a render thread of its own, logging to the console.</summary>
-    private void ValidateShaders()
+    /// <param name="exitWhenDone">Whether to close the app once finished, for the validate_shaders argument.</param>
+    private void ValidateShaders(bool exitWhenDone = false)
     {
         SelectedTab = 0;
         var validation = new ShaderValidation(StartRenderThread(), line =>
         {
+            if (exitWhenDone)
+            {
+                Console.WriteLine(line);
+            }
+
             PendingConsoleLines.Enqueue(line);
             Wake();
-        });
+        })
+        {
+            Finished = exitWhenDone ? () => ExitRequested = true : null,
+        };
         validation.Start();
     }
+
+    /// <summary>Set by the validate_shaders argument to run the validation and exit, as Source 2 Viewer does.</summary>
+    private bool ValidateShadersOnStart;
+    private volatile bool ExitRequested;
 #endif
 
     private void ShowWelcome() => ShowTab(static tab => tab.IsWelcome, static () => new Tab("Welcome", "WelcomeScreen", isExtensionIcon: false) { IsWelcome = true });
@@ -951,7 +998,17 @@ internal sealed class ViewerApp : UiApp
 
     private bool CaptionButton(Ui ui, string icon, float iconSize, uint hoverColor)
     {
-        var button = ui.Node(CaptionButtonWidth, TitleBarHeight).Image(Icon(ui, icon, iconSize));
+        var button = ui.Node(CaptionButtonWidth, TitleBarHeight);
+
+        // The window glyphs are white strokes, tinted to the text colour; other icons keep their colours
+        if (icon.StartsWith("Caption", StringComparison.Ordinal))
+        {
+            button.Image(Icon(ui, icon, iconSize), Theme.Contrast);
+        }
+        else
+        {
+            button.Image(Icon(ui, icon, iconSize));
+        }
 
         if (button.OnHover())
         {
@@ -1060,6 +1117,7 @@ internal sealed class ViewerApp : UiApp
 
         // Look in the other packages and folders of the game, as resources load their dependencies
         using var loader = new GameFileLoader(package.Package, package.Path);
+        AppSettings.ApplyGameSearchPaths(loader);
         var (pathOnDisk, foundPackage, foundEntry) = loader.FindFile(compiled, logNotFound: false);
 
         if (pathOnDisk != null)
@@ -1689,10 +1747,11 @@ internal sealed class ViewerApp : UiApp
     {
         var view = new PackageView(package, Icons, SmallFont)
         {
-            GridMode = StartInGrid,
+            GridMode = StartInGrid || AppSettings.PackageGridView,
             OpenEntry = entry => OpenEntry(package, entry),
             ExportEntry = (entry, decompile) => ExportEntry(package, entry, decompile),
             ExportFolder = (folder, decompile) => ExportFolder(package, folder, decompile),
+            ExportEntries = (entries, name, decompile) => ExportEntries(package, entries, name, decompile),
             OpenEntryWithoutViewer = entry => OpenEntry(package, entry, withViewer: false),
             OpenEntryWithDefaultApp = entry => OpenWithDefaultApp(package, entry),
             ShowAssetInfo = entry => ShowText(entry.GetFileName() + " info", "Info", () => AssetInfo.Describe(package.Path, entry)),

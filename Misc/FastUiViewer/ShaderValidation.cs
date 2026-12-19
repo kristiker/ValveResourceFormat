@@ -9,6 +9,9 @@ internal sealed class ShaderValidation(RenderThread thread, Action<string> log) 
 {
     private bool Done;
 
+    /// <summary>Called on the render thread once every combination was compiled or validation failed.</summary>
+    public Action? Finished { get; init; }
+
     /// <summary>Starts the validation once the render thread picks it up.</summary>
     public void Start() => Thread.Signal();
 
@@ -32,6 +35,7 @@ internal sealed class ShaderValidation(RenderThread thread, Action<string> log) 
         }
 
         Close();
+        Finished?.Invoke();
     }
 
     internal override void Release()

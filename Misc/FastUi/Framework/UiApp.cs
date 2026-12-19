@@ -36,4 +36,15 @@ internal abstract class UiApp
 
     /// <summary>Called when the window is asked to close; returning false keeps it open.</summary>
     public virtual bool CanClose() => true;
+
+    /// <summary>Screen position and size to open the window at, or null to centre it at its default size.</summary>
+    public virtual (int X, int Y, int Width, int Height)? WindowBounds => null;
+
+    /// <summary>Whether the window opens maximized.</summary>
+    public virtual bool WindowMaximized => false;
+
+    /// <summary>Called on exit with where the restored window was and whether it was maximized, to remember them.</summary>
+    public virtual void SaveWindowPlacement((int X, int Y, int Width, int Height) bounds, bool maximized)
+    {
+    }
 }

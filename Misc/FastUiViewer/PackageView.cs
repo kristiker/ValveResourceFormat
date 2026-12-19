@@ -41,9 +41,11 @@ internal sealed partial class PackageView : IDisposable
     private bool RevealSelection;
     private string PathText = string.Empty;
     private PackageFolder SelectedFolder;
-    private int SelectedItem = -1;
-    private ContentMode Mode = ContentMode.List;
-    private int GridSizeIndex = 1;
+    /// <summary>Selected rows of the listing, and the one a Shift click extends the selection from.</summary>
+    private readonly HashSet<FolderItem> Selection = [];
+    private FolderItem? SelectionAnchor;
+    private ContentMode Mode = AppSettings.PackageGridView ? ContentMode.Grid : ContentMode.List;
+    private int GridSizeIndex = Math.Min(AppSettings.PackageGridSize, GridIconSizes.Length - 1);
     private bool DraggingSlider;
     private bool ResetListScroll;
     private float TreeWidth = 300;
@@ -423,7 +425,7 @@ internal sealed partial class PackageView : IDisposable
         SearchResults = null;
         SelectedFolder = folder;
         PathText = folder.Parent == null ? string.Empty : folder.FullPath + "/";
-        SelectedItem = -1;
+        ClearSelection();
         ResetListScroll = true;
 
         for (var parent = folder.Parent; parent != null; parent = parent.Parent)
@@ -458,9 +460,9 @@ internal sealed partial class PackageView : IDisposable
             {
                 ui.SetTextColor(Theme.ContrastSoft);
                 ui.Node(IconSize, 1);
-                ui.Text("Name").ExpandWidth();
-                ui.Text("Size").Width(80).TextAlign(1);
-                ui.Text("Type").Width(110);
+                ColumnHeader(ui, "Name", SortColumn.Name, Size.Expand(), 0);
+                ColumnHeader(ui, "Size", SortColumn.Size, 80, 1);
+                ColumnHeader(ui, "Type", SortColumn.Type, 110, 0);
             }
 
             ui.Node(Size.Expand(), 1).Background(Theme.Border);
@@ -573,6 +575,8 @@ internal sealed partial class PackageView : IDisposable
         {
             Mode = mode;
             ResetListScroll = true;
+            AppSettings.PackageGridView = mode == ContentMode.Grid;
+            AppSettings.Save();
         }
 
         using var scope = radio.Enter();
@@ -615,6 +619,9 @@ internal sealed partial class PackageView : IDisposable
             {
                 GridSizeIndex = index;
                 Mode = ContentMode.Grid;
+                AppSettings.PackageGridView = true;
+                AppSettings.PackageGridSize = index;
+                AppSettings.Save();
             }
         }
 
@@ -704,13 +711,64 @@ internal sealed partial class PackageView : IDisposable
         ui.Node(size, size).Image(image);
     }
 
+    private void ClearSelection()
+    {
+        Selection.Clear();
+        SelectionAnchor = null;
+    }
+
+    /// <summary>A press selects the row, Ctrl adds or removes it and Shift selects the rows from the last one pressed.</summary>
+    private void PressItem(Ui ui, FolderItem item, int index)
+    {
+        var input = ui.Input;
+
+        if (input.Ctrl)
+        {
+            if (!Selection.Remove(item))
+            {
+                Selection.Add(item);
+            }
+
+            SelectionAnchor = item;
+            return;
+        }
+
+        var items = ContentItems;
+
+        if (input.Shift && SelectionAnchor != null && Array.IndexOf(items, SelectionAnchor) is >= 0 and var anchor)
+        {
+            Selection.Clear();
+
+            for (var i = Math.Min(anchor, index); i <= Math.Max(anchor, index); i++)
+            {
+                Selection.Add(items[i]);
+            }
+
+            return;
+        }
+
+        Selection.Clear();
+        Selection.Add(item);
+        SelectionAnchor = item;
+    }
+
     private void HandleItemInput(Ui ui, Node node, FolderItem item, int index)
     {
         if (node.OnRightClick())
         {
-            SelectedItem = index;
+            // A right click outside the selection acts on that row alone
+            if (!Selection.Contains(item))
+            {
+                Selection.Clear();
+                Selection.Add(item);
+                SelectionAnchor = item;
+            }
 
-            if (item.Entry != null)
+            if (Selection.Count > 1 && !Tree.IsEditing)
+            {
+                OpenSelectionMenu(ui);
+            }
+            else if (item.Entry != null)
             {
                 OpenFileMenu(ui, item.Entry);
             }
@@ -720,7 +778,7 @@ internal sealed partial class PackageView : IDisposable
             }
         }
 
-        if (index == SelectedItem)
+        if (Selection.Contains(item))
         {
             node.Background(Theme.HoverAccent, 4);
         }
@@ -731,7 +789,7 @@ internal sealed partial class PackageView : IDisposable
 
         if (node.OnPress())
         {
-            SelectedItem = index;
+            PressItem(ui, item, index);
         }
 
         if (!node.OnDoubleClick())
@@ -748,6 +806,81 @@ internal sealed partial class PackageView : IDisposable
             OpenEntry?.Invoke(item.Entry);
         }
     }
+
+    private enum SortColumn
+    {
+        Name,
+        Size,
+        Type,
+    }
+
+    private SortColumn SortBy;
+    private bool SortDescending;
+
+    // The listing last sorted and its sorted copy, rebuilt when either or the order changes
+    private FolderItem[]? SortSource;
+    private FolderItem[] SortedItems = [];
+    private (SortColumn, bool) SortedOrder;
+
+    /// <summary>A column title that sorts by the column when clicked, and flips the order when clicked again.</summary>
+    private void ColumnHeader(Ui ui, string title, SortColumn column, Size width, float align)
+    {
+        var header = ui.Node().Width(width).AlignContentX(align).AlignContentY(0.5f);
+
+        if (header.OnClick())
+        {
+            SortDescending = SortBy == column && !SortDescending;
+            SortBy = column;
+        }
+
+        using var scope = header.Enter();
+        var active = SortBy == column && (column != SortColumn.Name || SortDescending);
+        ui.Text(title).TextColor(active || header.OnHover() ? Theme.Contrast : Theme.ContrastSoft);
+    }
+
+    /// <summary>
+    /// The listing in the chosen order. Sorting by name keeps folders first; size and type sort folders with the files,
+    /// as Source 2 Viewer's list does.
+    /// </summary>
+    private FolderItem[] Sorted(FolderItem[] items)
+    {
+        if (SortBy == SortColumn.Name && !SortDescending)
+        {
+            return items;
+        }
+
+        if (items == SortSource && SortedOrder == (SortBy, SortDescending))
+        {
+            return SortedItems;
+        }
+
+        SortSource = items;
+        SortedOrder = (SortBy, SortDescending);
+        SortedItems = [.. items];
+        var sign = SortDescending ? -1 : 1;
+
+        switch (SortBy)
+        {
+            case SortColumn.Name:
+                Array.Sort(SortedItems, (a, b) =>
+                {
+                    var folders = (a.Folder == null).CompareTo(b.Folder == null);
+                    return folders != 0 ? folders : sign * string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+                });
+                break;
+            case SortColumn.Size:
+                Array.Sort(SortedItems, (a, b) => sign * ThenByName(a.Size.CompareTo(b.Size), a, b));
+                break;
+            case SortColumn.Type:
+                Array.Sort(SortedItems, (a, b) => sign * ThenByName(string.CompareOrdinal(a.TypeText, b.TypeText), a, b));
+                break;
+        }
+
+        return SortedItems;
+    }
+
+    /// <summary>Orders equal rows by name, as Array.Sort is not stable.</summary>
+    private static int ThenByName(int order, FolderItem a, FolderItem b) => order != 0 ? order : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
 
     private void BuildListRow(Ui ui, FolderItem item, int index)
     {

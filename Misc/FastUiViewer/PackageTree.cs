@@ -6,7 +6,7 @@ using ValveResourceFormat.IO;
 namespace FastUi;
 
 /// <summary>One row shown for a folder's contents: a subfolder or a package entry, with its display strings.</summary>
-internal sealed record FolderItem(string Name, string SizeText, string TypeText, PackageFolder? Folder, PackageEntry? Entry);
+internal sealed record FolderItem(string Name, long Size, string SizeText, string TypeText, PackageFolder? Folder, PackageEntry? Entry);
 
 /// <summary>
 /// A directory inside a package, built once from the flat entry list. Display rows are created the first time the folder is shown.
@@ -135,6 +135,17 @@ internal sealed class PackageFolder
 
     public FolderItem[] Items => items ??= CreateItems();
 
+    /// <summary>Adds the files of this folder and of all folders inside it.</summary>
+    public void CollectFiles(List<PackageEntry> entries)
+    {
+        entries.AddRange(Files);
+
+        foreach (var child in Folders)
+        {
+            child.CollectFiles(entries);
+        }
+    }
+
     private FolderItem[] CreateItems()
     {
         var result = new FolderItem[Folders.Count + Files.Count];
@@ -142,12 +153,12 @@ internal sealed class PackageFolder
 
         foreach (var folder in Folders)
         {
-            result[index++] = new FolderItem(folder.Name, FormatSize(folder.TotalSize), "Folder", folder, null);
+            result[index++] = new FolderItem(folder.Name, folder.TotalSize, FormatSize(folder.TotalSize), "Folder", folder, null);
         }
 
         foreach (var file in Files)
         {
-            result[index++] = new FolderItem(file.GetFileName(), FormatSize(file.TotalLength), file.TypeName, null, file);
+            result[index++] = new FolderItem(file.GetFileName(), file.TotalLength, FormatSize(file.TotalLength), file.TypeName, null, file);
         }
 
         return result;

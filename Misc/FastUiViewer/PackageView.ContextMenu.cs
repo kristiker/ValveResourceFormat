@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using ValvePak;
 
@@ -33,6 +34,12 @@ internal sealed partial class PackageView
         Remove,
         Save,
         SaveAs,
+        ExportSelection,
+        DecompileSelection,
+        BookmarkSelection,
+        CopySelectionNames,
+        CopySelectionPaths,
+        CopySelectionUrls,
     }
 
     private readonly PopupMenu ContextMenu = new();
@@ -43,6 +50,9 @@ internal sealed partial class PackageView
 
     /// <summary>Called to save a file, decompiled when the flag is set.</summary>
     public Action<PackageEntry, bool>? ExportEntry { get; init; }
+
+    /// <summary>Called to save several files at once, decompiled when the flag is set; the string names them for the export tab.</summary>
+    public Action<List<PackageEntry>, string, bool>? ExportEntries { get; init; }
 
     /// <summary>Called to save the files of a folder, decompiled when the flag is set.</summary>
     public Action<PackageFolder, bool>? ExportFolder { get; init; }
@@ -124,6 +134,66 @@ internal sealed partial class PackageView
         AddMenuItem("Copy path", MenuCommand.CopyPath);
         AddMenuItem("Copy URL", MenuCommand.CopyUrl);
         OpenContextMenu(ui);
+    }
+
+    /// <summary>Actions that apply to every selected row, for a selection of several.</summary>
+    private void OpenSelectionMenu(Ui ui)
+    {
+        MenuEntry = null;
+        MenuFolder = null;
+        ContextItems.Clear();
+        ContextCommands.Clear();
+        AddMenuItem("Export as is", MenuCommand.ExportSelection);
+        AddMenuItem("Decompile & export", MenuCommand.DecompileSelection);
+        AddMenuSeparator();
+        AddMenuItem("Add to bookmarks", MenuCommand.BookmarkSelection);
+        AddMenuItem("Copy name", MenuCommand.CopySelectionNames);
+        AddMenuItem("Copy path", MenuCommand.CopySelectionPaths);
+        AddMenuItem("Copy URL", MenuCommand.CopySelectionUrls);
+        OpenContextMenu(ui);
+    }
+
+    /// <summary>Selected rows in the order the listing shows them.</summary>
+    private List<FolderItem> SelectedInOrder() => [.. ContentItems.Where(Selection.Contains)];
+
+    /// <summary>The selected files, with the files inside selected folders.</summary>
+    private List<PackageEntry> SelectedFiles()
+    {
+        var files = new List<PackageEntry>();
+
+        foreach (var item in SelectedInOrder())
+        {
+            if (item.Entry != null)
+            {
+                files.Add(item.Entry);
+            }
+            else
+            {
+                item.Folder!.CollectFiles(files);
+            }
+        }
+
+        return files;
+    }
+
+    /// <summary>One line per selected row: its name, its path in the package, or its vpk: link.</summary>
+    private string DescribeSelection(MenuCommand command)
+    {
+        var lines = new List<string>();
+
+        foreach (var item in SelectedInOrder())
+        {
+            var path = item.Entry?.GetFullPath() ?? item.Folder!.FullPath;
+
+            lines.Add(command switch
+            {
+                MenuCommand.CopySelectionNames => item.Entry?.GetFileName() ?? item.Folder!.Name,
+                MenuCommand.CopySelectionPaths => path,
+                _ => Tree.GetLink(path),
+            });
+        }
+
+        return string.Join(Environment.NewLine, lines);
     }
 
     /// <param name="hasItem">False for a press on the empty part of the list, which acts on the shown folder.</param>
@@ -295,6 +365,23 @@ internal sealed partial class PackageView
                 break;
             case MenuCommand.SaveAs:
                 SavePackage?.Invoke(true);
+                break;
+            case MenuCommand.ExportSelection or MenuCommand.DecompileSelection:
+                var selectionName = string.Create(CultureInfo.InvariantCulture, $"{Selection.Count} selected items");
+                ExportEntries?.Invoke(SelectedFiles(), selectionName, ContextCommands[picked] == MenuCommand.DecompileSelection);
+                break;
+            case MenuCommand.BookmarkSelection:
+                foreach (var item in SelectedInOrder())
+                {
+                    if (item.Entry != null)
+                    {
+                        BookmarkEntry?.Invoke(item.Entry);
+                    }
+                }
+
+                break;
+            case MenuCommand.CopySelectionNames or MenuCommand.CopySelectionPaths or MenuCommand.CopySelectionUrls:
+                ui.Window.SetClipboard(DescribeSelection(ContextCommands[picked]));
                 break;
         }
     }

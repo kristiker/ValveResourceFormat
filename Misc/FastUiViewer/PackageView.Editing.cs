@@ -541,7 +541,7 @@ internal sealed partial class PackageView
         Tree.Root.Finish();
         VisibleRowsDirty = true;
         SearchResults = null;
-        SelectedItem = -1;
+        ClearSelection();
         BackHistory.Clear();
         ForwardHistory.Clear();
 

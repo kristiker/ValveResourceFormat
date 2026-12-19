@@ -1,19 +1,71 @@
 namespace FastUi;
 
-/// <summary>Dark palette of the Source 2 Viewer GUI.</summary>
+/// <summary>Dark and light palettes of the Source 2 Viewer GUI.</summary>
 internal static class Theme
 {
-    public static readonly uint App = Rgba.Hex(0x161920);
-    public static readonly uint AppMiddle = Rgba.Hex(0x222733);
-    public static readonly uint AppSoft = Rgba.Hex(0x2C313D);
-    public static readonly uint Border = Rgba.Hex(0x33394A);
-    public static readonly uint Contrast = Rgba.Hex(0xFFFFFF);
-    public static readonly uint ContrastSoft = Rgba.Hex(0xC0C2C8);
-    public static readonly uint HoverAccent = Rgba.Hex(0x004297);
-    public static readonly uint Accent = Rgba.Hex(0x63A1FF);
-    public static readonly uint Disabled = Rgba.Hex(0xFFFFFF, 130);
-    public static readonly uint ControlBoxHighlight = Rgba.Hex(0x434343);
-    public static readonly uint ControlBoxHighlightClose = Rgba.Hex(0xF01414);
+    public static uint App { get; private set; }
+    public static uint AppMiddle { get; private set; }
+    public static uint AppSoft { get; private set; }
+    public static uint Border { get; private set; }
+    public static uint Contrast { get; private set; }
+    public static uint ContrastSoft { get; private set; }
+    public static uint HoverAccent { get; private set; }
+    public static uint Accent { get; } = Rgba.Hex(0x63A1FF);
+    public static uint Disabled { get; private set; }
+    public static uint ControlBoxHighlight { get; private set; }
+    public static uint ControlBoxHighlightClose { get; } = Rgba.Hex(0xF01414);
+
+    public static bool IsLight { get; private set; }
+
+    static Theme() => Apply(light: false);
+
+    /// <summary>Whether the <see cref="AppSettings.Theme"/> setting picks the light palette, following Windows for 0.</summary>
+    public static bool WantsLight(int setting) => setting switch
+    {
+        1 => true,
+        2 => false,
+        _ => SystemUsesLightTheme(),
+    };
+
+    private static bool SystemUsesLightTheme()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        return key?.GetValue("AppsUseLightTheme") is int light && light != 0;
+    }
+
+    public static void Apply(bool light)
+    {
+        IsLight = light;
+
+        if (light)
+        {
+            App = Rgba.Hex(0xDADADA);
+            AppMiddle = Rgba.Hex(0xECECEC);
+            AppSoft = Rgba.Hex(0xFBFBFB);
+            Border = Rgba.Hex(0xBCBCBC);
+            Contrast = Rgba.Hex(0x000000);
+            ContrastSoft = Rgba.Hex(0x505050);
+            HoverAccent = Rgba.Hex(0x8CBFFF);
+            Disabled = Rgba.Hex(0x000000, 130);
+            ControlBoxHighlight = Rgba.Hex(0xAAAAAA);
+            return;
+        }
+
+        App = Rgba.Hex(0x161920);
+        AppMiddle = Rgba.Hex(0x222733);
+        AppSoft = Rgba.Hex(0x2C313D);
+        Border = Rgba.Hex(0x33394A);
+        Contrast = Rgba.Hex(0xFFFFFF);
+        ContrastSoft = Rgba.Hex(0xC0C2C8);
+        HoverAccent = Rgba.Hex(0x004297);
+        Disabled = Rgba.Hex(0xFFFFFF, 130);
+        ControlBoxHighlight = Rgba.Hex(0x434343);
+    }
 
     /// <summary>Expander triangle in a 12 by 12 node, pointing right or down, built from one pixel scanlines.</summary>
     public static Node Expander(Node node, bool expanded)

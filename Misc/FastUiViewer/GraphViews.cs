@@ -18,7 +18,11 @@ internal sealed class AnimGraph1View(KVObject data, Package? package, string pac
 
     protected override void BuildDocument(GraphDocument document)
     {
-        FileLoader ??= new GameFileLoader(package, packagePath, new ConsoleLogger(nameof(GameFileLoader)));
+        if (FileLoader == null)
+        {
+            FileLoader = new GameFileLoader(package, packagePath, new ConsoleLogger(nameof(GameFileLoader)));
+            AppSettings.ApplyGameSearchPaths(FileLoader);
+        }
         Builder ??= new AnimGraph1Builder(data, FileLoader);
         Builder.DrawParameterWires = DrawParameterWires;
         Builder.Build(document);
@@ -104,7 +108,11 @@ internal sealed class EntityIOGraphView(EntityLump lump, Package? package, strin
 
     protected override void BuildDocument(GraphDocument document)
     {
-        FileLoader ??= new GameFileLoader(package, packagePath, new ConsoleLogger(nameof(GameFileLoader)));
+        if (FileLoader == null)
+        {
+            FileLoader = new GameFileLoader(package, packagePath, new ConsoleLogger(nameof(GameFileLoader)));
+            AppSettings.ApplyGameSearchPaths(FileLoader);
+        }
         var entities = CollectEntities(FileLoader);
         EntityCount = entities.Count;
         EntityIOGraphBuilder.Build(document, entities);

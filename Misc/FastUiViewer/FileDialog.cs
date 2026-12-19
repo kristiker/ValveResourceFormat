@@ -20,6 +20,7 @@ internal static partial class FileDialog
     private const string OpenFilter = "Valve files (*.vpk, *_c)\0*.vpk;*_c\0All files (*.*)\0*.*\0\0";
     private const string SaveFilter = "All files (*.*)\0*.*\0\0";
     private const string PackageFilter = "Valve Pak (*.vpk)\0*.vpk\0\0";
+    private const string SearchPathFilter = "Valve Pak (*.vpk) or gameinfo.gi\0*.vpk;gameinfo.gi\0All files (*.*)\0*.*\0\0";
     private const string SavePackageFilter = "Valve Pak\0*.vpk\0Valve Pak split into chunk files\0*_dir.vpk\0\0";
 
     private const int FOS_NOCHANGEDIR = 0x8;
@@ -96,6 +97,9 @@ internal static partial class FileDialog
     }
 
     /// <summary>Asks where to save a package; <paramref name="splitIntoChunks"/> picks the file type and returns the picked one.</summary>
+    /// <summary>Asks for a package or gameinfo.gi to search for referenced files; returns null when cancelled.</summary>
+    public static string? OpenSearchPath(nint owner) => Show(owner, string.Empty, SearchPathFilter, save: false);
+
     public static string? SavePackage(nint owner, string fileName, ref bool splitIntoChunks)
     {
         var filterIndex = splitIntoChunks ? 2 : 1;
@@ -119,10 +123,12 @@ internal static partial class FileDialog
 
         var buffer = new char[MaxPath];
         fileName.CopyTo(buffer);
+        var initialDirectory = save ? AppSettings.SaveDirectory : AppSettings.OpenDirectory;
 
         fixed (char* file = buffer)
         fixed (char* filters = filter)
         fixed (char* extension = defaultExtension)
+        fixed (char* directory = initialDirectory)
         {
             var info = new OpenFileName
             {
@@ -133,6 +139,7 @@ internal static partial class FileDialog
                 File = (nint)file,
                 MaxFile = MaxPath,
                 DefaultExtension = (nint)extension,
+                InitialDir = initialDirectory.Length > 0 ? (nint)directory : 0,
                 Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER,
             };
 
@@ -140,8 +147,36 @@ internal static partial class FileDialog
 
             var accepted = save ? GetSaveFileName(&info) : GetOpenFileName(&info);
             filterIndex = info.FilterIndex;
-            return accepted ? new string(file) : null;
+
+            if (!accepted)
+            {
+                return null;
+            }
+
+            var path = new string(file);
+            RememberDirectory(path, save);
+            return path;
         }
+    }
+
+    /// <summary>Keeps the folder of a picked file for the next dialog of the same kind to start in.</summary>
+    private static void RememberDirectory(string path, bool save)
+    {
+        if (Path.GetDirectoryName(path) is not { Length: > 0 } directory)
+        {
+            return;
+        }
+
+        if (save)
+        {
+            AppSettings.SaveDirectory = directory;
+        }
+        else
+        {
+            AppSettings.OpenDirectory = directory;
+        }
+
+        AppSettings.Save();
     }
 
     /// <summary>Asks for any number of files to open; returns null when cancelled or not on Windows.</summary>
@@ -153,9 +188,11 @@ internal static partial class FileDialog
         }
 
         var buffer = new char[MaxMultiSelect];
+        var initialDirectory = AppSettings.OpenDirectory;
 
         fixed (char* file = buffer)
         fixed (char* filter = SaveFilter)
+        fixed (char* directory = initialDirectory)
         {
             var info = new OpenFileName
             {
@@ -165,6 +202,7 @@ internal static partial class FileDialog
                 FilterIndex = 1,
                 File = (nint)file,
                 MaxFile = MaxMultiSelect,
+                InitialDir = initialDirectory.Length > 0 ? (nint)directory : 0,
                 Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT,
             };
 
@@ -179,8 +217,12 @@ internal static partial class FileDialog
 
         if (parts.Length == 1)
         {
+            RememberDirectory(parts[0], save: false);
             return parts;
         }
+
+        AppSettings.OpenDirectory = parts[0];
+        AppSettings.Save();
 
         var files = new string[parts.Length - 1];
 

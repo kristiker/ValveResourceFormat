@@ -102,6 +102,14 @@ internal abstract partial class SceneView : RenderView
         Package = package;
         PackagePath = packagePath;
         OverlayContext = new ToolRenderContext(OverlayShapes);
+
+        // The light theme starts views on a light background, as in Source 2 Viewer
+        LightBackground = Theme.IsLight;
+
+        if (LightBackground)
+        {
+            Post(() => Renderer.BaseBackground!.SetLightBackground(true));
+        }
     }
 
     protected Renderer Renderer { get; private set; } = null!;
@@ -562,6 +570,7 @@ internal abstract partial class SceneView : RenderView
         var start = Stopwatch.GetTimestamp();
 
         FileLoader = new GameFileLoader(Package, PackagePath, new ConsoleLogger(nameof(GameFileLoader)));
+        AppSettings.ApplyGameSearchPaths(FileLoader);
         Context = new RendererContext(FileLoader, new ConsoleLogger(nameof(RendererContext)))
         {
             FieldOfView = AppSettings.FieldOfView,

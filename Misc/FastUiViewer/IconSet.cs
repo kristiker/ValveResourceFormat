@@ -30,6 +30,33 @@ internal sealed class IconSet
     private readonly Dictionary<(string Resource, int Size, bool Balanced), AtlasImage> Images = [];
     private readonly Dictionary<(string Name, int Size), AtlasImage> GrayscaleImages = [];
 
+    /// <summary>Whether icons use their light theme variants where the GUI has one.</summary>
+    public bool Light { get; private set; }
+
+    /// <summary>Switches to the light or dark variants; icons already in the atlas stay there unused.</summary>
+    public void SetLight(bool light)
+    {
+        if (light == Light)
+        {
+            return;
+        }
+
+        Light = light;
+        Images.Clear();
+        GrayscaleImages.Clear();
+    }
+
+    private string Themed(string resource)
+    {
+        if (!Light)
+        {
+            return resource;
+        }
+
+        var light = resource + "_light";
+        return Resources.ContainsKey(light) ? light : resource;
+    }
+
     public IconSet(GlyphAtlas atlas)
     {
         Atlas = atlas;
@@ -97,7 +124,7 @@ internal sealed class IconSet
     {
         if (!GrayscaleImages.TryGetValue((name, size), out var image))
         {
-            var pixels = SvgRasterizer.Rasterize(GetPicture(Prefix + name), size);
+            var pixels = SvgRasterizer.Rasterize(GetPicture(Themed(Prefix + name)), size);
             ToGrayscale(pixels);
             image = Atlas.AddImage(size, size, pixels);
             GrayscaleImages.Add((name, size), image);
@@ -151,6 +178,8 @@ internal sealed class IconSet
             return image;
         }
 
+        var themed = Themed(resource);
+
         var pixelSize = size;
 
         if (balanced)
@@ -161,7 +190,7 @@ internal sealed class IconSet
             pixelSize = (int)MathF.Round(size * scale);
         }
 
-        image = Atlas.AddImage(pixelSize, pixelSize, SvgRasterizer.Rasterize(GetPicture(resource), pixelSize));
+        image = Atlas.AddImage(pixelSize, pixelSize, SvgRasterizer.Rasterize(GetPicture(themed), pixelSize));
         Images.Add((resource, size, balanced), image);
         return image;
     }

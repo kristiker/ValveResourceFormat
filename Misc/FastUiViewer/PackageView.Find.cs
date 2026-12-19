@@ -57,7 +57,7 @@ internal sealed partial class PackageView
     /// <summary>Called on the UI thread when a search on another thread needs a frame.</summary>
     public Action? Wake { get; init; }
 
-    private FolderItem[] ContentItems => SearchResults ?? SelectedFolder.Items;
+    private FolderItem[] ContentItems => Sorted(SearchResults ?? SelectedFolder.Items);
 
     /// <summary>Opens the find bar with its text field focused.</summary>
     public void ShowFind()
@@ -101,7 +101,7 @@ internal sealed partial class PackageView
     private void CloseSearchResults()
     {
         SearchResults = null;
-        SelectedItem = -1;
+        ClearSelection();
         ResetListScroll = true;
     }
 
@@ -113,7 +113,7 @@ internal sealed partial class PackageView
             Searching = false;
             SearchResults = result.Items;
             SearchSummary = result.Summary;
-            SelectedItem = -1;
+            ClearSelection();
             ResetListScroll = true;
         }
 
@@ -296,7 +296,7 @@ internal sealed partial class PackageView
         for (var i = 0; i < matches.Count; i++)
         {
             var entry = matches[i];
-            items[i] = new FolderItem(entry.GetFullPath(), PackageFolder.FormatSize(entry.TotalLength), entry.TypeName, null, entry);
+            items[i] = new FolderItem(entry.GetFullPath(), entry.TotalLength, PackageFolder.FormatSize(entry.TotalLength), entry.TypeName, null, entry);
         }
 
         var summary = new StringBuilder();

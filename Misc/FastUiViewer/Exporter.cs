@@ -85,6 +85,7 @@ internal static class Exporter
             resource.Read(new MemoryStream(bytes));
 
             using var fileLoader = new GameFileLoader(package, packagePath, new ConsoleLogger(nameof(GameFileLoader)));
+            AppSettings.ApplyGameSearchPaths(fileLoader);
 
             if (GltfModelExporter.CanExport(resource) && Path.GetExtension(outPath) is ".gltf" or ".glb")
             {
