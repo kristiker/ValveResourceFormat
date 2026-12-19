@@ -100,6 +100,7 @@ internal sealed class CodeView
     private const float GutterPadding = 12;
     private const float TextPadding = 8;
     private const float FindBarHeight = 34;
+    private const float FoldColumn = 14;
 
     private static readonly uint StringColor = Rgba.Hex(0x00BFFF);
     private static readonly uint NumberColor = Rgba.Hex(0x9370DB);
@@ -142,6 +143,15 @@ internal sealed class CodeView
     private float GutterWidth;
     private float PaddingPixels;
     private float GutterPaddingPixels;
+    private float FoldColumnPixels;
+
+    // Last line of the bracket block that starts on each line, or -1; null for text without highlighting
+    private readonly int[]? FoldEnd;
+    private readonly bool[]? Collapsed;
+
+    // Line shown on each row while any block is collapsed, else null for one row per line
+    private int[]? Rows;
+    private bool PressedFold;
 
     public CodeView(string text) : this(new TextLines(text))
     {
@@ -153,6 +163,145 @@ internal sealed class CodeView
         Highlight = lines is TextLines;
         Digits = lines.LineCount.ToString(CultureInfo.InvariantCulture).Length;
         DrawLines = Draw;
+
+        if (Highlight)
+        {
+            FoldEnd = FindFolds();
+            Collapsed = new bool[lines.LineCount];
+        }
+    }
+
+    /// <summary>Pairs the brackets outside strings and comments, keeping blocks that span more than two lines.</summary>
+    private int[] FindFolds()
+    {
+        var ends = new int[LineCount];
+        Array.Fill(ends, -1);
+        var open = new Stack<int>();
+
+        // Inside a KV3 multi-line string, which spans lines between triple quotes
+        var inMultiline = false;
+
+        for (var i = 0; i < LineCount; i++)
+        {
+            var line = Line(i);
+            var inString = false;
+
+            for (var c = 0; c < line.Length; c++)
+            {
+                var ch = line[c];
+
+                if (!inString && line[c..].StartsWith("\"\"\""))
+                {
+                    inMultiline = !inMultiline;
+                    c += 2;
+                    continue;
+                }
+
+                if (inMultiline)
+                {
+                    continue;
+                }
+
+                if (inString)
+                {
+                    if (ch == '\\')
+                    {
+                        c++;
+                    }
+                    else if (ch == '"')
+                    {
+                        inString = false;
+                    }
+
+                    continue;
+                }
+
+                if (ch == '/' && c + 1 < line.Length && line[c + 1] == '/')
+                {
+                    break;
+                }
+
+                if (ch == '"')
+                {
+                    inString = true;
+                }
+                else if (ch is '{' or '[')
+                {
+                    open.Push(i);
+                }
+                else if (ch is '}' or ']' && open.TryPop(out var start) && i - start >= 2)
+                {
+                    ends[start] = Math.Max(ends[start], i);
+                }
+            }
+        }
+
+        return ends;
+    }
+
+    private int RowCount => Rows?.Length ?? LineCount;
+
+    private int LineAt(int row) => Rows?[row] ?? row;
+
+    /// <summary>The row showing a line, or the row of the collapsed block hiding it.</summary>
+    private int RowOf(int line)
+    {
+        if (Rows == null)
+        {
+            return line;
+        }
+
+        var row = Array.BinarySearch(Rows, line);
+        return row >= 0 ? row : ~row - 1;
+    }
+
+    private void ToggleFold(int line)
+    {
+        Collapsed![line] = !Collapsed[line];
+        RebuildRows();
+    }
+
+    /// <summary>Expands the collapsed blocks that hide a line.</summary>
+    private void Unfold(int line)
+    {
+        if (Rows == null)
+        {
+            return;
+        }
+
+        for (var i = 0; i < line; i++)
+        {
+            if (Collapsed![i] && FoldEnd![i] > line)
+            {
+                Collapsed[i] = false;
+            }
+        }
+
+        RebuildRows();
+    }
+
+    /// <summary>Lists the shown lines: a collapsed block keeps its first and last line.</summary>
+    private void RebuildRows()
+    {
+        if (Array.IndexOf(Collapsed!, true) < 0)
+        {
+            Rows = null;
+            return;
+        }
+
+        var rows = new List<int>();
+
+        for (var i = 0; i < LineCount; i++)
+        {
+            rows.Add(i);
+
+            if (Collapsed![i])
+            {
+                i = FoldEnd![i] - 1;
+            }
+        }
+
+        Rows = [.. rows];
     }
 
     private int LineCount => Lines.LineCount;
@@ -162,7 +311,8 @@ internal sealed class CodeView
     public void Build(Ui ui)
     {
         var lineHeight = Font.LineHeight / ui.Scale;
-        GutterWidth = (Font.Measure("0") * Digits) + ui.Px(GutterPadding * 2);
+        FoldColumnPixels = FoldEnd == null ? 0 : ui.Px(FoldColumn);
+        GutterWidth = (Font.Measure("0") * Digits) + ui.Px(GutterPadding * 2) + FoldColumnPixels;
         PaddingPixels = ui.Px(TextPadding);
         GutterPaddingPixels = ui.Px(GutterPadding);
 
@@ -180,12 +330,13 @@ internal sealed class CodeView
         if (RevealMatch && CurrentMatch >= 0)
         {
             RevealMatch = false;
-            scroll.ScrollIntoView((Matches[CurrentMatch].Line * Font.LineHeight) + PaddingPixels - (ViewRect.Height / 3), Font.LineHeight + (ViewRect.Height * 2 / 3));
+            Unfold(Matches[CurrentMatch].Line);
+            scroll.ScrollIntoView((RowOf(Matches[CurrentMatch].Line) * Font.LineHeight) + PaddingPixels - (ViewRect.Height / 3), Font.LineHeight + (ViewRect.Height * 2 / 3));
             ScrollToColumn(Matches[CurrentMatch].Column);
         }
 
         using var scope = scroll.Enter();
-        ui.Node(Size.Expand(), LineCount * lineHeight + (TextPadding * 2)).OnDraw(DrawLines);
+        ui.Node(Size.Expand(), RowCount * lineHeight + (TextPadding * 2)).OnDraw(DrawLines);
     }
 
     private void BuildFindBar(Ui ui)
@@ -326,7 +477,24 @@ internal sealed class CodeView
             input.WheelY = 0;
         }
 
-        if (scroll.OnDrag(out _))
+        // A press on a fold marker toggles the block and does not start a selection
+        if (FoldEnd != null && scroll.OnPress() && input.MouseX < ViewRect.X + GutterWidth && input.MouseX >= ViewRect.X + GutterWidth - FoldColumnPixels - GutterPaddingPixels)
+        {
+            var line = PositionAt(input.MouseX, input.MouseY, scroll.ScrollOffset).Line;
+            PressedFold = true;
+
+            if (FoldEnd[line] >= 0)
+            {
+                ToggleFold(line);
+            }
+        }
+
+        if (!input.MouseDown)
+        {
+            PressedFold = false;
+        }
+
+        if (!PressedFold && scroll.OnDrag(out _))
         {
             var position = PositionAt(input.MouseX, input.MouseY, scroll.ScrollOffset);
 
@@ -378,8 +546,8 @@ internal sealed class CodeView
 
     private (int Line, int Column) PositionAt(float x, float y, float scrollY)
     {
-        var line = (int)((y - ViewRect.Y + scrollY - PaddingPixels) / Font.LineHeight);
-        line = Math.Clamp(line, 0, LineCount - 1);
+        var row = (int)((y - ViewRect.Y + scrollY - PaddingPixels) / Font.LineHeight);
+        var line = LineAt(Math.Clamp(row, 0, RowCount - 1));
         var column = (int)MathF.Round((x - ViewRect.X - GutterWidth - PaddingPixels + ScrollX) / Font.Measure("0"));
         return (line, Math.Clamp(column, 0, Line(line).Length));
     }
@@ -422,16 +590,17 @@ internal sealed class CodeView
         var charWidth = Font.Measure("0");
         var textLeft = rect.X + GutterWidth + padding - ScrollX;
         var first = Math.Max(0, (int)((ViewRect.Y - rect.Y - padding) / lineHeight));
-        var last = Math.Min(LineCount, first + (int)(ViewRect.Height / lineHeight) + 2);
+        var last = Math.Min(RowCount, first + (int)(ViewRect.Height / lineHeight) + 2);
         var textWidth = ViewRect.Right - (rect.X + GutterWidth);
         var (start, end) = Selection();
         Span<char> number = stackalloc char[12];
 
         list.Rect(rect.X, ViewRect.Y, GutterWidth, ViewRect.Height, Theme.AppSoft);
 
-        for (var i = first; i < last; i++)
+        for (var row = first; row < last; row++)
         {
-            var y = rect.Y + padding + (i * lineHeight);
+            var i = LineAt(row);
+            var y = rect.Y + padding + (row * lineHeight);
             var line = Line(i);
 
             if (i >= start.Line && i <= end.Line && Anchor != Head)
@@ -446,7 +615,12 @@ internal sealed class CodeView
 
             (i + 1).TryFormat(number, out var written, default, CultureInfo.InvariantCulture);
             var numberWidth = Font.Measure(number[..written]);
-            list.Text(Font, number[..written], rect.X + GutterWidth - GutterPaddingPixels - numberWidth, y, Theme.ContrastSoft);
+            list.Text(Font, number[..written], rect.X + GutterWidth - FoldColumnPixels - GutterPaddingPixels - numberWidth, y, Theme.ContrastSoft);
+
+            if (FoldEnd != null && FoldEnd[i] >= 0)
+            {
+                DrawFoldMarker(list, rect.X + GutterWidth - FoldColumnPixels - (GutterPaddingPixels / 2), y, Collapsed![i]);
+            }
 
             // Skip whole characters left of the view so the clip only trims the last one
             var skipped = Math.Min(line.Length, (int)(ScrollX / charWidth));
@@ -461,6 +635,26 @@ internal sealed class CodeView
             {
                 list.Text(Font, line[skipped..], x0, y, Theme.Contrast, maxWidth);
             }
+        }
+    }
+
+    /// <summary>A boxed minus for an open block or plus for a collapsed one, centred in the fold column.</summary>
+    private void DrawFoldMarker(DrawList list, float left, float y, bool collapsed)
+    {
+        var size = MathF.Round(FoldColumnPixels * 0.65f);
+        var x = MathF.Round(left + ((FoldColumnPixels - size) / 2));
+        var top = MathF.Round(y + ((Font.LineHeight - size) / 2));
+        var stroke = MathF.Max(1, MathF.Round(size / 9));
+        var mid = MathF.Round(size / 2) - MathF.Floor(stroke / 2);
+        var inset = MathF.Round(size / 4);
+
+        list.Rect(x, top, size, size, Theme.Border);
+        list.Rect(x + stroke, top + stroke, size - (2 * stroke), size - (2 * stroke), Theme.AppSoft);
+        list.Rect(x + inset, top + mid, size - (2 * inset), stroke, Theme.ContrastSoft);
+
+        if (collapsed)
+        {
+            list.Rect(x + mid, top + inset, stroke, size - (2 * inset), Theme.ContrastSoft);
         }
     }
 
