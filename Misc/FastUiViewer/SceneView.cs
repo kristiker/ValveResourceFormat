@@ -254,6 +254,10 @@ internal abstract partial class SceneView : RenderView
 
     protected sealed override void BuildSidebar(Ui ui)
     {
+#if DEBUG
+        // At the top, as in Source 2 Viewer
+        BuildShaderReload(ui);
+#endif
         BuildSceneSidebar(ui);
 
         if (DebugInfo is { } debug)
@@ -637,6 +641,9 @@ internal abstract partial class SceneView : RenderView
         Renderer.Camera.CopyFrom(Input.Camera);
         Context.ShaderLoader.LinkLoadedShaders();
         AvailableRenderModes = CollectRenderModes();
+#if DEBUG
+        StartShaderHotReload();
+#endif
         Thread.WakeUi();
 
         Thread.Log("scene loaded", start);
@@ -675,6 +682,10 @@ internal abstract partial class SceneView : RenderView
         {
             action();
         }
+
+#if DEBUG
+        ReloadChangedShaders();
+#endif
 
         BeginPerfFrame();
         BeginFrameQuery();
@@ -785,6 +796,10 @@ internal abstract partial class SceneView : RenderView
 
     protected override void Unload()
     {
+#if DEBUG
+        StopShaderHotReload();
+#endif
+
         DisposeSound();
         DeleteFrameQueries();
         OverlayShapes.Delete();
