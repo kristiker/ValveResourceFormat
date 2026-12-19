@@ -1,3 +1,4 @@
+#if DEBUG
 using ValveResourceFormat.Renderer;
 using ValveResourceFormat.Renderer.Shaders;
 
@@ -37,3 +38,4 @@ internal sealed class ShaderValidation(RenderThread thread, Action<string> log) 
     {
     }
 }
+#endif

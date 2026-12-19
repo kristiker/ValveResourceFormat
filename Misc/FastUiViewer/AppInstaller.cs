@@ -35,7 +35,7 @@ internal static partial class AppInstaller
     private static string ShortcutPath => Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "FastUiViewer.lnk");
 
     // A native AOT build is one executable, while a debug build runs from its managed assembly next to it
-    private static bool IsSingleFile => !File.Exists(Path.ChangeExtension(Environment.ProcessPath!, ".dll"));
+    private static bool IsSingleFile => !File.Exists(Path.ChangeExtension(Environment.ProcessPath, ".dll"));
 
     [LibraryImport("ole32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

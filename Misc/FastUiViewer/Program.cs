@@ -6,7 +6,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args is [AppInstaller.UninstallArgument] && OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() && args is [AppInstaller.UninstallArgument])
         {
             AppInstaller.Uninstall();
             return 0;
