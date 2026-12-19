@@ -1282,7 +1282,7 @@ internal sealed class ViewerApp : UiApp
         {
             ResourceType.Model when resource.DataBlock is Model model => new ModelView(TakeRenderThread(), vpk, path, model) { OpenFile = openFile },
             ResourceType.Mesh when resource.DataBlock is Mesh mesh => new MeshView(TakeRenderThread(), vpk, path, mesh),
-            ResourceType.Particle when resource.DataBlock is ParticleSystem system => new ParticleView(TakeRenderThread(), vpk, path, system),
+            ResourceType.Particle when resource.DataBlock is ParticleSystem system => new ParticleView(TakeRenderThread(), vpk, path, system) { OpenFile = openFile },
             ResourceType.ParticleSnapshot when resource.GetBlockByType(BlockType.SNAP) is ParticleSnapshot snapshot && SnapshotParticleSystem.CanPreview(snapshot)
                 => new ParticleView(TakeRenderThread(), vpk, path, SnapshotParticleSystem.Create(snapshot), snapshot),
             ResourceType.Material when resource.DataBlock is Material { ShaderName: "sky.vfx" } => new SkyboxView(TakeRenderThread(), vpk, path, resource),

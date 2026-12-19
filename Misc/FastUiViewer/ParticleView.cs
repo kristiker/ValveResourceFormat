@@ -2,21 +2,48 @@ using ValvePak;
 using ValveResourceFormat.Blocks;
 using ValveResourceFormat.IO;
 using ValveResourceFormat.Particles;
+using ValveResourceFormat.Particles.Upgrade;
 using ValveResourceFormat.Renderer;
+using ValveResourceFormat.Renderer.Particles;
 using ValveResourceFormat.Renderer.SceneNodes;
 using ValveResourceFormat.ResourceTypes;
+using ValveResourceFormat.Serialization.KeyValues;
 
 namespace FastUi;
 
 /// <summary>
 /// A particle system playing at the origin, or a particle snapshot drawn as points, with Source 2 Viewer's detail
-/// level and playback controls.
+/// level and playback controls, the functions of the system and links to its children.
 /// </summary>
 internal sealed class ParticleView(RenderThread thread, Package? package, string packagePath, ParticleSystem system, ParticleSnapshot? snapshot = null)
     : SceneView(thread, package, packagePath)
 {
     private static readonly string[] DetailLevels = ["Low", "Medium", "High", "Ultra"];
     private static readonly string[] PlaybackModes = ["Normal", "Normal + Endcap", "Endcap Only"];
+
+    private static readonly (string Title, string ListName, Func<string, bool> IsSupported)[] FunctionGroups =
+    [
+        ("PRE-EMISSION OPERATORS", "m_PreEmissionOperators", ParticleSupportInfo.IsPreEmissionOperatorSupported),
+        ("EMITTERS", "m_Emitters", ParticleSupportInfo.IsEmitterSupported),
+        ("INITIALIZERS", "m_Initializers", ParticleSupportInfo.IsInitializerSupported),
+        ("OPERATORS", "m_Operators", ParticleSupportInfo.IsOperatorSupported),
+        ("FORCE GENERATORS", "m_ForceGenerators", ParticleSupportInfo.IsForceGeneratorSupported),
+        ("CONSTRAINTS", "m_Constraints", ParticleSupportInfo.IsConstraintSupported),
+        ("RENDERERS", "m_Renderers", ParticleRendererFactory.IsSupported),
+    ];
+
+    private static readonly uint UnsupportedColor = Rgba.Hex(0xE05050);
+    private static readonly uint RemovedColor = Rgba.Hex(0x8C8C8C);
+
+    /// <summary>A function row: its name with what the upgrade did to it, coloured by whether the viewer runs it.</summary>
+    private sealed record FunctionRow(string Text, uint Color);
+
+    /// <summary>A child system: its name, the path it opens, and whether it is turned off.</summary>
+    private sealed record ChildRow(string Text, string Path, bool Disabled);
+
+    // Built on first use, as the upgrade trace parses the whole system
+    private List<(string Title, FunctionRow[] Rows)>? Functions;
+    private List<ChildRow>? Children;
 
     private ParticleSceneNode? Node;
 
@@ -37,6 +64,9 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
     private readonly bool ConstantScreenSize = snapshot != null && SnapshotParticleSystem.UsesConstantScreenSize(snapshot);
 
     public override string TabName => snapshot == null ? "PARTICLE" : "SNAPSHOT";
+
+    /// <summary>Opens a child system by its path.</summary>
+    public Action<string>? OpenFile { get; init; }
 
     protected override void LoadScene(GameFileLoader fileLoader)
     {
@@ -165,5 +195,130 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
                 Post(() => ScreenSize = size);
             }
         }
+
+        BuildFunctionLists(ui);
+        BuildChildren(ui);
+    }
+
+    private void BuildFunctionLists(Ui ui)
+    {
+        Functions ??= CollectFunctions();
+
+        foreach (var (title, rows) in Functions)
+        {
+            using (Sidebar.Section(ui, title))
+            {
+                foreach (var row in rows)
+                {
+                    ui.Text(row.Text).TextColor(row.Color);
+                }
+            }
+        }
+    }
+
+    private List<(string Title, FunctionRow[] Rows)> CollectFunctions()
+    {
+        var lists = system.GetUpgradeTrace();
+        var groups = new List<(string Title, FunctionRow[] Rows)>();
+
+        foreach (var (title, listName, isSupported) in FunctionGroups)
+        {
+            var functions = lists[listName];
+
+            if (functions.Count == 0)
+            {
+                continue;
+            }
+
+            var rows = new FunctionRow[functions.Count];
+
+            for (var i = 0; i < functions.Count; i++)
+            {
+                rows[i] = DescribeFunction(functions[i], isSupported);
+            }
+
+            groups.Add((title, rows));
+        }
+
+        return groups;
+    }
+
+    private static FunctionRow DescribeFunction(ParticleUpgradeTrace.TracedFunction function, Func<string, bool> isSupported)
+    {
+        var name = StripClassPrefix(function.Class);
+
+        if (function.RemovedByUpgrade)
+        {
+            return new FunctionRow(name + " (removed by upgrade)", RemovedColor);
+        }
+
+        if (function.OriginalClass != null)
+        {
+            name = $"{name} (was {StripClassPrefix(function.OriginalClass)})";
+        }
+
+        return new FunctionRow(name, isSupported(function.Class) ? Theme.Contrast : UnsupportedColor);
+    }
+
+    private static string StripClassPrefix(string className)
+    {
+        if (className.StartsWith("C_OP_", StringComparison.Ordinal))
+        {
+            return className[5..];
+        }
+
+        if (className.StartsWith("C_INIT_", StringComparison.Ordinal))
+        {
+            return className[7..];
+        }
+
+        return className;
+    }
+
+    private void BuildChildren(Ui ui)
+    {
+        Children ??= CollectChildren();
+
+        if (Children.Count == 0)
+        {
+            return;
+        }
+
+        using var section = Sidebar.Section(ui, "CHILDREN");
+
+        foreach (var child in Children)
+        {
+            var link = ui.Node().Cursor(UiCursor.Hand);
+
+            if (link.OnClick())
+            {
+                OpenFile?.Invoke(child.Path);
+            }
+
+            using var scope = link.Enter();
+            var color = child.Disabled ? Theme.ContrastSoft : Theme.Accent;
+            ui.Text(child.Text).TextColor(link.OnHover() ? Theme.Contrast : color);
+        }
+    }
+
+    private List<ChildRow> CollectChildren()
+    {
+        var children = new List<ChildRow>();
+
+        foreach (var child in system.GetUpgradedData().GetArray("m_Children") ?? [])
+        {
+            var path = child.GetStringProperty("m_ChildRef");
+
+            if (string.IsNullOrEmpty(path))
+            {
+                continue;
+            }
+
+            var disabled = !system.IsChildEnabled(child);
+            var name = Path.GetFileNameWithoutExtension(path);
+            children.Add(new ChildRow(disabled ? name + " (disabled)" : name, path, disabled));
+        }
+
+        return children;
     }
 }
