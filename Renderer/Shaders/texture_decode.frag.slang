@@ -110,6 +110,9 @@ vec3 CubicProjection(vec2 vTexCoord)
 uniform bool g_bTextureViewer = false;
 uniform vec3 g_vCheckerboardTheme = vec3(0.9);
 uniform vec3 g_vCheckerboardTheme2 = vec3(0.7);
+uniform float g_flCheckerboardCellSize = 28.0; // pixels
+uniform bool g_bCheckerboardUnderImageOnly = false;
+uniform vec3 g_vViewportBackground = vec3(0.0); // outside the image when the checkerboard is under the image only
 uniform bool g_bCapturingScreenshot = false;
 uniform bool g_bVisualizeTiling = false;
 uniform vec2 g_vViewportSize;
@@ -143,7 +146,7 @@ vec3 CheckerboardPattern(vec2 vScreenCoords)
     const vec3 color1 = g_vCheckerboardTheme;
     const vec3 color2 = g_vCheckerboardTheme2;
 
-    const vec2 vSizeInPixels = vec2(28);
+    const vec2 vSizeInPixels = vec2(g_flCheckerboardCellSize);
 
     vec2 vTexCoord = vScreenCoords * g_vViewportSize / vSizeInPixels;
     vec2 vCell = floor(vTexCoord);
@@ -349,6 +352,11 @@ void main()
         if (bWithinImageBounds)
         {
             flBackgroundMix -= g_bCapturingScreenshot ? 1.0 : vColorOutput.a;
+        }
+
+        if (g_bCheckerboardUnderImageOnly && !bWithinImageBounds && !g_bCapturingScreenshot)
+        {
+            vBackgroundColor = g_vViewportBackground;
         }
 
         vColorOutput.rgb = mix(vColorOutput.rgb, vBackgroundColor, flBackgroundMix);
