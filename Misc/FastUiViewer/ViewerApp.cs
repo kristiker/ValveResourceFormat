@@ -39,6 +39,7 @@ internal sealed class ViewerApp : UiApp
         public PackageTree? Package { get; init; }
         public PackageView? View { get; set; }
         public FileView? File { get; init; }
+        public ExplorerView? Explorer { get; init; }
     }
 
     private static readonly (string Keys, string Action)[] KeyHints =
@@ -92,6 +93,7 @@ internal sealed class ViewerApp : UiApp
     private string? StartFolder;
     private string? StartFile;
     private string? StartFind;
+    private bool StartInExplorer;
     private IconSet Icons = null!;
     private int SelectedTab;
     private string StatusText = "Source 2 Viewer";
@@ -117,7 +119,7 @@ internal sealed class ViewerApp : UiApp
             return false;
         }
 
-        return (tab.File == null || tab.File.IsReady) && (tab.View == null || tab.View.IsReady);
+        return (tab.Explorer == null || tab.Explorer.IsReady) && (tab.File == null || tab.File.IsReady) && (tab.View == null || tab.View.IsReady);
     }
 
     public override void Prepare(IReadOnlyList<string> args, Action wake)
@@ -150,6 +152,14 @@ internal sealed class ViewerApp : UiApp
         }
 
         Tabs.Add(new Tab("Console", "Log", isExtensionIcon: false));
+
+        // Test runs that name a file or folder without a package use the default one
+        if (path == null && StartFile == null && StartFolder == null && StartFind == null)
+        {
+            StartInExplorer = true;
+            return;
+        }
+
         OpenFromDisk(path ?? DefaultPackage);
     }
 
@@ -171,6 +181,11 @@ internal sealed class ViewerApp : UiApp
         Icons.Register("ChevronRight", ChevronRightSvg);
         Icons.Register("ChevronDown", ChevronDownSvg);
         Icons.Register("Check", CheckSvg);
+
+        if (StartInExplorer)
+        {
+            ShowExplorer();
+        }
     }
 
     public override void Build(Ui ui)
@@ -305,6 +320,19 @@ internal sealed class ViewerApp : UiApp
         }
     }
 
+    private void ShowExplorer()
+    {
+        var index = Tabs.FindIndex(static tab => tab.Explorer != null);
+
+        if (index < 0)
+        {
+            Tabs.Add(new Tab("Explorer", "Explorer", isExtensionIcon: false) { Explorer = new ExplorerView(Icons, Wake) { OpenFile = OpenFromDisk } });
+            index = Tabs.Count - 1;
+        }
+
+        SelectedTab = index;
+    }
+
     /// <summary>Opens a package or a file from disk in a tab, or selects its tab if it is open.</summary>
     private void OpenFromDisk(string path)
     {
@@ -335,6 +363,12 @@ internal sealed class ViewerApp : UiApp
         }
 
         SelectedTab = index;
+        AppSettings.AddRecentFile(path);
+
+        foreach (var tab in Tabs)
+        {
+            tab.Explorer?.RefreshRecent();
+        }
     }
 
     private FileView CreateDiskFileView(string path) => new(path, Wake, resource => CreateViewer(resource, null, path, openFile: null));
@@ -422,6 +456,11 @@ internal sealed class ViewerApp : UiApp
             if (item.OnHover() || (i == 0 && FileMenu.IsOpen))
             {
                 item.Background(Theme.AppSoft, 4);
+            }
+
+            if (i == 1 && item.OnClick())
+            {
+                ShowExplorer();
             }
 
             if (i == 2 && item.OnClick())
@@ -658,6 +697,12 @@ internal sealed class ViewerApp : UiApp
         if (tab.File != null)
         {
             tab.File.Build(ui);
+            return;
+        }
+
+        if (tab.Explorer != null)
+        {
+            tab.Explorer.Build(ui);
             return;
         }
 

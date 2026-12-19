@@ -1,0 +1,274 @@
+using System.Globalization;
+using System.IO.Enumeration;
+using ValveResourceFormat.IO;
+
+namespace FastUi;
+
+/// <summary>
+/// Source 2 Viewer's Explorer: recent files and the packages of every installed Steam game, filtered by name and
+/// opened with a double click.
+/// </summary>
+internal sealed class ExplorerView
+{
+    private const float RowHeight = 24;
+    private const float IconSize = 16;
+
+    // Respawn games customized the VPK format, so their packages cannot be opened
+    private static readonly int[] UnsupportedApps = [1237970, 1454890, 1172470];
+
+    /// <summary>A group of files: recent files, or the packages of one game.</summary>
+    private sealed class Group(string title, string[] paths, string[] labels)
+    {
+        public string Title { get; } = title;
+        public string[] Paths { get; } = paths;
+        public string[] Labels { get; } = labels;
+        public string CountText { get; } = Count(paths.Length);
+        public bool Expanded = true;
+    }
+
+    /// <summary>A visible row: a group header, or one of its files.</summary>
+    private readonly record struct Row(Group Group, int File);
+
+    private readonly IconSet Icons;
+    private readonly List<Group> Games = [];
+    private readonly List<Row> Rows = [];
+    private volatile Group[]? ScannedGames;
+    private Group Recent;
+    private string FilterText = string.Empty;
+    private string AppliedFilter = string.Empty;
+    private bool RowsDirty = true;
+    private bool Scanning = true;
+    private int Selected = -1;
+
+    public ExplorerView(IconSet icons, Action wake)
+    {
+        Icons = icons;
+        Recent = CreateRecentGroup();
+
+        var thread = new Thread(() =>
+        {
+            ScannedGames = ScanGames();
+            wake();
+        })
+        {
+            IsBackground = true,
+            Name = "SteamScan",
+        };
+        thread.Start();
+    }
+
+    /// <summary>Called with the path of a file to open.</summary>
+    public Action<string>? OpenFile { get; init; }
+
+    public bool IsReady => !Scanning;
+
+    /// <summary>Lists recent files again, after a file was opened.</summary>
+    public void RefreshRecent()
+    {
+        Recent = CreateRecentGroup();
+        RowsDirty = true;
+    }
+
+    private static Group CreateRecentGroup()
+    {
+        var paths = AppSettings.RecentFiles.ToArray();
+        return new Group("Recent files", paths, paths);
+    }
+
+    private static Group[] ScanGames()
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            MaxRecursionDepth = 6,
+            BufferSize = 65536,
+        };
+
+        var games = GameFolderLocator.FindAllSteamGames()
+            .Where(static game => !UnsupportedApps.Contains(game.AppID))
+            .DistinctBy(static game => game.GamePath, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(static game => game.AppName, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        var groups = new Group?[games.Length];
+
+        Parallel.For(0, games.Length, i =>
+        {
+            var game = games[i];
+            var vpks = new FileSystemEnumerable<string>(game.GamePath, static (ref entry) => entry.ToSpecifiedFullPath(), options)
+            {
+                ShouldIncludePredicate = static (ref entry) => !entry.IsDirectory
+                    && entry.FileName.EndsWith(".vpk", StringComparison.Ordinal)
+                    && !entry.FileName.EndsWith("_bakeresourcecache.vpk", StringComparison.Ordinal)
+                    && !PackageFileNames.IsArchiveChunk(entry.ToFullPath()),
+            };
+
+            var paths = vpks.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+
+            if (paths.Length > 0)
+            {
+                var labels = paths.Select(path => path[game.GamePath.Length..].Replace('\\', '/').TrimStart('/')).ToArray();
+                groups[i] = new Group(game.AppName, paths, labels) { Expanded = false };
+            }
+        });
+
+        return [.. groups.OfType<Group>()];
+    }
+
+    public void Build(Ui ui)
+    {
+        if (ScannedGames is { } scanned)
+        {
+            ScannedGames = null;
+            Scanning = false;
+            Games.AddRange(scanned);
+            RowsDirty = true;
+        }
+
+        using var pane = ui.Node().Expand().FlowDir(Axis.Y).Enter();
+        ui.DrawBackground(Theme.AppSoft);
+
+        using (ui.Node().ExpandWidth().Height(40).PaddingX(10).Gap(10).AlignContentY(0.5f).Enter())
+        {
+            var field = ui.Node().ExpandWidth().Height(Sidebar.ControlHeight).PaddingX(8).AlignContentY(0.5f).Clip()
+                .Background(Theme.AppMiddle, 4).Border(Theme.Border, 1, 4);
+            ui.TextField(field, ref FilterText, "Filter packages…", Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out _);
+
+            if (Scanning)
+            {
+                ui.Text("Scanning Steam libraries…").TextColor(Theme.ContrastSoft);
+            }
+        }
+
+        if (!string.Equals(FilterText, AppliedFilter, StringComparison.Ordinal))
+        {
+            AppliedFilter = FilterText;
+            RowsDirty = true;
+        }
+
+        if (RowsDirty)
+        {
+            RowsDirty = false;
+            Selected = -1;
+            CollectRows();
+        }
+
+        var list = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(4).ScrollY();
+        var (first, last) = ui.VisibleRows(list, Rows.Count, RowHeight);
+
+        using var scope = list.Enter();
+        ui.Node(1, first * RowHeight);
+
+        for (var i = first; i < last; i++)
+        {
+            using var id = ui.PushId(i);
+            BuildRow(ui, Rows[i], i);
+        }
+
+        ui.Node(1, (Rows.Count - last) * RowHeight);
+    }
+
+    private void CollectRows()
+    {
+        Rows.Clear();
+        AddGroup(Recent);
+
+        foreach (var game in Games)
+        {
+            AddGroup(game);
+        }
+    }
+
+    private void AddGroup(Group group)
+    {
+        var filtering = AppliedFilter.Length > 0;
+        var titleMatches = !filtering || group.Title.Contains(AppliedFilter, StringComparison.OrdinalIgnoreCase);
+        var header = Rows.Count;
+
+        // Recent files keep their header while empty, so the list says there are none
+        if (!filtering && group == Recent)
+        {
+            Rows.Add(new Row(group, -1));
+        }
+
+        for (var i = 0; i < group.Labels.Length; i++)
+        {
+            if (!titleMatches && !group.Labels[i].Contains(AppliedFilter, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (Rows.Count == header)
+            {
+                Rows.Add(new Row(group, -1));
+            }
+
+            // A filter shows every match, folded or not
+            if (group.Expanded || filtering)
+            {
+                Rows.Add(new Row(group, i));
+            }
+        }
+    }
+
+    private void BuildRow(Ui ui, Row row, int index)
+    {
+        var node = ui.Node().ExpandWidth().Height(RowHeight).MarginX(4).Gap(6).AlignContentY(0.5f);
+
+        if (row.File < 0)
+        {
+            node.PaddingX(6);
+
+            if (node.OnHover())
+            {
+                node.Background(Theme.Border, 4);
+            }
+
+            if (node.OnClick())
+            {
+                row.Group.Expanded = !row.Group.Expanded;
+                RowsDirty = true;
+            }
+
+            using var header = node.Enter();
+            var chevron = row.Group.Expanded ? "ChevronDown" : "ChevronRight";
+            ui.Node(10, 10).Image(Icons.Get(chevron, (int)ui.Px(10)), Theme.ContrastSoft);
+            ui.Text(row.Group.Title).TextColor(Theme.Contrast);
+            ui.Text(row.Group.CountText).TextColor(Theme.ContrastSoft);
+            return;
+        }
+
+        node.PaddingLeft(26).PaddingRight(6);
+
+        if (index == Selected)
+        {
+            node.Background(Theme.HoverAccent, 4);
+        }
+        else if (node.OnHover())
+        {
+            node.Background(Theme.Border, 4);
+        }
+
+        if (node.OnPress())
+        {
+            Selected = index;
+        }
+
+        if (node.OnDoubleClick())
+        {
+            OpenFile?.Invoke(row.Group.Paths[row.File]);
+        }
+
+        using var scope = node.Enter();
+        var extension = Path.GetExtension(row.Group.Paths[row.File]).TrimStart('.');
+        ui.Node(IconSize, IconSize).Image(Icons.ForExtension(extension, (int)ui.Px(IconSize)));
+        ui.Text(row.Group.Labels[row.File]).ExpandWidth();
+    }
+
+    private static string Count(int files) => files switch
+    {
+        0 => "(none)",
+        1 => "(1 file)",
+        _ => string.Create(CultureInfo.InvariantCulture, $"({files} files)"),
+    };
+}
