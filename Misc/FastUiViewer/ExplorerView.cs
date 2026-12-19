@@ -132,11 +132,11 @@ internal sealed class ExplorerView
         {
             var field = ui.Node().ExpandWidth().Height(Sidebar.ControlHeight).PaddingX(8).AlignContentY(0.5f).Clip()
                 .Background(Theme.AppMiddle, 4).Border(Theme.Border, 1, 4);
-            ui.TextField(field, ref FilterText, "Filter packages…", Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out _);
+            ui.TextField(field, ref FilterText, "Filter packages\u2026", Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out _);
 
             if (Scanning)
             {
-                ui.Text("Scanning Steam libraries…").TextColor(Theme.ContrastSoft);
+                ui.Text("Scanning Steam libraries\u2026").TextColor(Theme.ContrastSoft);
             }
         }
 
