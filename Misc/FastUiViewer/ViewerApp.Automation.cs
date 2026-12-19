@@ -5,6 +5,7 @@ using System.IO.Enumeration;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using FastUi.Automation;
 using SkiaSharp;
 using ValvePak;
@@ -16,6 +17,7 @@ namespace FastUi;
 internal sealed partial class ViewerApp
 {
     private static readonly TimeSpan LoadTimeout = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(30);
 
     private McpServer? Automation;
     private int AutomationPort;
@@ -82,6 +84,47 @@ internal sealed partial class ViewerApp
             Schema([("paused", "boolean", "False returns to real time and ends a running step.", false)]), (arguments, _) => Task.FromResult(Pause(arguments))),
         new("step", "Pause, then simulate 'seconds' over frames of 'timestep' each and wait until they are drawn, so captures do not depend on the frame rate.",
             Schema([TabArgument, ("seconds", "number", "Seconds to simulate, up to 600.", true), ("timestep", "number", "Seconds per frame, 1/64 by default.", false)]), Step),
+        new("pick", "Identify what a 3D tab draws at a pixel: the node, its entity id and materials, and the world position and distance from the depth buffer. Pixels start at the top left of the render area, whose size camera returns as 'viewport'.",
+            Schema([TabArgument, ("x", "integer", "Pixel X. Defaults to the centre.", false), ("y", "integer", "Pixel Y. Defaults to the centre.", false)]), Pick),
+        new("trace", "Trace a ray, or sweep a box, against what the player collides with in a 3D tab: the static world and solid entities such as doors. A hit without an entity is the world.",
+            Schema([
+                TabArgument,
+                ("from", "array", "Start point. Defaults to the camera position, which the reply then gives.", false),
+                ("direction", "array", "Direction. Defaults to the camera view direction.", false),
+                ("to", "array", "End point, instead of 'direction'.", false),
+                ("max_distance", "number", "World units to trace along 'direction', 65536 by default.", false),
+                ("hull", "array", "Half extents of a box to sweep. The player box is [16, 16, 36].", false),
+                ("triggers", "boolean", "Also stop at enabled trigger volumes.", false),
+            ]), Trace),
+        new("find_entities", "Search the entities of a map and of the spawn groups it loaded, such as its 3D sky. An entity must match every filter given. 'classname', 'targetname' and 'value' are case insensitive regular expressions: anchor with ^ and $. Returns entity ids, and 'next_offset' when more match.",
+            Schema([
+                TabArgument,
+                ("classname", "string", "Classname regex.", false),
+                ("targetname", "string", "Targetname regex.", false),
+                ("key", "string", "Exact key the entity must have.", false),
+                ("value", "string", "Regex for the value of 'key', or of any key.", false),
+                ("trigger", "boolean", "True for only triggers, false for none.", false),
+                ("sky", "boolean", "True for only 3D sky entities, false for none.", false),
+                ("near", "array", "Only entities within 'radius' of this point.", false),
+                ("radius", "number", "World units from 'near', 512 by default.", false),
+                ("fields", "strings", "Exact keys to return with each match.", false),
+                ("offset", "integer", "An earlier 'next_offset'.", false),
+                ("limit", "integer", "Maximum matches, 50 by default.", false),
+            ]), FindEntities),
+        new("get_entity", "Describe one entity: keyvalues, outputs, where it renders, and the class it spawned as with its live state.",
+            Schema([TabArgument, ("id", "integer", "Entity id.", true), ("keys", "string", "Case insensitive regex for the keys of the keyvalues to return. Omit for all.", false)]),
+            async (arguments, cancellation) => Reply(await (await WaitForWorld(arguments, cancellation).ConfigureAwait(false)).AutomationGetEntity(RequiredInt(arguments, "id"), Pattern(arguments, "keys")).ConfigureAwait(false))),
+        new("set_simulation", "Play, pause or stop the world of a map tab, as its toolbar does. Entities only take inputs while playing.",
+            Schema([TabArgument, ("state", "string", "playing, paused or stopped.", true)]),
+            async (arguments, cancellation) => Reply(await (await WaitForWorld(arguments, cancellation).ConfigureAwait(false)).AutomationSetSimulation((string?)arguments["state"] ?? string.Empty).ConfigureAwait(false))),
+        new("fire_input", "Queue an input for one entity of a playing world, with the player as activator. It is delivered while time runs, so step next.",
+            Schema([TabArgument, ("id", "integer", "Entity id.", true), ("input", "string", "Input name, such as Trigger.", true), ("parameter", "string", "Input parameter.", false), ("delay", "number", "Seconds before delivery.", false)]),
+            async (arguments, cancellation) => Reply(await (await WaitForWorld(arguments, cancellation).ConfigureAwait(false))
+                .AutomationFireInput(RequiredInt(arguments, "id"), RequiredString(arguments, "input"), (string?)arguments["parameter"], (float?)arguments["delay"] ?? 0f).ConfigureAwait(false))),
+        new("fire_output", "Fire an output of one entity of a playing world, with the player as activator, for what the viewer does not simulate, such as a trigger touch.",
+            Schema([TabArgument, ("id", "integer", "Entity id.", true), ("output", "string", "Output name from get_entity, such as OnTrigger.", true), ("value", "string", "Value for connections without their own parameter.", false)]),
+            async (arguments, cancellation) => Reply(await (await WaitForWorld(arguments, cancellation).ConfigureAwait(false))
+                .AutomationFireOutput(RequiredInt(arguments, "id"), RequiredString(arguments, "output"), (string?)arguments["value"]).ConfigureAwait(false))),
         new("reload_shaders", "Recompile the shaders of a 3D tab from the source tree. Saving a shader file already reloads them.", Schema([TabArgument]), ReloadShaders),
     ];
 
@@ -96,7 +139,12 @@ internal sealed partial class ViewerApp
         {
             var property = new JsonObject { ["type"] = type, ["description"] = description };
 
-            if (type == "array")
+            if (type == "strings")
+            {
+                property["type"] = "array";
+                property["items"] = new JsonObject { ["type"] = "string" };
+            }
+            else if (type == "array")
             {
                 property["items"] = new JsonObject { ["type"] = "number" };
                 property["minItems"] = 3;
@@ -312,12 +360,13 @@ internal sealed partial class ViewerApp
     private async Task<JsonObject> Camera(JsonObject arguments, CancellationToken cancellation)
     {
         var view = await WaitForScene(arguments, cancellation).ConfigureAwait(false);
-        var (position, angles) = await view.AutomationCamera(ReadVector(arguments, "position"), ReadVector(arguments, "angles")).ConfigureAwait(false);
+        var (position, angles, width, height) = await view.AutomationCamera(ReadVector(arguments, "position"), ReadVector(arguments, "angles")).ConfigureAwait(false);
 
         return Reply(new JsonObject
         {
             ["position"] = WriteVector(position),
             ["angles"] = WriteVector(angles),
+            ["viewport"] = new JsonArray(width, height),
         });
     }
 
@@ -594,6 +643,97 @@ internal sealed partial class ViewerApp
 
         return Reply(new JsonObject { ["time"] = Math.Round(await view.AutomationUptime().ConfigureAwait(false), 4) });
     }
+
+    private async Task<JsonObject> Pick(JsonObject arguments, CancellationToken cancellation)
+    {
+        var view = await WaitForScene(arguments, cancellation).ConfigureAwait(false);
+        try
+        {
+            return Reply(await view.AutomationPick((int?)arguments["x"], (int?)arguments["y"]).WaitAsync(FrameTimeout, cancellation).ConfigureAwait(false));
+        }
+        catch (TimeoutException)
+        {
+            throw new ToolException("The tab drew no frame to pick in time.");
+        }
+    }
+
+    private async Task<JsonObject> Trace(JsonObject arguments, CancellationToken cancellation)
+    {
+        var direction = ReadVector(arguments, "direction");
+        var to = ReadVector(arguments, "to");
+        var hull = ReadVector(arguments, "hull");
+
+        if (to != null && direction != null)
+        {
+            throw new ToolException("Pass 'direction' or 'to', not both.");
+        }
+
+        if (direction == Vector3.Zero)
+        {
+            throw new ToolException("'direction' must not be zero.");
+        }
+
+        if (hull is { } extents && Vector3.Min(extents, Vector3.Zero) != Vector3.Zero)
+        {
+            throw new ToolException("'hull' half extents must not be negative.");
+        }
+
+        var view = await WaitForScene(arguments, cancellation).ConfigureAwait(false);
+        var maxDistance = (float?)arguments["max_distance"] ?? 65536f;
+        var triggers = (bool?)arguments["triggers"] ?? false;
+        return Reply(await view.AutomationTrace(ReadVector(arguments, "from"), direction, to, maxDistance, hull, triggers).ConfigureAwait(false));
+    }
+
+    private async Task<JsonObject> FindEntities(JsonObject arguments, CancellationToken cancellation)
+    {
+        string[]? fields = null;
+
+        if (arguments["fields"] is JsonArray names)
+        {
+            fields = [.. names.Select(static name => (string)name!)];
+        }
+
+        var filter = new WorldView.EntityFilter(
+            Pattern(arguments, "classname"),
+            Pattern(arguments, "targetname"),
+            (string?)arguments["key"],
+            Pattern(arguments, "value"),
+            (bool?)arguments["trigger"],
+            (bool?)arguments["sky"],
+            ReadVector(arguments, "near"),
+            (float?)arguments["radius"] ?? 512f,
+            fields,
+            Math.Max(0, (int?)arguments["offset"] ?? 0),
+            Math.Max(1, (int?)arguments["limit"] ?? 50));
+
+        var view = await WaitForWorld(arguments, cancellation).ConfigureAwait(false);
+        return Reply(await view.AutomationFindEntities(filter).ConfigureAwait(false));
+    }
+
+    private async Task<WorldView> WaitForWorld(JsonObject arguments, CancellationToken cancellation)
+        => await WaitForScene(arguments, cancellation).ConfigureAwait(false) as WorldView ?? throw new ToolException("The tab is not a map.");
+
+    private static Regex? Pattern(JsonObject arguments, string name)
+    {
+        if ((string?)arguments[name] is not { } pattern)
+        {
+            return null;
+        }
+
+        try
+        {
+            return new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        }
+        catch (RegexParseException e)
+        {
+            // Messages are resource keys in this build, so name the position instead
+            throw new ToolException(string.Create(CultureInfo.InvariantCulture, $"'{name}' is not a valid regex: {e.Error} at offset {e.Offset}."));
+        }
+    }
+
+    private static int RequiredInt(JsonObject arguments, string name) => (int?)arguments[name] ?? throw new ToolException($"'{name}' is required.");
+
+    private static string RequiredString(JsonObject arguments, string name) => (string?)arguments[name] ?? throw new ToolException($"'{name}' is required.");
 
     private JsonObject Quit()
     {
