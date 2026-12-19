@@ -1244,6 +1244,9 @@ internal sealed class Ui
         var typed = false;
         submitted = false;
 
+        // AltGr reports Ctrl+Alt, and its characters must not run the Ctrl chords on the same letters
+        var ctrl = Input.Ctrl && !Input.Alt;
+
         foreach (var key in Input.Keys)
         {
             switch (key)
@@ -1255,26 +1258,26 @@ internal sealed class Ui
                     FocusKey = 0;
                     submitted = true;
                     break;
-                case UiKey.A when Input.Ctrl:
+                case UiKey.A when ctrl:
                     Anchor = 0;
                     Caret = text.Length;
                     break;
-                case UiKey.C when Input.Ctrl && HasSelection:
+                case UiKey.C when ctrl && HasSelection:
                     Window.SetClipboard(Selected(text));
                     break;
-                case UiKey.X when Input.Ctrl && HasSelection:
+                case UiKey.X when ctrl && HasSelection:
                     Window.SetClipboard(Selected(text));
                     DeleteSelection(ref text);
                     break;
-                case UiKey.V when Input.Ctrl:
+                case UiKey.V when ctrl:
                     Insert(ref text, (Window.GetClipboard() ?? string.Empty).ReplaceLineEndings(" "));
                     break;
-                case UiKey.Z when Input.Ctrl && Input.Shift:
-                case UiKey.Y when Input.Ctrl:
+                case UiKey.Z when ctrl && Input.Shift:
+                case UiKey.Y when ctrl:
                     Restore(ref text, RedoStates, UndoStates);
                     before = new TextState(text, Caret, Anchor);
                     break;
-                case UiKey.Z when Input.Ctrl:
+                case UiKey.Z when ctrl:
                     Restore(ref text, UndoStates, RedoStates);
                     before = new TextState(text, Caret, Anchor);
                     break;
@@ -1282,18 +1285,18 @@ internal sealed class Ui
                     DeleteSelection(ref text);
                     break;
                 case UiKey.Backspace when Caret > 0:
-                    Anchor = Input.Ctrl ? WordStart(text, Caret) : Caret - 1;
+                    Anchor = ctrl ? WordStart(text, Caret) : Caret - 1;
                     DeleteSelection(ref text);
                     break;
                 case UiKey.Delete when Caret < text.Length:
-                    Anchor = Input.Ctrl ? WordEnd(text, Caret) : Caret + 1;
+                    Anchor = ctrl ? WordEnd(text, Caret) : Caret + 1;
                     DeleteSelection(ref text);
                     break;
                 case UiKey.Left:
-                    MoveCaret(text, Input.Ctrl ? WordStart(text, Caret) : Caret - 1, Math.Min(Anchor, Caret));
+                    MoveCaret(text, ctrl ? WordStart(text, Caret) : Caret - 1, Math.Min(Anchor, Caret));
                     break;
                 case UiKey.Right:
-                    MoveCaret(text, Input.Ctrl ? WordEnd(text, Caret) : Caret + 1, Math.Max(Anchor, Caret));
+                    MoveCaret(text, ctrl ? WordEnd(text, Caret) : Caret + 1, Math.Max(Anchor, Caret));
                     break;
                 case UiKey.Home:
                     MoveCaret(text, 0, 0);
@@ -1310,8 +1313,8 @@ internal sealed class Ui
             Input.Take(UiKey.Escape);
         }
 
-        // Ctrl chords also arrive as characters on some layouts, but AltGr reports Ctrl+Alt for the characters it types
-        if (Input.Typed.Count > 0 && (!Input.Ctrl || Input.Alt))
+        // Ctrl chords also arrive as characters on some layouts
+        if (Input.Typed.Count > 0 && !ctrl)
         {
             Insert(ref text, new string(CollectionsMarshal.AsSpan(Input.Typed)));
             typed = true;
