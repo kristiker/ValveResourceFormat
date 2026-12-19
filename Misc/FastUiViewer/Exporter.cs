@@ -19,7 +19,7 @@ internal static class Exporter
         thread.Start();
     }
 
-    /// <summary>File name to suggest when saving, with the decompiled extension when decompiling.</summary>
+    /// <summary>File name to suggest when saving, without the compiled suffix when decompiling.</summary>
     public static string SuggestedName(PackageEntry entry, bool decompile)
     {
         var name = entry.GetFileName();
@@ -29,7 +29,37 @@ internal static class Exporter
             return name;
         }
 
-        return name[..^GameFileLoader.CompiledFileSuffix.Length];
+        name = name[..^GameFileLoader.CompiledFileSuffix.Length];
+
+        // Recompiling a decompiled map under its own name would conflict with the game's
+        if (entry.TypeName == "vmap_c")
+        {
+            name = Path.GetFileNameWithoutExtension(name) + "_d.vmap";
+        }
+
+        return name;
+    }
+
+    /// <summary>Save dialog file types for decompiling a resource, or null when its type is not known.</summary>
+    public static (string Filter, string Extension)? DecompileTypes(PackageEntry entry)
+    {
+        var resourceType = ResourceTypeExtensions.DetermineByFileExtension("." + entry.TypeName);
+
+        if (resourceType == ResourceType.Unknown)
+        {
+            return null;
+        }
+
+        var extension = FileExtract.GetExtension(resourceType);
+        var filter = $"{extension} file\0*.{extension}\0";
+
+        if (resourceType is ResourceType.Mesh or ResourceType.Model or ResourceType.NmClip or ResourceType.NmSkeleton or ResourceType.EntityLump
+            or ResourceType.PhysicsCollisionMesh or ResourceType.WorldNode or ResourceType.World or ResourceType.Map)
+        {
+            filter += "glTF\0*.gltf\0glTF Binary\0*.glb\0";
+        }
+
+        return (filter + "\0", extension);
     }
 
     private static void Run(Package package, string packagePath, PackageEntry entry, string outPath, bool decompile, Action<string> log)
@@ -45,10 +75,24 @@ internal static class Exporter
                 return;
             }
 
+            if (!entry.TypeName.EndsWith(GameFileLoader.CompiledFileSuffix, StringComparison.Ordinal))
+            {
+                SaveNonResource(entry, bytes, outPath, log);
+                return;
+            }
+
             using var resource = new Resource { FileName = entry.GetFullPath() };
             resource.Read(new MemoryStream(bytes));
 
             using var fileLoader = new GameFileLoader(package, packagePath, new ConsoleLogger(nameof(GameFileLoader)));
+
+            if (GltfModelExporter.CanExport(resource) && Path.GetExtension(outPath) is ".gltf" or ".glb")
+            {
+                new GltfModelExporter(fileLoader).Export(resource, outPath);
+                log("Exported glTF " + outPath);
+                return;
+            }
+
             using var content = FileExtract.Extract(resource, fileLoader);
             var folder = Path.GetDirectoryName(outPath)!;
 
@@ -63,6 +107,29 @@ internal static class Exporter
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or UnexpectedMagicException)
         {
             log("Export of " + entry.GetFullPath() + " failed: " + e.Message);
+        }
+    }
+
+    /// <summary>Writes the decoded form of a file that is not a resource, such as text of binary KeyValues, or the file as is.</summary>
+    private static void SaveNonResource(PackageEntry entry, byte[] bytes, string outPath, Action<string> log)
+    {
+        if (!FileExtract.TryExtractNonResource(new MemoryStream(bytes), entry.GetFileName(), out var content))
+        {
+            File.WriteAllBytes(outPath, bytes);
+            log("Exported " + outPath);
+            return;
+        }
+
+        using (content)
+        {
+            if (content.Data == null)
+            {
+                log(entry.GetFullPath() + " has no extractable data");
+                return;
+            }
+
+            File.WriteAllBytes(outPath, content.Data);
+            log("Decompiled " + outPath);
         }
     }
 

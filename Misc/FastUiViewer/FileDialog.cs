@@ -88,6 +88,13 @@ internal static partial class FileDialog
     /// <summary>Asks where to save a file, starting with <paramref name="fileName"/>; returns null when cancelled or not on Windows.</summary>
     public static string? Save(nint owner, string fileName) => Show(owner, fileName, SaveFilter, save: true);
 
+    /// <summary>Asks where to save a file of one of the types in <paramref name="filter"/>, pairs of label and patterns each ended by a null.</summary>
+    public static string? Save(nint owner, string fileName, string filter, string defaultExtension)
+    {
+        var filterIndex = 1;
+        return Show(owner, fileName, filter, save: true, defaultExtension, ref filterIndex);
+    }
+
     /// <summary>Asks where to save a package; <paramref name="splitIntoChunks"/> picks the file type and returns the picked one.</summary>
     public static string? SavePackage(nint owner, string fileName, ref bool splitIntoChunks)
     {

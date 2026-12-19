@@ -430,7 +430,18 @@ internal sealed class ViewerApp : UiApp
 
     private void ExportEntry(PackageTree package, PackageEntry entry, bool decompile)
     {
-        var path = FileDialog.Save(Ui!.Window.NativeHandle, Exporter.SuggestedName(entry, decompile));
+        var owner = Ui!.Window.NativeHandle;
+        var name = Exporter.SuggestedName(entry, decompile);
+        string? path;
+
+        if (decompile && Exporter.DecompileTypes(entry) is var (filter, extension))
+        {
+            path = FileDialog.Save(owner, name, filter, extension);
+        }
+        else
+        {
+            path = FileDialog.Save(owner, name);
+        }
 
         if (path == null)
         {
