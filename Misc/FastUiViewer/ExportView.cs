@@ -4,60 +4,96 @@ using System.Globalization;
 namespace FastUi;
 
 /// <summary>
-/// Tab of a folder export: the output type of each file type when decompiling, then progress and failures, like
-/// Source 2 Viewer's output types and progress dialogs.
+/// A folder export in Source 2 Viewer's windows: the output type of each file type when decompiling, the folder
+/// picker, then the progress of the export.
 /// </summary>
-internal sealed class ExportView(FolderExport export, string title) : IDisposable
+internal sealed class ExportView(FolderExport export) : IDisposable
 {
-    private readonly List<string> Failures = [];
+    // Client sizes of Source 2 Viewer's output types and progress forms
+    private const float TypesWidth = 493;
+    private const float TypesHeight = 563;
+    private const float ProgressWidth = 704;
+    private const float ProgressHeight = 162;
+
+    private readonly Dialog TypesDialog = new();
+    private readonly Dialog ProgressDialog = new();
     private string? OutputPath;
     private int ShownProcessed = -1;
     private string ProgressText = string.Empty;
     private string? DoneText;
+    private bool AskingForFolder;
 
     /// <summary>Asks for the folder to export to; returns null when cancelled.</summary>
     public required Func<string?> PickFolder { get; init; }
 
+    /// <summary>Whether a window of the export is still open; once none is, the export can be disposed.</summary>
+    public bool IsOpen => AskingForFolder || TypesDialog.IsOpen || ProgressDialog.IsOpen;
+
     /// <summary>Not exporting right now, for screenshots to wait on.</summary>
     public bool IsReady => !export.Started || export.Finished;
 
-    public void Build(Ui ui)
-    {
-        using var pane = ui.Node().Expand().AlignContentX(0.5f).Enter();
-        ui.DrawBackground(Theme.AppSoft);
-
-        using var column = ui.Node().Width(520).ExpandHeight().FlowDir(Axis.Y).PaddingY(12).PaddingLeft(2).PaddingRight(20).Gap(18).ScrollY().Enter();
-
-        ui.SetFont(Sidebar.BodyFont);
-        ui.Text(title).TextColor(Theme.Contrast);
-
-        if (!export.Started)
-        {
-            BuildChoices(ui);
-            return;
-        }
-
-        BuildProgress(ui);
-    }
-
-    private void BuildChoices(Ui ui)
+    /// <summary>Asks for the output types when decompiling, or goes straight to the folder.</summary>
+    public void Start()
     {
         if (export.Decompile)
         {
-            using var section = Sidebar.Section(ui, "Output Types", Theme.AppSoft);
+            TypesDialog.Open("Select output file types\u2026", TypesWidth, TypesHeight, BuildTypes);
+            return;
+        }
+
+        ChooseFolderAndStart();
+    }
+
+    private void ChooseFolderAndStart()
+    {
+        AskingForFolder = true;
+        var path = PickFolder();
+        AskingForFolder = false;
+
+        if (path == null)
+        {
+            return;
+        }
+
+        OutputPath = path;
+        export.Start(path);
+        ProgressDialog.Open("Extracting files\u2026", ProgressWidth, ProgressHeight, BuildProgress);
+    }
+
+    private void BuildTypes(Ui ui)
+    {
+        ui.Text("Select which output types you would like each compiled file to export as.");
+
+        using (ui.Node().ExpandWidth().ExpandHeight().FlowDir(Axis.Y).Gap(4).ScrollY().Enter())
+        {
+            using (ui.Node().ExpandWidth().Height(24).Gap(8).AlignContentY(0.5f).Enter())
+            {
+                ui.Text("Input").Width(Size.Expand());
+                ui.Text("Output").Width(Size.Expand(2));
+                ui.Text("Count").Width(60);
+            }
 
             for (var i = 0; i < export.Types.Length; i++)
             {
                 using var id = ui.PushId(i);
                 var type = export.Types[i];
-                Sidebar.Dropdown(ui, string.Create(CultureInfo.InvariantCulture, $"{type.TypeName} ({type.Count})"), type.Options, ref type.Selected, ref type.Open);
+
+                using var row = ui.Node().ExpandWidth().Height(Sidebar.ControlHeight).Gap(8).AlignContentY(0.5f).Enter();
+                ui.Text(type.TypeName).Width(Size.Expand());
+                Sidebar.DropdownField(ui, type.Options, default, ref type.Selected, ref type.Open, Size.Expand(2));
+                ui.Text(type.CountText).Width(60).TextColor(Theme.ContrastSoft);
             }
         }
 
-        if (Sidebar.Button(ui, "Choose folder and export") && PickFolder() is { } path)
+        using var buttons = ui.Node().ExpandWidth().Height(26).Enter();
+        ui.Node().ExpandWidth();
+
+        using var button = ui.Node().Width(88).Enter();
+
+        if (Sidebar.Button(ui, "Continue"))
         {
-            OutputPath = path;
-            export.Start(path);
+            TypesDialog.Close();
+            ChooseFolderAndStart();
         }
     }
 
@@ -65,7 +101,7 @@ internal sealed class ExportView(FolderExport export, string title) : IDisposabl
     {
         while (export.Failures.TryDequeue(out var failure))
         {
-            Failures.Add(failure);
+            Log.Error(nameof(ExportView), failure);
         }
 
         var processed = export.Processed;
@@ -73,53 +109,58 @@ internal sealed class ExportView(FolderExport export, string title) : IDisposabl
         if (processed != ShownProcessed)
         {
             ShownProcessed = processed;
-            ProgressText = string.Create(CultureInfo.InvariantCulture, $"{processed} / {export.Total}");
+            ProgressText = string.Create(CultureInfo.InvariantCulture, $"{processed} / {export.Total}: {export.Current}");
         }
 
-        using (Sidebar.Section(ui, "Progress", Theme.AppSoft))
+        var fraction = export.Total == 0 ? 1f : (float)processed / export.Total;
+
+        using (ui.Node().ExpandWidth().Height(30).MarginTop(4).Background(Theme.AppSoft, 3).Border(Theme.Border, 1, 3).Enter())
         {
-            var fraction = export.Total == 0 ? 1f : (float)processed / export.Total;
+            ui.Node(Size.Percent(fraction * 100), Size.Expand()).Background(Theme.Accent, 3);
+        }
 
-            using (ui.Node().ExpandWidth().Height(6).Background(Theme.AppMiddle, 3).Enter())
+        using (ui.Node().ExpandWidth().Height(24).AlignContentY(0.5f).Clip().Enter())
+        {
+            if (export.Finished)
             {
-                ui.Node(Size.Percent(fraction * 100), Size.Expand()).Background(Theme.Accent, 3);
-            }
-
-            Sidebar.Info(ui, "Files", ProgressText);
-
-            if (!export.Finished)
-            {
-                ui.Text(export.Current).TextColor(Theme.ContrastSoft);
-
-                if (Sidebar.Button(ui, "Cancel"))
-                {
-                    export.RequestCancel();
-                }
+                DoneText ??= DescribeDone();
+                ui.Text(DoneText);
             }
             else
             {
-                DoneText ??= DescribeDone();
-                ui.Text(DoneText).TextColor(Theme.Contrast);
+                ui.Text(ProgressText).TextColor(Theme.ContrastSoft);
+            }
+        }
 
+        using var buttons = ui.Node().ExpandWidth().Height(26).Gap(8).Enter();
+        ui.Node().ExpandWidth();
+
+        if (export.Finished)
+        {
+            using (ui.Node().Width(110).Enter())
+            {
                 if (Sidebar.Button(ui, "Open folder"))
                 {
                     Process.Start(new ProcessStartInfo(OutputPath!) { UseShellExecute = true })?.Dispose();
                 }
             }
-        }
 
-        if (Failures.Count == 0)
-        {
+            using var close = ui.Node().Width(88).Enter();
+
+            if (Sidebar.Button(ui, "Close"))
+            {
+                ProgressDialog.Close();
+            }
+
             return;
         }
 
-        using (Sidebar.Section(ui, "Failures", Theme.AppSoft))
+        using var cancel = ui.Node().Width(88).Enter();
+
+        if (Sidebar.Button(ui, "Cancel"))
         {
-            for (var i = 0; i < Failures.Count; i++)
-            {
-                using var id = ui.PushId(i);
-                ui.Text(Failures[i]).TextColor(Theme.ContrastSoft);
-            }
+            export.RequestCancel();
+            ProgressDialog.Close();
         }
     }
 
@@ -133,8 +174,14 @@ internal sealed class ExportView(FolderExport export, string title) : IDisposabl
         }
 
         var noun = export.Failed == 1 ? "file" : "files";
-        return string.Create(CultureInfo.InvariantCulture, $"Export completed in {seconds:0.0} s, {export.Failed} {noun} failed");
+        return string.Create(CultureInfo.InvariantCulture, $"Export completed in {seconds:0.0} s, {export.Failed} {noun} failed, see the console");
     }
 
-    public void Dispose() => export.Dispose();
+    /// <summary>Cancels the export if it still runs and closes its windows.</summary>
+    public void Dispose()
+    {
+        TypesDialog.Close();
+        ProgressDialog.Close();
+        export.Dispose();
+    }
 }

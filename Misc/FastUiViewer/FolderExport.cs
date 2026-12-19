@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using ValvePak;
 using ValveResourceFormat;
@@ -20,6 +21,7 @@ internal sealed class FolderExport : IDisposable
     {
         public string TypeName => typeName;
         public int Count => count;
+        public string CountText { get; } = count.ToString(CultureInfo.InvariantCulture);
         public string[] Options => options;
         public int Selected = selected;
         public bool Open;

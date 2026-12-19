@@ -48,6 +48,7 @@ internal sealed partial class ViewerApp : UiApp
     private Tab? StatusTab;
 
     private readonly Dialog AboutDialog = new();
+    private readonly List<ExportView> Exports = [];
     private string StatusLine = string.Empty;
 
     private const string MinimizeSvg = """<svg viewBox="0 0 10 10"><path d="M0 5.5H10" stroke="white"/></svg>""";
@@ -71,15 +72,13 @@ internal sealed partial class ViewerApp : UiApp
         public bool IsWelcome { get; init; }
         public TextPane? Text { get; init; }
 
-        public ExportView? Export { get; init; }
-
         /// <summary>Package a file tab was opened from, for exporting it.</summary>
         public PackageTree? Owner { get; init; }
 
         /// <summary>Whether opening a signed package for editing was confirmed or not needed.</summary>
         public bool CheckedSignature { get; set; }
 
-        public bool IsConsole => Package == null && File == null && Explorer == null && Settings == null && !IsWelcome && Text == null && Export == null;
+        public bool IsConsole => Package == null && File == null && Explorer == null && Settings == null && !IsWelcome && Text == null;
     }
 
     private static readonly (string Keys, string Action)[] KeyHints =
@@ -254,7 +253,7 @@ internal sealed partial class ViewerApp : UiApp
     public override bool CustomTitleBar => true;
 
     public override uint WindowBorderColor => Theme.Border;
-    public override bool IsReady => Tabs.TrueForAll(static tab => IsTabReady(tab));
+    public override bool IsReady => Tabs.TrueForAll(static tab => IsTabReady(tab)) && Exports.TrueForAll(static export => export.IsReady);
 
     private static bool IsTabReady(Tab tab)
     {
@@ -264,7 +263,7 @@ internal sealed partial class ViewerApp : UiApp
             return false;
         }
 
-        return (tab.Explorer == null || tab.Explorer.IsReady) && (tab.File == null || tab.File.IsReady) && (tab.View == null || tab.View.IsReady) && (tab.Text == null || tab.Text.IsReady) && (tab.Export == null || tab.Export.IsReady);
+        return (tab.Explorer == null || tab.Explorer.IsReady) && (tab.File == null || tab.File.IsReady) && (tab.View == null || tab.View.IsReady) && (tab.Text == null || tab.Text.IsReady);
     }
 
     public override void Prepare(IReadOnlyList<string> args, Action wake)
@@ -450,6 +449,7 @@ internal sealed partial class ViewerApp : UiApp
         RenderView.HideUnbuilt(ui);
 
         BuildStatusBar(ui);
+        DisposeClosedExports();
 
         BuildMenus(ui);
         HandleShortcuts(ui);
@@ -747,8 +747,8 @@ internal sealed partial class ViewerApp : UiApp
         ExportEntries(package, entries, name, decompile);
     }
 
-    /// <summary>Opens an export tab for files of a package, which asks for the folder to save them to.</summary>
-    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The export view owns the export and disposes it with its tab")]
+    /// <summary>Exports files of a package in Source 2 Viewer's windows, which ask for the folder to save them to.</summary>
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The export view owns the export and is disposed once its windows close")]
     private void ExportEntries(PackageTree package, List<PackageEntry> entries, string name, bool decompile)
     {
         if (entries.Count == 0)
@@ -758,16 +758,27 @@ internal sealed partial class ViewerApp : UiApp
             return;
         }
 
-        var verb = decompile ? "Decompile & export" : "Export";
-        var title = string.Create(CultureInfo.InvariantCulture, $"{verb} {name} ({entries.Count} files)");
         var export = new FolderExport(package.Package!, package.Path, entries, decompile, Wake);
-        var view = new ExportView(export, title)
+        var view = new ExportView(export)
         {
             PickFolder = () => FileDialog.PickFolders(Ui!.Window.NativeHandle, "Choose which folder to extract files to", multiple: false)?[0],
         };
 
-        Tabs.Add(new Tab(verb, "Export", isExtensionIcon: false) { Export = view });
-        SelectedTab = Tabs.Count - 1;
+        Exports.Add(view);
+        view.Start();
+    }
+
+    /// <summary>Disposes exports whose windows were closed, which cancels the ones still running.</summary>
+    private void DisposeClosedExports()
+    {
+        for (var i = Exports.Count - 1; i >= 0; i--)
+        {
+            if (!Exports[i].IsOpen)
+            {
+                Exports[i].Dispose();
+                Exports.RemoveAt(i);
+            }
+        }
     }
 
     private void ShowOpenDialog(Ui ui)
@@ -1426,7 +1437,6 @@ internal sealed partial class ViewerApp : UiApp
 
         Tabs[index].File?.Dispose();
         Tabs[index].View?.Dispose();
-        Tabs[index].Export?.Dispose();
 
         if (Tabs[index].Package is { Package: { } package } tree)
         {
@@ -1807,12 +1817,6 @@ internal sealed partial class ViewerApp : UiApp
         if (tab.Text != null)
         {
             tab.Text.Build(ui);
-            return;
-        }
-
-        if (tab.Export != null)
-        {
-            tab.Export.Build(ui);
             return;
         }
 
