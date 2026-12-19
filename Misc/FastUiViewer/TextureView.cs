@@ -258,6 +258,7 @@ internal sealed partial class TextureView : RenderView
         }
 
         BuildSpriteSheet(ui);
+        BuildSave(ui);
     }
 
     /// <summary>Size of the image laid out for display, with split channels side by side along its shorter axis.</summary>
@@ -435,12 +436,8 @@ internal sealed partial class TextureView : RenderView
     {
         var start = Stopwatch.GetTimestamp();
 
-        GraphicsContext.RenderState.SetViewport(0, 0, target.Width, target.Height);
-        target.BindAndClear();
-        GL.DepthMask(false);
-        GL.Disable(EnableCap.DepthTest);
+        SavePending(context);
 
-        var shader = Shader!;
         var texture = Texture!;
 
         if (AppliedLinear != RenderLinear)
@@ -457,13 +454,40 @@ internal sealed partial class TextureView : RenderView
             }
         }
 
+        target.BindAndClear();
+        DrawImage(context, target, RenderPosition, RenderScale, capture: false, DecodeFlags);
+
+        if (!LoggedFirstFrame)
+        {
+            LoggedFirstFrame = true;
+            Thread.Log("first texture frame submitted (includes shader link)", start);
+        }
+    }
+
+    /// <summary>Draws the image as the view shows it, or for <paramref name="capture"/> at its full size without the checkerboard.</summary>
+    private void DrawImage(RendererContext context, Framebuffer target, Vector2 position, float scale, bool capture, TextureCodec decodeFlags)
+    {
+        GraphicsContext.RenderState.SetViewport(0, 0, target.Width, target.Height);
+        GL.DepthMask(false);
+        GL.Disable(EnableCap.DepthTest);
+
+        var shader = Shader!;
+        var texture = Texture!;
+        var spriteDisplay = RenderSpriteDisplay;
+
+        // A saved image holds the whole sheet rather than its outline
+        if (capture && spriteDisplay == SpriteSheetDisplay.OutlineFrame)
+        {
+            spriteDisplay = SpriteSheetDisplay.FullSheet;
+        }
+
         shader.Use();
         shader.SetUniform("g_bTextureViewer", true);
         shader.SetUniform("g_vViewportSize", new Vector2(target.Width, target.Height));
         shader.SetUniform("g_vCheckerboardTheme", Rgba.ToVector3(Theme.Border));
-        shader.SetUniform("g_bCapturingScreenshot", false);
-        shader.SetUniform("g_vViewportPosition", RenderPosition);
-        shader.SetUniform("g_flScale", RenderScale);
+        shader.SetUniform("g_bCapturingScreenshot", capture);
+        shader.SetUniform("g_vViewportPosition", position);
+        shader.SetUniform("g_flScale", scale);
         shader.SetTexture("g_tInputTexture", texture);
         shader.SetUniform("g_vInputTextureSize", new Vector4(ImageSize.X, ImageSize.Y, texture.Depth, texture.NumMipLevels));
         shader.SetUniform("g_vTextureUvScale", UvScale);
@@ -474,19 +498,13 @@ internal sealed partial class TextureView : RenderView
         shader.SetUniform("g_bVisualizeTiling", false);
         shader.SetUniform("g_nChannelSplitMode", (int)RenderSplit);
         shader.SetUniform("g_nCubemapProjectionType", (int)RenderProjection);
-        shader.SetUniform("g_nSpriteSheetMode", (int)RenderSpriteDisplay);
+        shader.SetUniform("g_nSpriteSheetMode", (int)spriteDisplay);
         shader.SetUniform("g_vSpriteFrameMinMax", RenderFrameRect);
         shader.SetUniform("g_vSpriteCroppedMinMax", RenderCroppedRect);
-        shader.SetUniform("g_nDecodeFlags", (int)DecodeFlags);
+        shader.SetUniform("g_nDecodeFlags", (int)decodeFlags);
 
         GL.BindVertexArray(context.MeshBufferCache.EmptyVAO);
         GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
-
-        if (!LoggedFirstFrame)
-        {
-            LoggedFirstFrame = true;
-            Thread.Log("first texture frame submitted (includes shader link)", start);
-        }
     }
 
     protected override void Unload()

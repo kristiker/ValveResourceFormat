@@ -41,7 +41,10 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
     {
     }
 
-    public bool IsReady => DisplayedTexture != 0 || Error != null;
+    public bool IsReady => (DisplayedTexture != 0 || Error != null) && !IsBusy;
+
+    /// <summary>Work still running that a screenshot waits for, such as writing a file.</summary>
+    protected virtual bool IsBusy => false;
 
     /// <summary>Error from loading on the render thread, shown in place of the view.</summary>
     public string? Error { get; private set; }
