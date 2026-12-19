@@ -21,6 +21,9 @@ internal sealed partial class ViewerApp
     private static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(30);
 
     private McpServer? Automation;
+
+    // Run at the start of the next frame, once the frame they were queued in has built the sidebar
+    private readonly List<Action> AfterFrameActions = [];
     private int AutomationPort;
     private readonly Dictionary<Tab, int> TabIds = [];
     private int LastTabId;
@@ -63,7 +66,11 @@ internal sealed partial class ViewerApp
         new("camera", "Read the camera of a 3D tab, or move it at once to 'position' and 'angles'.",
             Schema([TabArgument, ("position", "array", "[x, y, z] in world units.", false), ("angles", "array", "[pitch, yaw, roll] in degrees, pitch positive downwards.", false)]), Camera),
         new("get_log", "Read the console log, oldest first. 'since' skips the lines an earlier call returned.",
-            Schema([("since", "integer", "Index of the first line to return.", false)]), (arguments, _) => OnUi(() => GetLog(arguments))),
+            Schema([
+                ("since", "integer", "Index of the first line to return, from an earlier 'next'.", false),
+                ("level", "string", "Lowest level to return: debug, info (default), warn or error.", false),
+                ("include", "string", "Case insensitive regex the lines must match.", false),
+            ]), (arguments, _) => OnUi(() => GetLog(arguments))),
         new("quit", "Close the viewer.", Schema([]), (_, _) => OnUi(Quit)),
         new("get_info", "Describe a tab without selecting it: its file, its viewer and its inner tabs.", Schema([TabArgument]), (arguments, _) => OnUi(() => GetInfo(arguments))),
         new("select_sub_tab", "List the inner tabs of a tab, such as the DATA and block tabs of a resource. 'name' selects one.",
@@ -159,6 +166,35 @@ internal sealed partial class ViewerApp
                 ("restart", "boolean", "Restart the systems. Defaults to true with 'seed'.", false),
                 ("remove", "boolean", "Remove the systems. Only those spawn_particle added can be removed. Without 'nodes', removes all of them.", false),
             ]), SetParticles),
+        new("list_controls", "List the sidebar and toolbar controls of a tab, top to bottom, with the 'group' box each sits in. Kinds: checkbox, dropdown, tree (checked item count, or each path with 'items'), slider (0 to 1), number (a tick index with its range) and button. Selects the tab, since only the shown tab builds its sidebar.",
+            Schema([TabArgument, ("items", "boolean", "Include the options of dropdowns and the paths of trees.", false)]), ListControls),
+        new("set_controls", "Change sidebar or toolbar controls as a user would, all in the next frame. Returns each changed control, and fails if any change matched no control.",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["tab"] = new JsonObject { ["type"] = "integer", ["description"] = "Tab id. Defaults to the active tab." },
+                    ["changes"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["description"] = "'name' is the name from list_controls. Give 'group' only when two controls share a name. 'item' is a tree path, such as 'Clip/Player Clip'. 'value' is true or false for a checkbox or tree item, the option text or index for a dropdown, and a number for a slider or number. Omit it to press a button or toggle a checkbox.",
+                        ["items"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["properties"] = new JsonObject
+                            {
+                                ["name"] = new JsonObject { ["type"] = "string" },
+                                ["group"] = new JsonObject { ["type"] = "string" },
+                                ["item"] = new JsonObject { ["type"] = "string" },
+                                ["value"] = new JsonObject(),
+                            },
+                            ["required"] = new JsonArray("name"),
+                        },
+                    },
+                },
+                ["required"] = new JsonArray("changes"),
+            }, SetControls),
         new("reload_shaders", "Recompile the shaders of a 3D tab from the source tree. Saving a shader file already reloads them.", Schema([TabArgument]), ReloadShaders),
     ];
 
@@ -448,11 +484,25 @@ internal sealed partial class ViewerApp
     private JsonObject GetLog(JsonObject arguments)
     {
         var since = Math.Clamp((int?)arguments["since"] ?? 0, 0, ConsoleLines.Count);
+        var include = Pattern(arguments, "include");
+        var level = (string?)arguments["level"] ?? "info";
+
+        if (!Enum.TryParse<Log.Category>(level, ignoreCase: true, out var lowest))
+        {
+            throw new ToolException("'level' is debug, info, warn or error.");
+        }
+
         var lines = new JsonArray();
 
         for (var i = since; i < ConsoleLines.Count; i++)
         {
-            lines.Add((JsonNode)ConsoleLines[i]);
+            var line = ConsoleLines[i];
+            var text = line.Prefix + line.Text;
+
+            if (line.Category >= lowest && include?.IsMatch(text) != false)
+            {
+                lines.Add((JsonNode)text);
+            }
         }
 
         return Reply(new JsonObject { ["lines"] = lines, ["next"] = ConsoleLines.Count });
@@ -906,6 +956,101 @@ internal sealed partial class ViewerApp
     private static int RequiredInt(JsonObject arguments, string name) => (int?)arguments[name] ?? throw new ToolException($"'{name}' is required.");
 
     private static string RequiredString(JsonObject arguments, string name) => (string?)arguments[name] ?? throw new ToolException($"'{name}' is required.");
+
+    private void RunAfterFrameActions()
+    {
+        if (AfterFrameActions.Count == 0)
+        {
+            return;
+        }
+
+        var actions = AfterFrameActions.ToArray();
+        AfterFrameActions.Clear();
+
+        foreach (var action in actions)
+        {
+            action();
+        }
+    }
+
+    /// <summary>Shows the tab, runs <paramref name="before"/>, and after the next frame built it returns what <paramref name="after"/> reads.</summary>
+    private async Task<T> AroundNextFrame<T>(JsonObject arguments, Action before, Func<T> after, CancellationToken cancellation)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await OnUi(() =>
+        {
+            SelectedTab = Tabs.IndexOf(FindTab(arguments));
+            before();
+
+            // Queued actions run at the end of a frame, so the next frame builds the sidebar, and the one after collects it
+            AfterFrameActions.Add(() =>
+            {
+                AfterFrameActions.Add(() => done.SetResult(after()));
+                Wake();
+            });
+
+            return true;
+        }).ConfigureAwait(false);
+
+        Wake();
+        return await done.Task.WaitAsync(FrameTimeout, cancellation).ConfigureAwait(false);
+    }
+
+    private async Task<JsonObject> ListControls(JsonObject arguments, CancellationToken cancellation)
+    {
+        var items = (bool?)arguments["items"] ?? false;
+        var controls = await AroundNextFrame(arguments, () => ControlProbe.BeginListing(items), ControlProbe.EndListing, cancellation).ConfigureAwait(false);
+        return Reply(new JsonObject { ["controls"] = new JsonArray([.. controls]) });
+    }
+
+    private async Task<JsonObject> SetControls(JsonObject arguments, CancellationToken cancellation)
+    {
+        if (arguments["changes"] is not JsonArray { Count: > 0 } requested)
+        {
+            throw new ToolException("'changes' must list at least one change.");
+        }
+
+        var changes = new List<ControlProbe.Change>();
+
+        foreach (var node in requested)
+        {
+            if (node is not JsonObject change || (string?)change["name"] is not { } name)
+            {
+                throw new ToolException("Each change needs a 'name'.");
+            }
+
+            changes.Add(new ControlProbe.Change((string?)change["group"], name, (string?)change["item"], change["value"]?.DeepClone()));
+        }
+
+        var applied = await AroundNextFrame(arguments, () => ControlProbe.Queue(changes), ControlProbe.TakeChanges, cancellation).ConfigureAwait(false);
+        var results = new JsonArray();
+        var failures = new List<string>();
+
+        foreach (var change in applied)
+        {
+            if (change.Error != null)
+            {
+                failures.Add(change.Error);
+            }
+            else if (!change.Applied)
+            {
+                failures.Add($"No enabled control '{change.Name}' was built; list_controls lists them.");
+            }
+            else
+            {
+                results.Add((JsonNode)change.Result!);
+            }
+        }
+
+        // All changes apply in the same frame, so the others did apply
+        if (failures.Count > 0)
+        {
+            throw new ToolException(string.Create(CultureInfo.InvariantCulture, $"{string.Join(" ", failures)} The other {results.Count} changes applied."));
+        }
+
+        return Reply(new JsonObject { ["changed"] = results });
+    }
 
     private JsonObject Quit()
     {

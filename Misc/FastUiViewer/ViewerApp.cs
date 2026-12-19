@@ -392,6 +392,12 @@ internal sealed partial class ViewerApp : UiApp
         {
             ui.Window.Close();
         }
+
+        if (Automation != null)
+        {
+            RunAfterFrameActions();
+            FastUi.Automation.ControlProbe.BeginFrame();
+        }
 #endif
 
         ui.SetFont(Font);

@@ -1,5 +1,9 @@
 using System.Collections.Frozen;
 
+#if DEBUG
+using FastUi.Automation;
+#endif
+
 namespace FastUi;
 
 /// <summary>
@@ -168,6 +172,13 @@ internal sealed class CheckTree
         return paths.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
     }
 
+#if DEBUG
+    /// <summary>Every path of the tree, groups included, top to bottom.</summary>
+    public ReadOnlySpan<string> AllPaths => Paths;
+
+    public bool HasPath(string path) => Array.Exists(Paths, other => other.Equals(path, StringComparison.OrdinalIgnoreCase));
+
+#endif
     /// <summary>Checks or unchecks an item and every item below it, as a click on it does.</summary>
     public void SetChecked(string path, bool value)
     {
@@ -215,6 +226,13 @@ internal sealed class CheckTree
     public bool Build(Ui ui)
     {
         var changed = false;
+#if DEBUG
+        if (ControlProbe.IsActive)
+        {
+            ControlProbe.Tree(this, ref changed);
+        }
+#endif
+
         var i = 0;
 
         while (i < Paths.Length)

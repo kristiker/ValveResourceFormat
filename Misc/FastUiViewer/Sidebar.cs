@@ -1,3 +1,7 @@
+#if DEBUG
+using FastUi.Automation;
+#endif
+
 namespace FastUi;
 
 /// <summary>Controls for the sidebar of a viewer: titled sections of small labels, pill segmented choices and tick sliders.</summary>
@@ -48,6 +52,9 @@ internal static class Sidebar
         var border = background == null ? Theme.Border : Rgba.WithAlpha(Theme.ContrastSoft, 0.4f);
         var section = ui.Node().ExpandWidth().FlowDir(Axis.Y).Gap(6).Padding(10, 8).PaddingTop(16).Border(border, 1, 6);
         var scope = section.Enter();
+#if DEBUG
+        ControlProbe.EnterSection(title);
+#endif
         ui.SetFont(BodyFont);
         ui.Text(title).Absolute(left: 8, top: -9).PaddingX(4).Background(background ?? Theme.AppMiddle).TextColor(Theme.Contrast);
         return scope;
@@ -60,6 +67,10 @@ internal static class Sidebar
 
         using var box = ui.Node().ExpandWidth().AlignContentY(0.5f).Clip().Enter();
         ui.Text(value).TextColor(Theme.Contrast);
+#if DEBUG
+        // A read-only row names no control
+        ControlProbe.LabelRow(null);
+#endif
     }
 
     /// <summary>Share of the line the label column of <see cref="LabeledRow"/> takes, in percent.</summary>
@@ -73,6 +84,9 @@ internal static class Sidebar
     {
         var row = ui.Node().ExpandWidth().Height(ControlHeight).Gap(8).AlignContentY(0.5f).Enter();
         ui.SetFont(BodyFont);
+#if DEBUG
+        ControlProbe.LabelRow(label);
+#endif
 
         using (ui.Node().Width(Size.Percent(LabelPercent)).AlignContentY(0.5f).Clip().Enter())
         {
@@ -91,6 +105,12 @@ internal static class Sidebar
         using var row = LabeledRow(ui, label);
         var pill = ui.Node().ExpandWidth().Height(ControlHeight).Padding(2).Gap(2).Background(Theme.AppSoft, 6);
         var changed = pill.Focusable(FocusKind.Keys) && StepByKeys(ui, options.Length, ref selected);
+#if DEBUG
+        if (ControlProbe.IsActive)
+        {
+            ControlProbe.Choice(label, options, ref selected, ref changed);
+        }
+#endif
 
         using var scope = pill.Enter();
         ui.SetFont(SmallFont);
@@ -174,6 +194,12 @@ internal static class Sidebar
         var field = ui.Node().Width(width).Height(ControlHeight).PaddingX(8).AlignContentY(0.5f).Background(Theme.AppSoft, 4);
         field.Border(open ? Theme.Accent : Theme.Border, 1, 4);
         var changed = field.Focusable(FocusKind.Keys) && HandleDropdownKeys(ui, options.Length, headers, ref selected, ref open);
+#if DEBUG
+        if (ControlProbe.IsActive)
+        {
+            ControlProbe.Choice(null, options, ref selected, ref changed);
+        }
+#endif
 
         if (field.OnClick())
         {
@@ -326,6 +352,13 @@ internal static class Sidebar
             value = !value;
         }
 
+#if DEBUG
+        if (ControlProbe.IsActive)
+        {
+            ControlProbe.Checkbox(label, ref value, enabled, ref changed);
+        }
+#endif
+
         using var scope = row.Enter();
         var box = ui.Node(16, 16).AlignContent(0.5f);
 
@@ -356,6 +389,12 @@ internal static class Sidebar
         ValueText(ui, valueText);
         var steps = Math.Max(1, count - 1);
         var changed = slider.Focusable(FocusKind.Keys) && StepByKeys(ui, count, ref value);
+#if DEBUG
+        if (ControlProbe.IsActive)
+        {
+            ControlProbe.Ticks(label, valueText, ref value, count, ref changed);
+        }
+#endif
 
         if (slider.OnDrag(out _) && slider.Rect.Width > 0)
         {
@@ -393,7 +432,15 @@ internal static class Sidebar
     {
         using var row = LabeledRow(ui, label);
         var slider = ui.Node().ExpandWidth().Height(18);
-        var dragged = enabled ? SliderBar(ui, slider, ref value) : DisabledSliderBar(ui, slider);
+        var dragged = false;
+#if DEBUG
+        if (ControlProbe.IsActive)
+        {
+            ControlProbe.Slider(label, valueText, ref value, enabled, ref dragged);
+        }
+#endif
+
+        dragged |= enabled ? SliderBar(ui, slider, ref value) : DisabledSliderBar(ui, slider);
         ValueText(ui, valueText);
         return dragged;
     }
@@ -443,6 +490,14 @@ internal static class Sidebar
         // Longer labels get a larger share of the row
         var button = ui.Node().Width(Size.Expand(text.Length + 4)).Height(ControlHeight).PaddingX(4).AlignContent(0.5f).Background(Theme.AppSoft, 4);
 
+        var clicked = false;
+#if DEBUG
+        if (ControlProbe.IsActive)
+        {
+            ControlProbe.Button(text, enabled, ref clicked);
+        }
+#endif
+
         if (!enabled)
         {
             button.Border(Theme.Border, 1, 4);
@@ -453,7 +508,7 @@ internal static class Sidebar
         }
 
         button.Border(button.OnHover() ? Theme.ContrastSoft : Theme.Border, 1, 4);
-        var clicked = button.OnActivate();
+        clicked |= button.OnActivate();
 
         using var scope = button.Enter();
         ui.SetFont(BodyFont);

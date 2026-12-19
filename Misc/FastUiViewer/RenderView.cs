@@ -3,6 +3,10 @@ using OpenTK.Graphics.OpenGL;
 using ValveResourceFormat.CompiledShader;
 using ValveResourceFormat.Renderer;
 
+#if DEBUG
+using FastUi.Automation;
+#endif
+
 namespace FastUi;
 
 /// <summary>
@@ -118,6 +122,9 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         {
             using var viewport = node.Enter();
             using var toolbar = ui.Node().Absolute(left: 8, top: 8, right: 8).Height(28).Gap(6).AlignContentY(0.5f).Enter();
+#if DEBUG
+            ControlProbe.EnterSection("Toolbar");
+#endif
             BuildToolbar(ui);
         }
 
@@ -304,6 +311,9 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
     private void BuildSidebarColumn(Ui ui)
     {
+#if DEBUG
+        ControlProbe.EnterSection("Sidebar");
+#endif
         if (!SidebarOnLeft)
         {
             BuildSidebarDivider(ui);
