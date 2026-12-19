@@ -32,3 +32,24 @@ Gaps in ported tools, compared to Source 2 Viewer:
 
 Sidebars matched to Source 2 Viewer: map, model, particle, material. Not compared yet: texture,
 animation graph, navmesh and the other viewers.
+
+## Per-frame allocations
+
+Measured with `--bench-allocs` in Release, steady state after warm-up, bytes per frame:
+
+| View | UI thread | Render thread |
+|---|---|---|
+| Map | 259 | not measured, it only renders on change |
+| Model | 196 | 47 |
+| Material | 160 | 47 |
+| Particle | 152 | not measured |
+| Text | 56 | 0 |
+| Package | 49 | 0 |
+| Texture | 43 | 48 |
+| Startup, no file | 2 | 0 |
+
+- The UI bytes all come from the tab content build of each view, not the title bar, tab strip or status bar.
+  The four 3D views share the most, so `RenderView.Build` and the scene sidebars are the place to look next.
+- 32 of the 47 render-thread bytes in model and material views come from `UpdatePerViewGpuBuffers`.
+- In Debug builds, `UniformBuffer.WriteToCpuBuffer` boxes its struct through `Marshal.SizeOf(object)` in a
+  `Debug.Assert` on every upload (208 bytes per frame for `CullParams` alone), so Debug numbers read high.
