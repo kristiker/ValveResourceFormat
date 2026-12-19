@@ -345,6 +345,7 @@ internal static unsafe partial class AppHost
 
         GLFW.GetFramebufferSize(MainWindow, out var width, out var height);
         var collectionsBefore = 0;
+        var processBefore = 0L;
         var keyFrames = 0;
         var keyBytes = 0L;
         var plainBytes = 0L;
@@ -354,6 +355,7 @@ internal static unsafe partial class AppHost
             if (frame == WarmupFrames)
             {
                 collectionsBefore = GC.CollectionCount(0);
+                processBefore = GC.GetTotalAllocatedBytes(precise: true);
             }
 
             // Sweep the cursor over the window, scroll both ways and press arrow keys
@@ -389,9 +391,13 @@ internal static unsafe partial class AppHost
         }
 
         var collections = GC.CollectionCount(0) - collectionsBefore;
+
+        // Every thread, so render threads of the open views count too
+        var processBytes = GC.GetTotalAllocatedBytes(precise: true) - processBefore;
         var plainFrames = MeasuredFrames - keyFrames;
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{plainFrames} hover/scroll frames: {plainBytes} bytes ({(double)plainBytes / plainFrames:0.0} per frame)"));
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{keyFrames} selection-change frames: {keyBytes} bytes ({(double)keyBytes / keyFrames:0.0} per frame)"));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"all threads: {processBytes} bytes ({(double)processBytes / MeasuredFrames:0.0} per UI frame)"));
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{collections} gen0 collections, last frame {PreviousList.Count} quads in {PreviousList.Batches.Count} draws"));
     }
 

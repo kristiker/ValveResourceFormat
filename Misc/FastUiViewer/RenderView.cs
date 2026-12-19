@@ -68,6 +68,9 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
     public bool IsReady => (DisplayedTexture != 0 || Error != null) && !IsBusy;
 
+    /// <summary>Corner radius of the viewport in logical pixels.</summary>
+    private const float ViewportRadius = 6;
+
     /// <summary>View shown alone over the whole screen, toggled with F11.</summary>
     public static RenderView? FullscreenView { get; set; }
 
@@ -173,7 +176,9 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         }
         else if (DisplayedTexture != 0)
         {
-            node.Texture(DisplayedTexture, new Vector4(0, 0, 1, 1), opaque: true);
+            // Rounded like the group boxes beside it, square when it fills the screen
+            var radius = fullscreen ? 0 : ViewportRadius;
+            node.Texture(DisplayedTexture, new Vector4(0, 0, 1, 1), opaque: true, radius: radius);
         }
     }
 

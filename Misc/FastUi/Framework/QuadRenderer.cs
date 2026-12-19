@@ -135,19 +135,24 @@ internal sealed class DrawList
     /// Draws a region of an external GL 2D texture holding premultiplied colour, with <paramref name="uv"/> as
     /// (left, top, right, bottom). <paramref name="opaque"/> ignores the texture's alpha. Batches break wherever the texture changes.
     /// </summary>
-    public void Texture(float x, float y, float width, float height, uint texture, Vector4 uv, uint tint = 0xFFFFFFFF, bool opaque = false)
+    public void Texture(float x, float y, float width, float height, uint texture, Vector4 uv, uint tint = 0xFFFFFFFF, bool opaque = false, float radius = 0)
     {
         SetTexture(texture);
         ref var instance = ref Next();
         instance.Rect = new Vector4(x, y, x + width, y + height);
         instance.Uv = uv;
-        instance.Shape = new Vector4(0, 0, opaque ? 1 : 0, ExternalTextureLayer);
+
+        // The opaque flag goes in the layer, as the third component pads the quad for soft edges
+        instance.Shape = new Vector4(radius, 0, 0, opaque ? OpaqueExternalTextureLayer : ExternalTextureLayer);
         instance.ColorTop = tint;
         instance.ColorBottom = tint;
     }
 
     /// <summary>Layer value that makes the shader sample the batch's external texture instead of the atlas.</summary>
     public const float ExternalTextureLayer = -1;
+
+    /// <summary>Layer value for an external texture whose alpha is ignored, such as a rendered view.</summary>
+    private const float OpaqueExternalTextureLayer = -2;
 
     /// <summary>Radius value that makes the shader blend each colour channel by its own subpixel coverage.</summary>
     private const float SubpixelGlyph = -1;
@@ -387,7 +392,7 @@ internal sealed unsafe class QuadRenderer
             // Premultiplied texel: white for shapes, white coverage for glyphs, colour for images
             vec4 texel = vShape.w < 0.0 ? texture(uExternal, vUv) : texture(uAtlas, vec3(vUv, vShape.w));
 
-            if (vShape.w < 0.0 && vShape.z > 0.5)
+            if (vShape.w < -1.5)
             {
                 texel.a = 1.0;
             }
