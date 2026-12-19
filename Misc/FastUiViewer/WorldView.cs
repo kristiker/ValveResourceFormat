@@ -179,15 +179,16 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
         if (Simulation != SimulationState.Stopped)
         {
             var text = Simulation == SimulationState.Playing ? "PLAY MODE" : "PLAY MODE (PAUSED)";
-            Text!.AddTextRelative(new TextRenderer.TextRenderRequest
+            // Under the toolbar floating over the top of the view
+            Text!.AddText(new TextRenderer.TextRenderRequest
             {
-                X = 0.5f,
-                Y = 0.03f,
+                X = camera.WindowSize.X / 2f,
+                Y = 60f,
                 Scale = 14f,
                 Color = PlayModeColor,
                 Text = text,
                 CenterHorizontal = true,
-            }, camera);
+            });
         }
 
         if (ShowSpeed && Walking)

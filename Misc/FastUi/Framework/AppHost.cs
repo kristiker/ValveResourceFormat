@@ -60,6 +60,7 @@ internal static unsafe class AppHost
     private static int PresentCount;
     private static int FrameCount;
     private static string? ScreenshotPath;
+    private static Recorder? Recorder;
 
     // GLFW keeps raw pointers to these, so they must stay rooted
     private static GLFWCallbacks.CursorPosCallback? CursorPosCallback;
@@ -89,6 +90,7 @@ internal static unsafe class AppHost
         string? screenshotPath = null;
         var benchAllocations = false;
         var coldShaders = false;
+        string? scriptPath = null;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -99,6 +101,14 @@ internal static unsafe class AppHost
             else if (args[i] == "--bench-allocs")
             {
                 benchAllocations = true;
+            }
+            else if (args[i] == "--record" && i + 1 < args.Length)
+            {
+                Recorder = new Recorder(Path.GetFullPath(args[++i]));
+            }
+            else if (args[i] == "--script" && i + 1 < args.Length)
+            {
+                scriptPath = args[++i];
             }
             else if (args[i] == "--cold-shaders")
             {
@@ -189,6 +199,13 @@ internal static unsafe class AppHost
             return 0;
         }
 
+        if (Recorder != null)
+        {
+            Record(scriptPath);
+            GLFW.Terminate();
+            return 0;
+        }
+
         if (benchAllocations)
         {
             WaitUntilReady();
@@ -230,6 +247,35 @@ internal static unsafe class AppHost
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{FrameCount} frames built, {PresentCount} presented, last present {LastFrameMicroseconds:0} us CPU"));
         GLFW.Terminate();
         return 0;
+    }
+
+    /// <summary>Plays the input script, if any, ticking frames at the video rate, and records until it ends.</summary>
+    private static void Record(string? scriptPath)
+    {
+        // Scripted input only, so a cursor over the hidden window cannot interfere
+        GLFW.SetCursorPosCallback(MainWindow, null);
+        GLFW.SetMouseButtonCallback(MainWindow, null);
+        GLFW.SetScrollCallback(MainWindow, null);
+        GLFW.SetKeyCallback(MainWindow, null);
+        GLFW.SetCharCallback(MainWindow, null);
+
+        var script = scriptPath == null ? null : new InputScript(scriptPath);
+        var recorder = Recorder!;
+        var end = recorder.Now + 5;
+
+        while (script != null ? !script.Done : recorder.Now < end)
+        {
+            GLFW.PollEvents();
+            script?.Apply(Ui.Input, Ui.Scale, recorder.Now, App.IsReady, recorder);
+            RunFrame(force: false);
+            recorder.Tick();
+
+            var wait = (1.0 / Recorder.FrameRate) - (recorder.Now % (1.0 / Recorder.FrameRate));
+            Thread.Sleep(TimeSpan.FromSeconds(wait));
+        }
+
+        recorder.Finish(holdSeconds: 1);
+        recorder.Dispose();
     }
 
     private static void WaitUntilReady()
@@ -537,6 +583,8 @@ internal static unsafe class AppHost
         {
             Renderer.Render(CurrentList, width, height, App.ClearColor);
             LastFrameMicroseconds = Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+
+            Recorder?.CapturePresented(width, height);
 
             if (ScreenshotPath != null)
             {
