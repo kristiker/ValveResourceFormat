@@ -232,6 +232,11 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         {
             Invalidate();
         }
+        else
+        {
+            // Render changes that arrived while this frame waited to be taken
+            Thread.Signal();
+        }
     }
 
     /// <summary>Renders a new frame each time the UI takes the last one, for scenes that move on their own.</summary>
@@ -450,7 +455,8 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
         lock (Sync)
         {
-            if (RequestedVersion == RenderedVersion || RequestedWidth == 0)
+            // Keep a published frame until the UI takes it, which wakes this thread, so steady changes cannot starve the screen
+            if (RequestedVersion == RenderedVersion || RequestedWidth == 0 || PublishedIndex >= 0)
             {
                 return;
             }
@@ -458,17 +464,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             version = RequestedVersion;
             width = RequestedWidth;
             height = RequestedHeight;
-
-            // A frame published but not taken yet is superseded; render over it rather than the one on screen
-            target = PublishedIndex >= 0 ? PublishedIndex : 1 - Math.Max(DisplayedIndex, 0);
-
-            if (PublishedIndex >= 0)
-            {
-                GL.DeleteSync(PublishedFence);
-                PublishedIndex = -1;
-                PublishedFence = 0;
-            }
-
+            target = 1 - Math.Max(DisplayedIndex, 0);
             releaseFence = ReleaseFences[target];
             ReleaseFences[target] = 0;
             Snapshot();
