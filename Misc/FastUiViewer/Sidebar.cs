@@ -7,12 +7,32 @@ internal static class Sidebar
     private const float ControlHeight = 26;
     private const float SliderInset = 6;
 
-    /// <summary>Font for labels, set once at startup.</summary>
+    /// <summary>Fonts for captions and labels, and for values, set once at startup.</summary>
     public static Font SmallFont { get; set; } = null!;
+    public static Font BodyFont { get; set; } = null!;
 
-    /// <summary>Starts the sidebar column; build sections inside the returned scope.</summary>
+    /// <summary>Starts the sidebar column; build an optional <see cref="FileHeader"/> and then <see cref="BeginControls"/> inside it.</summary>
     public static NodeScope Begin(Ui ui)
-        => ui.Node().Width(Width).ExpandHeight().FlowDir(Axis.Y).Padding(14, 12).Gap(18).ScrollY().Background(Theme.AppMiddle).Enter();
+        => ui.Node().Width(Width).ExpandHeight().FlowDir(Axis.Y).Background(Theme.AppMiddle).Enter();
+
+    /// <summary>Starts the scrolling list of sections under the header.</summary>
+    public static NodeScope BeginControls(Ui ui)
+        => ui.Node().ExpandWidth().ExpandHeight().FlowDir(Axis.Y).Padding(14, 12).Gap(18).ScrollY().Enter();
+
+    /// <summary>
+    /// The previewed file's icon and name pinned above the controls with an accent underline, for previews that have
+    /// no tab showing the name.
+    /// </summary>
+    public static void FileHeader(Ui ui, in AtlasImage icon, string name)
+    {
+        using (ui.Node().ExpandWidth().Height(30).PaddingRight(8).AlignContentY(0.5f).Enter())
+        {
+            ui.Node(28, 28).Image(icon);
+            ui.Text(name).ExpandWidth();
+        }
+
+        ui.Node(Size.Expand(), 2).Background(Theme.Accent);
+    }
 
     /// <summary>The line between the sidebar and the view.</summary>
     public static void Divider(Ui ui) => ui.Node(Size.Pixels(1), Size.Expand()).Background(Theme.Border);
@@ -22,7 +42,9 @@ internal static class Sidebar
     {
         var section = ui.Node().ExpandWidth().FlowDir(Axis.Y).Gap(8);
         var scope = section.Enter();
-        ui.Text(title).TextColor(Theme.Contrast);
+        ui.SetFont(SmallFont);
+        ui.Text(title).TextColor(Theme.ContrastSoft);
+        ui.SetFont(BodyFont);
         return scope;
     }
 

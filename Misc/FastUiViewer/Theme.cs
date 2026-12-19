@@ -6,10 +6,6 @@ internal static class Theme
     public static readonly uint App = Rgba.Hex(0x161920);
     public static readonly uint AppMiddle = Rgba.Hex(0x222733);
     public static readonly uint AppSoft = Rgba.Hex(0x2C313D);
-
-    /// <summary>Checkerboard behind transparent texels: two close tones above both pane colours, so image edges stay visible.</summary>
-    public static readonly uint CheckerDark = Rgba.Hex(0x353B4A);
-    public static readonly uint CheckerLight = Rgba.Hex(0x3F4657);
     public static readonly uint Border = Rgba.Hex(0x33394A);
     public static readonly uint Contrast = Rgba.Hex(0xFFFFFF);
     public static readonly uint ContrastSoft = Rgba.Hex(0x9E9FA4);

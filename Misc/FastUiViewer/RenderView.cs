@@ -156,8 +156,10 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
     /// <summary>Puts the sidebar left of the view, as in a tab of its own, instead of right as in a package preview.</summary>
     public bool SidebarOnLeft { get; init; }
 
-    /// <summary>Colour of the surface the view sits on, for the area its content does not cover.</summary>
-    public uint CanvasColor { get; init; } = Theme.AppMiddle;
+    /// <summary>File name for the sidebar header, shown in previews where no tab names the file.</summary>
+    public string? HeaderName { get; init; }
+
+    public AtlasImage HeaderIcon { get; init; }
 
     private void BuildSidebarColumn(Ui ui)
     {
@@ -168,7 +170,15 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
 
         using (Sidebar.Begin(ui))
         {
-            BuildSidebar(ui);
+            if (HeaderName != null)
+            {
+                Sidebar.FileHeader(ui, HeaderIcon, HeaderName);
+            }
+
+            using (Sidebar.BeginControls(ui))
+            {
+                BuildSidebar(ui);
+            }
         }
 
         if (SidebarOnLeft)

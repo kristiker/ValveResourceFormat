@@ -17,9 +17,6 @@ internal sealed class TextureView : RenderView
     private const float MaxScale = 64;
     private const float ZoomStep = 1.2f;
 
-    /// <summary>Checkerboard cell size, in logical pixels.</summary>
-    private const float CheckerCellSize = 10;
-
     private static readonly string[] ChannelNames = ["RGB", "RGBA", "R", "G", "B", "A"];
     private static readonly ChannelMapping[] ChannelOptions = [ChannelMapping.RGB, ChannelMapping.RGBA, ChannelMapping.R, ChannelMapping.G, ChannelMapping.B, ChannelMapping.A];
     private static readonly string[] FilteringNames = ["Point", "Linear"];
@@ -95,7 +92,7 @@ internal sealed class TextureView : RenderView
 
     protected override void BuildSidebar(Ui ui)
     {
-        using (Sidebar.Section(ui, "Texture"))
+        using (Sidebar.Section(ui, "TEXTURE"))
         {
             foreach (var (label, value) in InfoRows)
             {
@@ -103,7 +100,7 @@ internal sealed class TextureView : RenderView
             }
         }
 
-        using (Sidebar.Section(ui, "View"))
+        using (Sidebar.Section(ui, "VIEW"))
         {
             var changed = Sidebar.Segmented(ui, "Channels", ChannelNames, ref ChannelIndex);
             changed |= Sidebar.Segmented(ui, "Filtering", FilteringNames, ref FilteringIndex);
@@ -261,11 +258,7 @@ internal sealed class TextureView : RenderView
         shader.Use();
         shader.SetUniform("g_bTextureViewer", true);
         shader.SetUniform("g_vViewportSize", new Vector2(target.Width, target.Height));
-        shader.SetUniform("g_vCheckerboardTheme", Rgba.ToVector3(Theme.CheckerDark));
-        shader.SetUniform("g_vCheckerboardTheme2", Rgba.ToVector3(Theme.CheckerLight));
-        shader.SetUniform("g_flCheckerboardCellSize", MathF.Round(CheckerCellSize * Thread.UiScale));
-        shader.SetUniform("g_bCheckerboardUnderImageOnly", true);
-        shader.SetUniform("g_vViewportBackground", Rgba.ToVector3(CanvasColor));
+        shader.SetUniform("g_vCheckerboardTheme", Rgba.ToVector3(Theme.Border));
         shader.SetUniform("g_bCapturingScreenshot", false);
         shader.SetUniform("g_vViewportPosition", RenderPosition);
         shader.SetUniform("g_flScale", RenderScale);

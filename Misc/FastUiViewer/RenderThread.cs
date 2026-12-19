@@ -30,12 +30,8 @@ internal sealed unsafe class RenderThread : IDisposable
     /// <summary>Startup timings and errors for the console tab.</summary>
     public ConcurrentQueue<string> Messages { get; } = new();
 
-    /// <summary>UI scale, for sizes renderers draw in logical pixels.</summary>
-    public float UiScale { get; }
-
-    public RenderThread(IHostWindow window, Action wakeUi, float uiScale)
+    public RenderThread(IHostWindow window, Action wakeUi)
     {
-        UiScale = uiScale;
         WakeUiAction = wakeUi;
         var start = Stopwatch.GetTimestamp();
         GlContext = window.CreateSharedContext();

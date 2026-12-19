@@ -118,6 +118,7 @@ internal sealed class ViewerApp : UiApp
         SmallFont = new Font(Font.FindSystemFont(), font.PixelSize - (int)MathF.Round(ui.Scale), font.Atlas);
         SmallFont.Prewarm();
         Sidebar.SmallFont = SmallFont;
+        Sidebar.BodyFont = font;
         Icons = new IconSet(font.Atlas);
         Icons.Register("CaptionMinimize", MinimizeSvg);
         Icons.Register("CaptionMaximize", MaximizeSvg);
@@ -155,7 +156,7 @@ internal sealed class ViewerApp : UiApp
 
     private RenderThread StartRenderThread()
     {
-        var thread = new RenderThread(Ui!.Window, Wake, Ui.Scale);
+        var thread = new RenderThread(Ui!.Window, Wake);
         RenderThreads.Add(thread);
         return thread;
     }
@@ -329,24 +330,30 @@ internal sealed class ViewerApp : UiApp
         SelectedTab = index;
     }
 
-    /// <summary>Viewer for a parsed resource, each on its own render thread, or null to list its blocks.</summary>
-    private TextureView? CreateViewer(Resource resource) => CreateViewer(resource, null);
-
-    /// <summary>Viewer for a parsed resource, on the given render thread or a thread of its own.</summary>
-    private TextureView? CreateViewer(Resource resource, RenderThread? thread)
+    /// <summary>Viewer for a file opened in a tab, on a render thread of its own with the sidebar on the left, or null to list its blocks.</summary>
+    private TextureView? CreateViewer(Resource resource)
     {
         if (resource.ResourceType != ResourceType.Texture)
         {
             return null;
         }
 
-        // Viewers in tabs of their own get their own thread and the sidebar on the left; previews share the package view's thread
-        if (thread == null)
+        return new TextureView(TakeRenderThread(), resource) { SidebarOnLeft = true };
+    }
+
+    /// <summary>Viewer for a file selected in a package tree, with a header naming the file.</summary>
+    private TextureView? CreatePreviewViewer(Resource resource, RenderThread thread, PackageEntry entry)
+    {
+        if (resource.ResourceType != ResourceType.Texture)
         {
-            return new TextureView(TakeRenderThread(), resource) { SidebarOnLeft = true };
+            return null;
         }
 
-        return new TextureView(thread, resource) { CanvasColor = Theme.AppSoft };
+        return new TextureView(thread, resource)
+        {
+            HeaderName = entry.GetFileName(),
+            HeaderIcon = Icons.ForExtension(entry.TypeName, (int)Ui!.Px(16)),
+        };
     }
 
     private void CloseTab(int index)
@@ -402,7 +409,7 @@ internal sealed class ViewerApp : UiApp
             GridMode = StartInGrid,
             OpenEntry = entry => OpenEntry(package, entry),
             StartRenderThread = TakeRenderThread,
-            CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, thread)),
+            CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreatePreviewViewer(resource, thread, entry)),
         };
 
         if (StartFolder != null)
