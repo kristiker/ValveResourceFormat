@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using SkiaSharp;
 using ValvePak;
@@ -463,6 +464,7 @@ internal sealed class ViewerApp : UiApp
     }
 
     /// <summary>Opens a tab to export the files of a folder and its subfolders.</summary>
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The export view owns the export and disposes it with its tab")]
     private void ExportFolder(PackageTree package, PackageFolder folder, bool decompile)
     {
         var entries = new List<PackageEntry>();

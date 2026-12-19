@@ -59,7 +59,9 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
         public float[] Values => values;
         public string[] Texts { get; } = [.. values.Select(FormatValue)];
         public bool Checked = values[0] != 0;
-        public string ValueText => string.Join(' ', Texts.Take(count));
+
+        /// <summary>Values of a parameter that is not editable, which never change.</summary>
+        public string ValueText { get; } = string.Join(' ', values.Take(count).Select(FormatValue));
     }
 
     private sealed record ParamGroup(string Heading, ParamRow[] Rows);
@@ -498,8 +500,9 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
             case ParamKind.Bool:
                 if (Sidebar.Checkbox(ui, row.Name, ref row.Checked))
                 {
+                    var key = row.Key;
                     var value = row.Checked ? 1 : 0;
-                    Post(() => SetInt(row.Key, value));
+                    Post(() => SetInt(key, value));
                 }
 
                 break;
@@ -507,9 +510,10 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
             case ParamKind.Float or ParamKind.Int:
                 if (BuildComponent(ui, row, 0, row.Name))
                 {
+                    var key = row.Key;
                     var value = row.Values[0];
                     var kind = row.Kind;
-                    Post(() => SetScalar(row.Key, kind, value));
+                    Post(() => SetScalar(key, kind, value));
                 }
 
                 break;
@@ -527,8 +531,9 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
 
                 if (changed)
                 {
+                    var key = row.Key;
                     var vector = new Vector4(row.Values[0], row.Values[1], row.Values[2], row.Values[3]);
-                    Post(() => PreviewMaterial!.VectorParams[row.Key] = vector);
+                    Post(() => PreviewMaterial!.VectorParams[key] = vector);
                 }
 
                 break;

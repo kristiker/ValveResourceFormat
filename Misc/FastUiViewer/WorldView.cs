@@ -172,7 +172,6 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
             var walk = !Walking;
             Post(() => PlayerInput.SetWalkMode(walk));
         }
-
     }
 
     protected override void AddOverlayText(Camera camera)

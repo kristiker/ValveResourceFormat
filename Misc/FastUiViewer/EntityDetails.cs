@@ -415,5 +415,4 @@ internal sealed class EntityDetails
 
         ui.Window.SetClipboard(string.Join('\t', table.Rows[SelectedDetailRow]));
     }
-
 }

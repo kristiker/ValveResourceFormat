@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -17,6 +18,8 @@ internal static class AssetInfo
     private static readonly ConcurrentDictionary<string, Lazy<ToolsInfo?>> ToolsInfos = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Where a file is stored, what the tools asset info says about it and which files reference it.</summary>
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(ToolsInfo.File))]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The serialized file type and its nested types are kept by DynamicDependency")]
     public static string Describe(string packagePath, PackageEntry entry)
     {
         var toolsInfo = ToolsInfos.GetOrAdd(packagePath, static path => new Lazy<ToolsInfo?>(() => LoadToolsInfo(path))).Value;

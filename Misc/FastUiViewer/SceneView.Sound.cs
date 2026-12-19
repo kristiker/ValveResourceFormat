@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Threading;
 using ValveResourceFormat.Renderer;
@@ -32,6 +33,7 @@ internal abstract partial class SceneView
     }
 
     /// <summary>Opens the default audio device and loads the game's sound events. Call from <see cref="LoadScene"/>.</summary>
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The sound player owns the device and disposes it")]
     protected void InitializeSoundPlayer()
     {
         WaveOutAudioDevice device;

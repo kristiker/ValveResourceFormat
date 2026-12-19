@@ -185,8 +185,9 @@ internal sealed partial class ModelView
 
             if (row.Options.Length > 0 && Sidebar.Dropdown(ui, row.StateKey, row.Options, ref PickSelections[i], ref PickOpen[i]))
             {
+                var picked = row;
                 var selection = PickSelections[i];
-                Post(() => SetPick(row, selection));
+                Post(() => SetPick(picked, selection));
             }
         }
 
