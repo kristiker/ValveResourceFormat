@@ -34,5 +34,23 @@ internal abstract partial class SceneView
 
         return done.Task;
     }
+
+    /// <summary>Recompiles every shader between frames; returns the compile error, or null.</summary>
+    public Task<string?> AutomationReloadShaders()
+    {
+        var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Post(() =>
+        {
+            ReloadShaders(null);
+
+            // Answered to the caller instead of the dialog
+            var error = ShaderReloadError;
+            ShaderReloadError = null;
+            done.SetResult(error);
+        });
+
+        return done.Task;
+    }
 }
 #endif

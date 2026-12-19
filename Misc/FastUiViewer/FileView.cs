@@ -40,6 +40,27 @@ internal sealed partial class FileView : IDisposable
     public bool Done => done;
 
     /// <summary>Read, and showing its viewer's first frame if it has a viewer.</summary>
+#if DEBUG
+    /// <summary>Names of the inner tabs, for automation.</summary>
+    public string[] SubTabNames => [.. Tabs.Select(static tab => tab.Name)];
+
+    public string? SelectedSubTabName => SelectedTab < Tabs.Count ? Tabs[SelectedTab].Name : null;
+
+    /// <summary>Selects the inner tab named <paramref name="name"/>; returns false when there is none.</summary>
+    public bool SelectSubTab(string name)
+    {
+        var index = Tabs.FindIndex(tab => tab.Name == name);
+
+        if (index < 0)
+        {
+            return false;
+        }
+
+        SelectedTab = index;
+        return true;
+    }
+
+#endif
     public bool IsReady => Done && (Error != null || (TriedViewer && (Viewer == null || Viewer.IsReady)));
 
     /// <summary>Opens a file the resource refers to by its path, from the References tab.</summary>

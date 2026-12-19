@@ -1,9 +1,13 @@
 #if DEBUG
 using System.Globalization;
+using System.Diagnostics;
+using System.IO.Enumeration;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FastUi.Automation;
+using SkiaSharp;
+using ValvePak;
 using ValveResourceFormat.IO;
 
 namespace FastUi;
@@ -57,6 +61,23 @@ internal sealed partial class ViewerApp
         new("get_log", "Read the console log, oldest first. 'since' skips the lines an earlier call returned.",
             Schema([("since", "integer", "Index of the first line to return.", false)]), (arguments, _) => OnUi(() => GetLog(arguments))),
         new("quit", "Close the viewer.", Schema([]), (_, _) => OnUi(Quit)),
+        new("get_info", "Describe a tab without selecting it: its file, its viewer and its inner tabs.", Schema([TabArgument]), (arguments, _) => OnUi(() => GetInfo(arguments))),
+        new("select_sub_tab", "List the inner tabs of a tab, such as the DATA and block tabs of a resource. 'name' selects one.",
+            Schema([TabArgument, ("name", "string", "Exact title of the inner tab to select.", false)]), (arguments, _) => OnUi(() => SelectSubTab(arguments))),
+        new("reload_tab", "Reopen a tab from its file and wait for it to load. The tab gets a new id, and 'replaced' is the old one.", Schema([TabArgument]), ReloadTab),
+        new("list_package", "List the files of a package tab or of a .vpk on disk, sorted by path, with sizes in bytes.",
+            Schema([
+                TabArgument,
+                ("package", "string", "Absolute path of a .vpk on disk to read instead of a tab.", false),
+                ("folder", "string", "Only files under this folder, such as models/heroes.", false),
+                ("pattern", "string", "Case insensitive wildcard with * and ?, such as *.vmdl_c. Matches the file name, or the whole path if it contains a /.", false),
+                ("offset", "integer", "Files to skip, from 'next_offset'.", false),
+                ("limit", "integer", "Maximum files, 100 by default.", false),
+            ]), ListPackage),
+        new("compare_screenshots", "Compare two image files pixel by pixel. Counts the pixels that differ by more than 'threshold' in any channel.",
+            Schema([("a", "string", "Absolute path of the first image.", true), ("b", "string", "Absolute path of the second image.", true), ("threshold", "integer", "Largest channel difference still counted as equal, 0 by default.", false)]),
+            (arguments, _) => Task.FromResult(CompareScreenshots(arguments))),
+        new("reload_shaders", "Recompile the shaders of a 3D tab from the source tree. Saving a shader file already reloads them.", Schema([TabArgument]), ReloadShaders),
     ];
 
     private static readonly (string Name, string Type, string Description, bool Required) TabArgument = ("tab", "integer", "Tab id. Defaults to the active tab.", false);
@@ -342,6 +363,197 @@ internal sealed partial class ViewerApp
         }
 
         return Reply(new JsonObject { ["lines"] = lines, ["next"] = ConsoleLines.Count });
+    }
+
+    private JsonObject GetInfo(JsonObject arguments)
+    {
+        var tab = FindTab(arguments);
+        var info = DescribeTab(tab);
+
+        if (tab.File is { } file)
+        {
+            info["sub_tabs"] = new JsonArray([.. file.SubTabNames.Select(static name => (JsonNode)name)]);
+            info["selected_sub_tab"] = file.SelectedSubTabName;
+        }
+
+        return Reply(info);
+    }
+
+    private JsonObject SelectSubTab(JsonObject arguments)
+    {
+        var tab = FindTab(arguments);
+        var file = tab.File ?? throw new ToolException(string.Create(CultureInfo.InvariantCulture, $"Tab {IdOf(tab)} has no inner tabs."));
+
+        if ((string?)arguments["name"] is { } name && !file.SelectSubTab(name))
+        {
+            throw new ToolException($"No inner tab '{name}', the tabs are {string.Join(", ", file.SubTabNames)}.");
+        }
+
+        return Reply(new JsonObject
+        {
+            ["tabs"] = new JsonArray([.. file.SubTabNames.Select(static name => (JsonNode)name)]),
+            ["selected"] = file.SelectedSubTabName,
+        });
+    }
+
+    private async Task<JsonObject> ReloadTab(JsonObject arguments, CancellationToken cancellation)
+    {
+        var (replaced, path) = await OnUi(() =>
+        {
+            var tab = FindTab(arguments);
+            var link = tab.File is { } file && tab.Owner is { } owner ? VpkLink.Create([owner.Path, file.Path]) : TabPath(tab);
+
+            if (link.Length == 0)
+            {
+                throw new ToolException(string.Create(CultureInfo.InvariantCulture, $"Tab {IdOf(tab)} has no file to reopen."));
+            }
+
+            var id = IdOf(tab);
+            RequestCloseTab(Tabs.IndexOf(tab));
+            return (id, link);
+        }).ConfigureAwait(false);
+
+        var reply = await OpenFile(new JsonObject { ["path"] = path }, cancellation).ConfigureAwait(false);
+        var reopened = JsonNode.Parse((string)reply["content"]![0]!["text"]!)!.AsObject();
+        reopened["replaced"] = replaced;
+        return Reply(reopened);
+    }
+
+    private async Task<JsonObject> ListPackage(JsonObject arguments, CancellationToken cancellation)
+    {
+        var folder = ((string?)arguments["folder"] ?? string.Empty).Replace('\\', '/').Trim('/');
+        var pattern = (string?)arguments["pattern"];
+        var offset = Math.Max(0, (int?)arguments["offset"] ?? 0);
+        var limit = Math.Max(1, (int?)arguments["limit"] ?? 100);
+
+        if ((string?)arguments["package"] is { } packagePath)
+        {
+            return await Task.Run(() =>
+            {
+                using var onDisk = new Package();
+                onDisk.Read(packagePath);
+                return ListEntries(onDisk, Path.GetFullPath(packagePath), folder, pattern, offset, limit);
+            }, cancellation).ConfigureAwait(false);
+        }
+
+        // On the UI thread, where the tab cannot close and dispose its package meanwhile
+        return await OnUi(() =>
+        {
+            var tab = FindTab(arguments);
+            var tree = tab.Package ?? tab.Owner;
+
+            if (tree?.Package is not { } package)
+            {
+                throw new ToolException(string.Create(CultureInfo.InvariantCulture, $"Tab {IdOf(tab)} is not a package or a file in one. Pass 'package' to read a .vpk on disk."));
+            }
+
+            return ListEntries(package, tree.Path, folder, pattern, offset, limit);
+        }).ConfigureAwait(false);
+    }
+
+    private static JsonObject ListEntries(Package package, string packagePath, string folder, string? pattern, int offset, int limit)
+    {
+        var matchesPath = pattern?.Contains('/', StringComparison.Ordinal) == true;
+        var matches = new List<PackageEntry>();
+
+        foreach (var (_, entries) in package.Entries ?? [])
+        {
+            foreach (var entry in entries)
+            {
+                var path = entry.GetFullPath();
+
+                if (folder.Length > 0 && !path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (pattern != null && !FileSystemName.MatchesSimpleExpression(pattern, matchesPath ? path : entry.GetFileName()))
+                {
+                    continue;
+                }
+
+                matches.Add(entry);
+            }
+        }
+
+        matches.Sort(static (a, b) => string.Compare(a.GetFullPath(), b.GetFullPath(), StringComparison.OrdinalIgnoreCase));
+
+        var files = new JsonArray();
+
+        foreach (var entry in matches.Skip(offset).Take(limit))
+        {
+            files.Add((JsonNode)new JsonObject { ["path"] = entry.GetFullPath(), ["size"] = entry.TotalLength });
+        }
+
+        var reply = new JsonObject
+        {
+            ["package"] = VpkLink.Create([packagePath]),
+            ["total"] = matches.Count,
+            ["files"] = files,
+        };
+
+        if (offset + limit < matches.Count)
+        {
+            reply["next_offset"] = offset + limit;
+        }
+
+        return Reply(reply);
+    }
+
+    private static JsonObject CompareScreenshots(JsonObject arguments)
+    {
+        var pathA = (string?)arguments["a"] ?? throw new ToolException("compare_screenshots needs 'a'.");
+        var pathB = (string?)arguments["b"] ?? throw new ToolException("compare_screenshots needs 'b'.");
+        var threshold = (int?)arguments["threshold"] ?? 0;
+
+        using var a = SKBitmap.Decode(pathA) ?? throw new ToolException($"Could not read '{pathA}'.");
+        using var b = SKBitmap.Decode(pathB) ?? throw new ToolException($"Could not read '{pathB}'.");
+
+        if (a.Width != b.Width || a.Height != b.Height)
+        {
+            throw new ToolException(string.Create(CultureInfo.InvariantCulture, $"The images differ in size: {a.Width}x{a.Height} and {b.Width}x{b.Height}."));
+        }
+
+        var different = 0;
+        var largest = 0;
+
+        for (var y = 0; y < a.Height; y++)
+        {
+            for (var x = 0; x < a.Width; x++)
+            {
+                var pixelA = a.GetPixel(x, y);
+                var pixelB = b.GetPixel(x, y);
+                var difference = Math.Max(Math.Max(Math.Abs(pixelA.Red - pixelB.Red), Math.Abs(pixelA.Green - pixelB.Green)), Math.Max(Math.Abs(pixelA.Blue - pixelB.Blue), Math.Abs(pixelA.Alpha - pixelB.Alpha)));
+                largest = Math.Max(largest, difference);
+
+                if (difference > threshold)
+                {
+                    different++;
+                }
+            }
+        }
+
+        return Reply(new JsonObject
+        {
+            ["width"] = a.Width,
+            ["height"] = a.Height,
+            ["different_pixels"] = different,
+            ["largest_difference"] = largest,
+        });
+    }
+
+    private async Task<JsonObject> ReloadShaders(JsonObject arguments, CancellationToken cancellation)
+    {
+        var view = await WaitForScene(arguments, cancellation).ConfigureAwait(false);
+        var start = Stopwatch.GetTimestamp();
+        var error = await view.AutomationReloadShaders().ConfigureAwait(false);
+
+        if (error != null)
+        {
+            throw new ToolException("Failed to reload shaders: " + error);
+        }
+
+        return Reply(new JsonObject { ["milliseconds"] = Math.Round(Stopwatch.GetElapsedTime(start).TotalMilliseconds) });
     }
 
     private JsonObject Quit()
