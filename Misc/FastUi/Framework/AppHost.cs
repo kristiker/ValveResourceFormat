@@ -557,6 +557,8 @@ internal static unsafe partial class AppHost
                 Keys.F5 => UiKey.F5,
                 Keys.F3 => UiKey.F3,
                 Keys.F4 => UiKey.F4,
+                Keys.F10 => UiKey.F10,
+                Keys.Menu => UiKey.ContextMenu,
                 Keys.F11 => UiKey.F11,
                 Keys.H => UiKey.H,
                 Keys.L => UiKey.L,

@@ -101,8 +101,14 @@ internal sealed partial class PackageView
 
     private void OpenContextMenu(Ui ui)
     {
-        ContextMenu.Open(new Vector2(ui.Input.MouseX, ui.Input.MouseY));
+        // A menu opened from the keyboard drops below its row, with the first item highlighted
+        var fromKeyboard = KeyboardMenuPosition != null;
+        ContextMenu.Open(KeyboardMenuPosition ?? new Vector2(ui.Input.MouseX, ui.Input.MouseY), fromKeyboard);
+        KeyboardMenuPosition = null;
     }
+
+    /// <summary>Where Shift+F10 or the Menu key opens the next context menu, under the selected row; null for the cursor.</summary>
+    private Vector2? KeyboardMenuPosition;
 
     private void OpenFileMenu(Ui ui, PackageEntry entry)
     {

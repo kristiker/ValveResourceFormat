@@ -135,6 +135,10 @@ internal enum UiKey
     F5,
     F3,
     F4,
+    F10,
+
+    /// <summary>The Menu key, between the right Windows and Ctrl keys.</summary>
+    ContextMenu,
     F11,
     Zero,
     Plus,
@@ -1129,6 +1133,9 @@ internal sealed class Ui
         TrapStart = FocusOrder.Count;
         TrapEnd = int.MaxValue;
     }
+
+    /// <summary>Takes a pressed Shift+F10 or Menu key, which open the context menu of the focused list's selected row.</summary>
+    internal bool TakeContextMenuKey() => (Input.Shift && Input.Take(UiKey.F10)) | Input.Take(UiKey.ContextMenu);
 
     /// <summary>Takes a pressed Enter or Space while the focus ring shows, which activate the focused control.</summary>
     internal bool TakeActivation() => FocusVisible && (Input.Take(UiKey.Enter) | Input.Take(UiKey.Space));

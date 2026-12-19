@@ -41,6 +41,9 @@ internal sealed partial class PackageView : IDisposable
     private bool RevealSelection;
     private string PathText = string.Empty;
     private PackageFolder SelectedFolder;
+
+    // Whether the tree has the keyboard focus this frame, so Shift+F10 opens its selected row's menu
+    private bool TreeFocused;
     /// <summary>Selected rows of the listing, and the one a Shift click extends the selection from.</summary>
     private readonly HashSet<FolderItem> Selection = [];
     private FolderItem? SelectionAnchor;
@@ -185,7 +188,9 @@ internal sealed partial class PackageView : IDisposable
 
         var scroll = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(2).ScrollY();
 
-        if (scroll.Focusable(FocusKind.Keys))
+        TreeFocused = scroll.Focusable(FocusKind.Keys);
+
+        if (TreeFocused)
         {
             HandleTreeKeys(ui, ListKeys.PageRows(ui, scroll, TreeRowHeight));
         }
@@ -402,6 +407,11 @@ internal sealed partial class PackageView : IDisposable
         {
             OpenFolderMenu(ui, folder);
         }
+        else if (TreeFocused && SelectedEntry == null && folder == SelectedFolder && ui.TakeContextMenuKey())
+        {
+            KeyboardMenuPosition = new Vector2(row.Rect.X, row.Rect.Bottom);
+            OpenFolderMenu(ui, folder);
+        }
 
         if (row.OnDoubleClick() && !isRoot)
         {
@@ -467,6 +477,11 @@ internal sealed partial class PackageView : IDisposable
 
         if (row.OnRightClick())
         {
+            OpenFileMenu(ui, file.Entry!);
+        }
+        else if (TreeFocused && file.Entry == SelectedEntry && ui.TakeContextMenuKey())
+        {
+            KeyboardMenuPosition = new Vector2(row.Rect.X, row.Rect.Bottom);
             OpenFileMenu(ui, file.Entry!);
         }
 

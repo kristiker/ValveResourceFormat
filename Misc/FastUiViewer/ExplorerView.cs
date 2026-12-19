@@ -52,6 +52,9 @@ internal sealed class ExplorerView
     private bool Scanning = true;
     private int Selected = -1;
 
+    // Whether the list has the keyboard focus this frame, so Shift+F10 opens its selected row's menu
+    private bool ListFocused;
+
     public ExplorerView(IconSet icons, Action wake)
     {
         Icons = icons;
@@ -183,7 +186,9 @@ internal sealed class ExplorerView
 
         var list = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(4).ScrollY();
 
-        if (list.Focusable(FocusKind.Keys) && HandleKeys(ui, ListKeys.PageRows(ui, list, RowHeight)))
+        ListFocused = list.Focusable(FocusKind.Keys);
+
+        if (ListFocused && HandleKeys(ui, ListKeys.PageRows(ui, list, RowHeight)))
         {
             list.ScrollIntoView(ui.Px(4 + (Selected * RowHeight)), ui.Px(RowHeight));
         }
@@ -426,12 +431,23 @@ internal sealed class ExplorerView
             OpenFile?.Invoke(row.Group.Paths[row.File]);
         }
 
-        if (node.OnRightClick())
+        var rightClicked = node.OnRightClick();
+
+        // Shift+F10 or the Menu key open the selected row's menu below it, with the first item highlighted
+        if (rightClicked || (ListFocused && index == Selected && ui.TakeContextMenuKey()))
         {
             Selected = index;
             MenuPath = row.Group.Paths[row.File];
             FileMenuItems = MenuItemsFor(row.Group, MenuPath);
-            FileMenu.Open(new Vector2(ui.Input.MouseX, ui.Input.MouseY));
+
+            if (rightClicked)
+            {
+                FileMenu.Open(new Vector2(ui.Input.MouseX, ui.Input.MouseY));
+            }
+            else
+            {
+                FileMenu.Open(new Vector2(node.Rect.X, node.Rect.Bottom), highlightFirst: true);
+            }
         }
 
         using var scope = node.Enter();
