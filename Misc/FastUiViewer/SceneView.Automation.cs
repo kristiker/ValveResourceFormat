@@ -61,7 +61,7 @@ internal abstract partial class SceneView
 
         if (position != null || angles != null)
         {
-            Renderer.Camera.CopyFrom(camera);
+            SettleAutomationCamera();
         }
 
         var picker = Picker!.Texture;
@@ -76,7 +76,7 @@ internal abstract partial class SceneView
         var camera = Input!.Camera;
         var size = bounds.Size * 1.5f;
         camera.FrameObject(bounds.Center, size.X, size.Z, size.Y);
-        Renderer.Camera.CopyFrom(camera);
+        SettleAutomationCamera();
 
         return new JsonObject
         {
@@ -85,6 +85,20 @@ internal abstract partial class SceneView
             ["center"] = AutomationVector(bounds.Center),
             ["size"] = AutomationVector(bounds.Size),
         };
+    }
+
+    /// <summary>Shows the camera where automation placed it, ending any glide toward another pose.</summary>
+    private void SettleAutomationCamera()
+    {
+        // Glides run on scene time, which a paused clock would hold mid-way
+        CancelCameraIntro();
+        Input!.SaveCameraForTransition(transitionDuration: 0f);
+        Renderer.Camera.CopyFrom(Input.Camera);
+    }
+
+    /// <summary>Drops a camera glide the view planned on opening.</summary>
+    protected virtual void CancelCameraIntro()
+    {
     }
 
     /// <summary>Draws frames until the automation clock finished its step, then settles the result.</summary>

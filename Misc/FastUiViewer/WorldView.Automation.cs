@@ -403,6 +403,10 @@ internal sealed partial class WorldView
         return DescribeEntity(new EntityRow(id, data, group, entity, EntityPosition(data, group, entity)));
     }
 
+    protected override void CancelCameraIntro() => IntroPending = false;
+
+    protected override EntityLump.Entity AutomationEntityById(int id) => RowById(id).Data;
+
     protected override int? AutomationEntityId(EntityLump.Entity? data)
     {
         if (data == null || World == null)

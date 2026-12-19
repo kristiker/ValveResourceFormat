@@ -130,6 +130,35 @@ internal sealed partial class ViewerApp
             Schema([TabArgument, ("entity", "integer", "Entity id.", false), ("min", "array", "One corner of a world box, with 'max'.", false), ("max", "array", "Opposite corner of the box.", false)]), Frame),
         new("set_viewport", "Render a tab at an exact pixel size, capped to its viewport, so screenshots of two builds compare. Pass no size to follow the window again.",
             Schema([TabArgument, ("width", "integer", "Render width in pixels.", false), ("height", "integer", "Render height in pixels.", false)]), SetViewport),
+        new("get_particles", "List the particle systems of a 3D tab. 'age' is in seconds, 'particles' counts the live particles of the system and its children, and 'skipped_renderers' are renderer classes that draw nothing.",
+            Schema([
+                TabArgument,
+                ("entity", "integer", "Only systems that this map entity plays.", false),
+                ("near", "array", "Only systems within 'radius' of this world point, nearest first.", false),
+                ("radius", "number", "Distance from 'near', 512 by default.", false),
+                ("limit", "integer", "Maximum systems to return, 20 by default.", false),
+                ("tree", "boolean", "Add the tree of child systems, each with its own particle count and the average color, alpha, radius and position of its particles.", false),
+            ]), GetParticles),
+        new("spawn_particle", "Add a particle system to a 3D tab, loaded from the tab's files. It plays once unless 'loop' is true. To put it on the ground of a map, trace down and pass the hit position.",
+            Schema([
+                TabArgument,
+                ("path", "string", "Particle system, such as particles/explosions_fx/explosion_basic.vpcf.", true),
+                ("position", "array", "Position of control point 0.", false),
+                ("angles", "array", "Orientation of control point 0.", false),
+                ("control_points", "points", ControlPointsDescription, false),
+                ("seed", "integer", "Random seed from 0 to 4095, pinned for every replay, so every run plays the same.", false),
+                ("loop", "boolean", "Restart when finished.", false),
+                ("preview", "boolean", "Use its preview control points and model, as the particle viewer does.", false),
+            ]), SpawnParticle),
+        new("set_particles", "Change the particle systems in 'nodes', or every system of a 3D tab. A map entity that drives a control point resets it on the next frame.",
+            Schema([
+                TabArgument,
+                ("nodes", "integers", "Particle node ids from spawn_particle or get_particles.", false),
+                ("seed", "integer", "Random seed from 0 to 4095, pinned for every replay from the next restart. -1 unpins it.", false),
+                ("control_points", "points", ControlPointsDescription, false),
+                ("restart", "boolean", "Restart the systems. Defaults to true with 'seed'.", false),
+                ("remove", "boolean", "Remove the systems. Only those spawn_particle added can be removed. Without 'nodes', removes all of them.", false),
+            ]), SetParticles),
         new("reload_shaders", "Recompile the shaders of a 3D tab from the source tree. Saving a shader file already reloads them.", Schema([TabArgument]), ReloadShaders),
     ];
 
@@ -144,10 +173,15 @@ internal sealed partial class ViewerApp
         {
             var property = new JsonObject { ["type"] = type, ["description"] = description };
 
-            if (type == "strings")
+            if (type is "strings" or "integers")
             {
                 property["type"] = "array";
-                property["items"] = new JsonObject { ["type"] = "string" };
+                property["items"] = new JsonObject { ["type"] = type == "strings" ? "string" : "integer" };
+            }
+            else if (type == "points")
+            {
+                property["type"] = "object";
+                property["additionalProperties"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "number" }, ["minItems"] = 3, ["maxItems"] = 3 };
             }
             else if (type == "array")
             {
@@ -699,6 +733,87 @@ internal sealed partial class ViewerApp
 
         var (renderWidth, renderHeight) = view.AutomationViewport;
         return Reply(new JsonObject { ["width"] = renderWidth, ["height"] = renderHeight });
+    }
+
+    private const string ControlPointsDescription = "Control point positions by index, 0 to 63, such as {\"1\": [0, 0, 100]}. Orientations stay.";
+
+    private async Task<JsonObject> GetParticles(JsonObject arguments, CancellationToken cancellation)
+    {
+        var query = new SceneView.ParticleQuery(
+            (int?)arguments["entity"],
+            ReadVector(arguments, "near"),
+            (float?)arguments["radius"] ?? 512f,
+            Math.Max(1, (int?)arguments["limit"] ?? 20),
+            (bool?)arguments["tree"] ?? false);
+
+        var view = await WaitForScene(arguments, cancellation).ConfigureAwait(false);
+        return Reply(await view.AutomationGetParticles(query).ConfigureAwait(false));
+    }
+
+    private async Task<JsonObject> SpawnParticle(JsonObject arguments, CancellationToken cancellation)
+    {
+        var path = RequiredString(arguments, "path");
+        var seed = ReadSeed(arguments, allowUnpin: false);
+        var view = await WaitForScene(arguments, cancellation).ConfigureAwait(false);
+
+        return Reply(await view.AutomationSpawnParticle(
+            path,
+            ReadVector(arguments, "position") ?? Vector3.Zero,
+            ReadVector(arguments, "angles") ?? Vector3.Zero,
+            ReadControlPoints(arguments),
+            seed,
+            (bool?)arguments["loop"] ?? false,
+            (bool?)arguments["preview"] ?? false).WaitAsync(LoadTimeout, cancellation).ConfigureAwait(false));
+    }
+
+    private async Task<JsonObject> SetParticles(JsonObject arguments, CancellationToken cancellation)
+    {
+        int[]? nodes = null;
+
+        if (arguments["nodes"] is JsonArray ids)
+        {
+            nodes = [.. ids.Select(static id => (int)id!)];
+        }
+
+        var seed = ReadSeed(arguments, allowUnpin: true);
+        var view = await WaitForScene(arguments, cancellation).ConfigureAwait(false);
+
+        return Reply(await view.AutomationSetParticles(nodes, seed, ReadControlPoints(arguments), (bool?)arguments["restart"], (bool?)arguments["remove"] ?? false).ConfigureAwait(false));
+    }
+
+    private static int? ReadSeed(JsonObject arguments, bool allowUnpin)
+    {
+        var seed = (int?)arguments["seed"];
+        var lowest = allowUnpin ? -1 : 0;
+
+        if (seed < lowest || seed > 4095)
+        {
+            throw new ToolException(string.Create(CultureInfo.InvariantCulture, $"'seed' must be in the range {lowest} to 4095."));
+        }
+
+        return seed;
+    }
+
+    private static Dictionary<int, Vector3>? ReadControlPoints(JsonObject arguments)
+    {
+        if (arguments["control_points"] is not JsonObject points)
+        {
+            return null;
+        }
+
+        var controlPoints = new Dictionary<int, Vector3>();
+
+        foreach (var (key, _) in points)
+        {
+            if (!int.TryParse(key, CultureInfo.InvariantCulture, out var index))
+            {
+                throw new ToolException($"Control point '{key}' is not an index.");
+            }
+
+            controlPoints[index] = ReadVector(points, key)!.Value;
+        }
+
+        return controlPoints;
     }
 
     private async Task<JsonObject> Pick(JsonObject arguments, CancellationToken cancellation)
