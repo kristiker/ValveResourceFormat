@@ -716,7 +716,25 @@ internal sealed class ViewerApp : UiApp
 
         if (resource.ResourceType == ResourceType.EntityLump && resource.DataBlock is EntityLump lump)
         {
-            return new EntityListView(lump, resource.FileName) { OpenFile = openFile };
+            var ioGraph = inTab ? new EntityIOGraphView(lump, vpk, path, Wake) { SidebarOnLeft = true, OpenFile = openFile } : null;
+            return new EntityListView(lump, resource.FileName) { OpenFile = openFile, CompanionViewer = ioGraph };
+        }
+
+        GraphView? graph = resource.ResourceType switch
+        {
+            ResourceType.AnimationGraph when resource.DataBlock is AnimGraph animGraph => new AnimGraph1View(animGraph.Data, vpk, path, Wake),
+            ResourceType.NmGraph when resource.DataBlock is BinaryKV3 nmGraph => new AnimGraph2View(nmGraph.Data, Wake),
+            ResourceType.PulseGraphDef when resource.DataBlock is BinaryKV3 pulseGraph => new PulseGraphView(pulseGraph.Data, Wake),
+            _ => null,
+        };
+
+        if (graph != null)
+        {
+            graph.SidebarOnLeft = inTab;
+            graph.HeaderName = headerName;
+            graph.HeaderIcon = headerIcon;
+            graph.OpenFile = openFile;
+            return graph;
         }
 
         if (resource.ResourceType == ResourceType.ChoreoSceneFileData && resource.DataBlock is ChoreoSceneFileData choreo)

@@ -292,6 +292,11 @@ internal sealed partial class FileView : IDisposable
             {
                 Tabs.Insert(0, new ContentTab(Viewer.TabName, null));
                 SelectedTab = 0;
+
+                if (Viewer.CompanionViewer is { } companion)
+                {
+                    Tabs.Insert(1, new ContentTab(companion.TabName, null) { Viewer = companion });
+                }
             }
         }
 
@@ -380,6 +385,8 @@ internal sealed class ContentTab(string name, Func<ILineSource>? produce)
 
     public string Name { get; } = name;
     public Func<ILineSource>? Produce { get; } = produce;
+
+    /// <summary>Viewer shown instead of the file's own, such as a companion viewer or a grid.</summary>
     public IResourceViewer? Viewer { get; init; }
 
     public void Build(Ui ui, Action wake)
@@ -423,6 +430,9 @@ internal interface IResourceViewer : IDisposable
 
     /// <summary>Name of the viewer's sub-tab, as in Source 2 Viewer.</summary>
     string TabName { get; }
+
+    /// <summary>A second viewer of the resource shown in the tab after this one, such as an entity lump's I/O graph.</summary>
+    IResourceViewer? CompanionViewer => null;
 
     void Build(Ui ui);
 }

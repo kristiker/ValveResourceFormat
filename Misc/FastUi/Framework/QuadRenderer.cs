@@ -159,6 +159,26 @@ internal sealed class DrawList
     public void Shadow(float x, float y, float width, float height, uint color, float softness, float radius = 0)
         => Add(x, y, width, height, color, color, radius, 0, softness);
 
+    /// <summary>
+    /// Antialiased line segment <paramref name="width"/> pixels wide, coloured from <paramref name="fromColor"/> to
+    /// <paramref name="toColor"/> along its length. Round caps let consecutive segments draw a joined polyline.
+    /// </summary>
+    public void Line(float x0, float y0, float x1, float y1, uint fromColor, uint toColor, float width, bool roundCaps = true)
+    {
+        if (((fromColor | toColor) & 0xFF000000) == 0)
+        {
+            return;
+        }
+
+        // A negative border marks a line: the rect holds its end points
+        ref var instance = ref Next();
+        instance.Rect = new Vector4(x0, y0, x1, y1);
+        instance.Uv = Atlas.WhiteUv;
+        instance.Shape = new Vector4(roundCaps ? 1 : 0, -width, 0, 0);
+        instance.ColorTop = fromColor;
+        instance.ColorBottom = toColor;
+    }
+
     private void Add(float x, float y, float width, float height, uint top, uint bottom, float radius, float border, float softness)
     {
         if (((top | bottom) & 0xFF000000) == 0)
@@ -294,6 +314,30 @@ internal sealed unsafe class QuadRenderer
         {
             // Strip order 0..3 = (0,0) (1,0) (0,1) (1,1)
             vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+
+            if (inShape.y < 0.0)
+            {
+                // Line segment: a box along the segment, padded a pixel for antialiasing
+                vec2 delta = inRect.zw - inRect.xy;
+                float segmentLength = length(delta);
+                vec2 along = segmentLength > 0.0001 ? delta / segmentLength : vec2(1.0, 0.0);
+                vec2 across = vec2(-along.y, along.x);
+                float halfWidth = -inShape.y * 0.5;
+                float cap = inShape.x > 0.0 ? halfWidth : 0.0;
+
+                vHalfSize = vec2(segmentLength * 0.5 + cap, halfWidth);
+                vLocalPos = (corner * 2.0 - 1.0) * (vHalfSize + 1.0);
+                vUv = mix(inUv.xy, inUv.zw, corner);
+                vShape = vec4(max(cap, 0.001), 0.0, 0.0, inShape.w);
+
+                vec4 lineColor = mix(inColorTop, inColorBottom, corner.x);
+                vColor = vec4(lineColor.rgb * lineColor.a, lineColor.a);
+
+                vec2 linePosition = (inRect.xy + inRect.zw) * 0.5 + along * vLocalPos.x + across * vLocalPos.y;
+                gl_Position = vec4(linePosition / uViewportSize * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
+                return;
+            }
+
             vec2 pad = vec2(inShape.z);
             vec2 position = mix(inRect.xy - pad, inRect.zw + pad, corner);
 

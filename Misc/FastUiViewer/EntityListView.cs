@@ -99,6 +99,8 @@ internal sealed class EntityListView : IResourceViewer
 
     public string TabName => "Entity List";
 
+    public IResourceViewer? CompanionViewer { get; init; }
+
     public EntityListView(EntityLump lump, string? fileName)
     {
         Tables = [Properties, Outputs, Inputs, References];
