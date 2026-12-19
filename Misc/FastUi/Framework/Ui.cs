@@ -916,7 +916,6 @@ internal sealed class Ui
                     label.Background(Rgba.WithAlpha(caretColor, 0.35f), 2);
                 }
             }
-
         }
 
         if (focused && !SelectedAll && box.Rect.Height > 0)
@@ -1133,7 +1132,7 @@ internal sealed class Ui
     {
         Root.Style.Width = RootWidth;
         Root.Style.Height = RootHeight;
-        ApplySpec(Root, Axis.Y);
+        ApplySpec(Root, Axis.Y, parentScrolls: false);
         SyncTree();
         Root.Node.CalculateLayout(RootWidth, RootHeight);
         PlaceRects(Root, 0, 0);
@@ -1159,15 +1158,16 @@ internal sealed class Ui
         Input.EndFrame();
     }
 
-    private void ApplySpec(Box box, Axis parentFlow)
+    private void ApplySpec(Box box, Axis parentFlow, bool parentScrolls)
     {
         ref var spec = ref box.Spec;
         var style = box.Style;
 
         if (box != Root)
         {
-            ApplyAxis(style, spec.Width, Dimension.Width, isMainAxis: parentFlow == Axis.X);
-            ApplyAxis(style, spec.Height, Dimension.Height, isMainAxis: parentFlow == Axis.Y);
+            // Content of a scroll box overflows and scrolls rather than shrinking to fit
+            ApplyAxis(style, spec.Width, Dimension.Width, isMainAxis: parentFlow == Axis.X, canShrink: true);
+            ApplyAxis(style, spec.Height, Dimension.Height, isMainAxis: parentFlow == Axis.Y, canShrink: !parentScrolls);
         }
 
         style.FlexDirection = spec.Flow == Axis.X ? FlexDirection.Row : FlexDirection.Column;
@@ -1199,13 +1199,15 @@ internal sealed class Ui
             style.PositionType = PositionType.Relative;
         }
 
+        var scrolls = (box.Flags & BoxFlags.Scroll) != 0;
+
         foreach (var child in box.Children)
         {
-            ApplySpec(child, spec.Flow);
+            ApplySpec(child, spec.Flow, scrolls);
         }
     }
 
-    private void ApplyAxis(LayoutStyle style, Size size, Dimension dimension, bool isMainAxis)
+    private void ApplyAxis(LayoutStyle style, Size size, Dimension dimension, bool isMainAxis, bool canShrink)
     {
         var length = size.Kind switch
         {
@@ -1225,7 +1227,7 @@ internal sealed class Ui
 
         var flexible = size.Kind is SizeKind.Fit or SizeKind.Expand;
         style.FlexGrow = size.Kind == SizeKind.Expand ? size.Value : 0;
-        style.FlexShrink = flexible ? 1 : 0;
+        style.FlexShrink = flexible && canShrink ? 1 : 0;
         style.FlexBasis = size.Kind == SizeKind.Expand ? StyleLength.Zero : StyleLength.Auto;
         style.SetMinDimension(dimension, flexible ? StyleLength.Zero : StyleLength.Undefined);
     }

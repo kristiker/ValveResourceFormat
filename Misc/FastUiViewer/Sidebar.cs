@@ -298,6 +298,23 @@ internal static class Sidebar
         return dragged;
     }
 
+    /// <summary>A button filling its row; returns true when clicked. Build several inside <see cref="ButtonRow"/> to share the row.</summary>
+    public static bool Button(Ui ui, string text)
+    {
+        // Longer labels get a larger share of the row
+        var button = ui.Node().Width(Size.Expand(text.Length + 4)).Height(ControlHeight).PaddingX(4).AlignContent(0.5f).Background(Theme.AppSoft, 4);
+        button.Border(button.OnHover() ? Theme.ContrastSoft : Theme.Border, 1, 4);
+        var clicked = button.OnClick();
+
+        using var scope = button.Enter();
+        ui.SetFont(BodyFont);
+        ui.Text(text).TextColor(Theme.Contrast);
+        return clicked;
+    }
+
+    /// <summary>Starts a row of buttons sharing its width, for two or three short labels.</summary>
+    public static NodeScope ButtonRow(Ui ui) => ui.Node().ExpandWidth().Gap(6).Enter();
+
     private static void Label(Ui ui, string text)
     {
         ui.SetFont(SmallFont);

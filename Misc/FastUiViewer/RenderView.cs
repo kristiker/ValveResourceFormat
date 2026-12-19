@@ -41,7 +41,6 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
     {
     }
 
-
     public bool IsReady => DisplayedTexture != 0 || Error != null;
 
     /// <summary>Error from loading on the render thread, shown in place of the view.</summary>

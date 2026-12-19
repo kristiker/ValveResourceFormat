@@ -54,7 +54,8 @@ internal abstract class SceneView : RenderView
     private sealed record RenderModeList(string[] Names, bool[] Headers);
 
     private readonly ConcurrentQueue<Action> Pending = new();
-    private readonly SelectionSet Selection = new();
+    /// <summary>Nodes outlined in the view, as the render bounds checkbox of particles selects.</summary>
+    protected SelectionSet Selection { get; } = new();
     private readonly ToolsVisibility Tools = new();
     private readonly ToolGeometry OverlayShapes = new();
     private HammerEntityVisuals? EntityVisuals;
@@ -83,6 +84,13 @@ internal abstract class SceneView : RenderView
 
     /// <summary>Adds the resource's nodes to <see cref="Scene"/>, on the render thread.</summary>
     protected abstract void LoadScene(GameFileLoader fileLoader);
+
+    /// <summary>Moves the camera to a transform with a short transition, on the render thread.</summary>
+    protected void SetCamera(Matrix4x4 transform)
+    {
+        Input!.SaveCameraForTransition();
+        Input.Camera.SetFromTransformMatrix(transform);
+    }
 
     /// <summary>Publishes per frame state to the sidebar, on the render thread after each frame.</summary>
     protected virtual void OnFrameRendered()

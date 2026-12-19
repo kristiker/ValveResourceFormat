@@ -221,7 +221,8 @@ internal static unsafe class AppHost
 
     private static void WaitUntilReady()
     {
-        var deadline = GLFW.GetTime() + 10;
+        // Maps take tens of seconds to load in Debug builds
+        var deadline = GLFW.GetTime() + 60;
         while (!App.IsReady && GLFW.GetTime() < deadline)
         {
             GLFW.WaitEventsTimeout(0.05);
