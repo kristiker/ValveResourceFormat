@@ -420,7 +420,8 @@ internal static unsafe partial class AppHost
                 return;
             }
 
-            HoveredEdges = HitEdges(x, y);
+            // A captured cursor reports unbounded virtual positions, which would land on the resize border
+            HoveredEdges = CursorCaptured ? Edges.None : HitEdges(x, y);
             UpdateCursor();
 
             var (scaleX, scaleY) = FramebufferScale();
@@ -689,6 +690,7 @@ internal static unsafe partial class AppHost
         }
 
         CursorCaptured = Ui.WantsCursorCaptured;
+        HoveredEdges = Edges.None;
         var mode = CursorCaptured ? CursorModeValue.CursorDisabled : CursorModeValue.CursorNormal;
         GLFW.SetInputMode(MainWindow, CursorStateAttribute.Cursor, mode);
     }

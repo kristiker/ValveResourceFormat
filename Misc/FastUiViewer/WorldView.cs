@@ -660,6 +660,8 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
 
     protected override bool HasDisplayControls => false;
 
+    protected override bool PrewarmsRenderer => true;
+
     protected override bool HasMapTools => true;
 
     protected override bool HasToolsToggle => Loaded != null;

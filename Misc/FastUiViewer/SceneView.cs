@@ -15,6 +15,7 @@ using ValveResourceFormat.Renderer.Editor.Selection;
 using ValveResourceFormat.Renderer.Editor.ToolRender;
 using ValveResourceFormat.Renderer.Input;
 using ValveResourceFormat.Renderer.Materials;
+using ValveResourceFormat.Renderer.SceneNodes;
 using ValveResourceFormat.ResourceTypes;
 using ValveResourceFormat.Utils;
 
@@ -760,6 +761,12 @@ internal abstract partial class SceneView : RenderView
         Input.SetMoveSpeedRange(SceneBounds().Size.MaxComponent());
         Renderer.Camera.CopyFrom(Input.Camera);
         Context.ShaderLoader.LinkLoadedShaders();
+
+        if (PrewarmsRenderer)
+        {
+            PrewarmDrawCalls();
+        }
+
         AvailableRenderModes = CollectRenderModes();
 #if DEBUG
         StartShaderHotReload();
@@ -768,6 +775,57 @@ internal abstract partial class SceneView : RenderView
 
         RenderThread.Log("scene loaded", start);
         LastFrame = Stopwatch.GetTimestamp();
+    }
+
+    /// <summary>Whether loading draws every node once, so the driver compiles their shaders before the first frame.</summary>
+    protected virtual bool PrewarmsRenderer => false;
+
+    // On the render thread, which the driver specializes shaders for
+    private void PrewarmDrawCalls()
+    {
+        LoadProgress.Report("Compiling shaders\u2026");
+        var start = Stopwatch.GetTimestamp();
+
+        var camera = Renderer.Camera;
+        camera.SetViewportSize(SceneFramebuffer!.Width, SceneFramebuffer.Height);
+        Renderer.Settings.DisableAllCulling = true;
+        Renderer.Prewarming = true;
+
+        var decals = Scene.ProjectedDecals;
+        var prewarmDecal = decals.SpawnImpactDecal(camera.Location, Vector3.UnitZ, -Vector3.UnitZ, surfacePropertyHash: 0);
+
+        try
+        {
+            // A non-zero timestep so that particles actually simulate
+            Renderer.Update(new Scene.UpdateContext
+            {
+                Camera = camera,
+                TextRenderer = Text!,
+                Timestep = 1f / 60f,
+            });
+
+            GraphicsContext.RenderState.SetViewport(0, 0, SceneFramebuffer.Width, SceneFramebuffer.Height);
+            Renderer.Render(new Scene.RenderContext
+            {
+                Camera = camera,
+                Framebuffer = SceneFramebuffer,
+                Scene = Scene,
+                Textures = Renderer.Textures,
+            });
+
+            foreach (var particleNode in Scene.AllNodes.OfType<ParticleSceneNode>())
+            {
+                particleNode.Prewarm(camera);
+            }
+        }
+        finally
+        {
+            decals.Remove(prewarmDecal);
+            Renderer.Settings.DisableAllCulling = false;
+            Renderer.Prewarming = false;
+        }
+
+        RenderThread.Log("prewarm", start);
     }
 
     /// <summary>Bounds of the scene's nodes, skipping nodes drawn wherever the camera looks.</summary>
