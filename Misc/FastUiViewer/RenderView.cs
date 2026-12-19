@@ -319,7 +319,8 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
     {
         var input = ui.Input;
 
-        if (ui.TextFocused || !node.OnHover())
+        // A focused list or field may copy with Ctrl+C itself
+        if (ui.KeysTaken || !node.OnHover())
         {
             return;
         }

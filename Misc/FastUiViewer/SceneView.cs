@@ -629,8 +629,11 @@ internal abstract partial class SceneView : RenderView
             Wheel += input.WheelY;
         }
 
-        // An unfocused view keeps the keys like a clicked viewport, and a captured cursor may sit outside it
-        if ((node.OnHover() || capture || !ui.HasFocus) && !ui.KeysTaken)
+        // An unfocused view keeps the keys like a clicked viewport, and a captured cursor may sit outside it.
+        // A control that takes keys keeps them all, so the Space that toggles it does not also jump.
+        var ownsKeys = (node.OnHover() || capture || !ui.HasFocus) && !ui.KeysTaken;
+
+        if (ownsKeys)
         {
             HandleSceneKeys(input);
 
@@ -642,10 +645,7 @@ internal abstract partial class SceneView : RenderView
                 input.Take(UiKey.Q);
                 input.Take(UiKey.E);
             }
-        }
 
-        if (!ui.TextFocused)
-        {
             keys |= Held(input, UiKey.W, TrackedKeys.W);
             keys |= Held(input, UiKey.A, TrackedKeys.A);
             keys |= Held(input, UiKey.S, TrackedKeys.S);
@@ -664,11 +664,6 @@ internal abstract partial class SceneView : RenderView
             keys |= Held(input, UiKey.Two, TrackedKeys.Slot2);
             keys |= Held(input, UiKey.Three, TrackedKeys.Slot3);
             keys |= Held(input, UiKey.Four, TrackedKeys.Slot4);
-        }
-
-        // Lists and other focused controls read the arrows
-        if (!ui.KeysTaken)
-        {
             keys |= Held(input, UiKey.Up, TrackedKeys.W);
             keys |= Held(input, UiKey.Left, TrackedKeys.A);
             keys |= Held(input, UiKey.Down, TrackedKeys.S);
