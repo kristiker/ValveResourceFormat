@@ -40,6 +40,8 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
 
     protected override void LoadScene(GameFileLoader fileLoader)
     {
+        InitializeSoundPlayer();
+
         Scene.LightingInfo.UseSceneBoundsForSunLightFrustum = false;
         Node = new ParticleSceneNode(Scene, system, snapshot, preview: true)
         {

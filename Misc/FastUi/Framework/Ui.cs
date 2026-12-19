@@ -646,6 +646,9 @@ internal sealed class Ui
     private Font? CurrentFont;
     private ulong IdSalt;
     private uint Frame;
+
+    /// <summary>Number of the frame being built, increasing by one each frame.</summary>
+    public uint FrameNumber => Frame;
     private ulong HotKey;
     private bool HotIsClickable;
     private ulong ActiveKey;

@@ -333,6 +333,8 @@ internal abstract partial class SceneView : RenderView
 
     protected override void HandleInput(Ui ui, Node node)
     {
+        MarkSoundShown(ui);
+
         var input = ui.Input;
         var mouse = new Vector2(input.MouseX, input.MouseY);
 
@@ -593,6 +595,7 @@ internal abstract partial class SceneView : RenderView
 
         UpdateScene(frameTime);
         Renderer.Update(updateContext);
+        UpdateSound(camera);
 
         input.LateUpdate(camera);
 
@@ -629,6 +632,7 @@ internal abstract partial class SceneView : RenderView
 
     protected override void Unload()
     {
+        DisposeSound();
         OverlayShapes.Delete();
         SelectionVisuals?.Delete();
         Picker?.Delete();

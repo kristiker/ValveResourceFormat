@@ -49,6 +49,11 @@ internal sealed class ViewerApp : UiApp
         public SettingsView? Settings { get; init; }
         public bool IsAbout { get; init; }
         public TextPane? Text { get; init; }
+
+        /// <summary>Package a file tab was opened from, for exporting it.</summary>
+        public PackageTree? SourceTree { get; init; }
+
+        public bool IsConsole => Package == null && File == null && Explorer == null && Settings == null && !IsAbout && Text == null;
     }
 
     private static readonly (string Keys, string Action)[] KeyHints =
@@ -86,6 +91,36 @@ internal sealed class ViewerApp : UiApp
         new("Close all tabs to left"),
         MenuItem.Separator,
         new("Copy path"),
+    ];
+
+    // Files from a package can be exported, and scenes with sound muted
+    private static readonly MenuItem[] FileTabMenuItems =
+    [
+        .. TabMenuItems,
+        new("Export as is"),
+        new("Decompile & export"),
+    ];
+
+    private static readonly MenuItem[] SoundTabMenuItems =
+    [
+        .. FileTabMenuItems,
+        MenuItem.Separator,
+        new("Mute tab"),
+    ];
+
+    private static readonly MenuItem[] MutedTabMenuItems =
+    [
+        .. FileTabMenuItems,
+        MenuItem.Separator,
+        new("Unmute tab"),
+    ];
+
+    private static readonly MenuItem[] ConsoleTabMenuItems =
+    [
+        new("Close all other tabs"),
+        new("Close all tabs", "Ctrl+Q"),
+        MenuItem.Separator,
+        new("Clear console"),
     ];
 
     private readonly List<Tab> Tabs = [];
@@ -212,6 +247,8 @@ internal sealed class ViewerApp : UiApp
             BuildTabContent(ui, Tabs[SelectedTab]);
         }
 
+        SceneView.SuspendHiddenSound(ui);
+
         BuildStatusBar(ui);
         BuildMenus(ui);
         HandleShortcuts(ui);
@@ -234,27 +271,67 @@ internal sealed class ViewerApp : UiApp
         }
 
         var index = TabMenuIndex;
+        var items = TabMenuItemsFor(Tabs[Math.Min(index, Tabs.Count - 1)]);
+        var picked = TabMenu.Build(ui, items);
 
-        switch (TabMenu.Build(ui, TabMenuItems))
+        if (picked >= 0 && items[picked].Label is { } label)
         {
-            case 0:
+            HandleTabMenu(ui, label, index);
+        }
+    }
+
+    private static MenuItem[] TabMenuItemsFor(Tab tab)
+    {
+        if (tab.IsConsole)
+        {
+            return ConsoleTabMenuItems;
+        }
+
+        if (tab.File?.Viewer is SceneView { HasSound: true } scene)
+        {
+            return scene.Muted ? MutedTabMenuItems : SoundTabMenuItems;
+        }
+
+        return tab.SourceTree != null ? FileTabMenuItems : TabMenuItems;
+    }
+
+    private void HandleTabMenu(Ui ui, string label, int index)
+    {
+        var tab = Tabs[index];
+
+        switch (label)
+        {
+            case "Close tab":
                 CloseTab(index);
                 break;
-            case 1:
+            case "Close all other tabs":
                 CloseTabs(index + 1, Tabs.Count);
                 CloseTabs(1, index);
                 break;
-            case 2:
+            case "Close all tabs":
                 CloseTabs(1, Tabs.Count);
                 break;
-            case 3:
+            case "Close all tabs to right":
                 CloseTabs(index + 1, Tabs.Count);
                 break;
-            case 4:
+            case "Close all tabs to left":
                 CloseTabs(1, index);
                 break;
-            case 6:
-                ui.Window.SetClipboard(TabPath(Tabs[index]));
+            case "Copy path":
+                ui.Window.SetClipboard(TabPath(tab));
+                break;
+            case "Export as is":
+                ExportEntry(tab.SourceTree!, tab.File!.Entry!, false);
+                break;
+            case "Decompile & export":
+                ExportEntry(tab.SourceTree!, tab.File!.Entry!, true);
+                break;
+            case "Mute tab" or "Unmute tab":
+                var scene = (SceneView)tab.File!.Viewer!;
+                scene.Muted = !scene.Muted;
+                break;
+            case "Clear console":
+                ConsoleLines.Clear();
                 break;
         }
     }
@@ -689,7 +766,7 @@ internal sealed class ViewerApp : UiApp
                 CreateImageViewer = bitmap => CreateImageViewer(bitmap, null),
                 CreateNavViewer = nav => CreateNavViewer(nav, package.Package, package.Path, inTab: true),
             };
-            Tabs.Add(new Tab(entry.GetFileName(), entry.TypeName, isExtensionIcon: true) { File = file });
+            Tabs.Add(new Tab(entry.GetFileName(), entry.TypeName, isExtensionIcon: true) { File = file, SourceTree = package });
             index = Tabs.Count - 1;
         }
 

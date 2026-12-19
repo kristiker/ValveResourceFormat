@@ -91,6 +91,8 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
 
     protected override void LoadScene(GameFileLoader fileLoader)
     {
+        InitializeSoundPlayer();
+
         var world = resource.DataBlock as World;
         ResourceExtRefList? references = null;
 

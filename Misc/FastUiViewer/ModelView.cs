@@ -117,6 +117,8 @@ internal sealed class ModelView(RenderThread thread, Package? package, string pa
 
     protected override void LoadScene(GameFileLoader fileLoader)
     {
+        InitializeSoundPlayer();
+
         Node = new ModelSceneNode(Scene, model);
         Scene.Add(Node, true);
 
