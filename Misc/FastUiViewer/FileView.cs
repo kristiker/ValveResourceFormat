@@ -301,6 +301,7 @@ internal sealed partial class FileView : IDisposable
         }
 
         CreateBitmapViewer();
+        CreateAudioViewer();
         CreateNavSceneViewer();
         TriedViewer = true;
 

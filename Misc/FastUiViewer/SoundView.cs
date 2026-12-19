@@ -44,6 +44,10 @@ internal sealed class SoundView : IResourceViewer
     private readonly string FileName;
     private readonly byte[] FileBytes;
     private readonly string InfoText;
+
+    // Set for a loose .wav or .mp3 file, decoded directly rather than as a vsnd resource
+    private readonly bool IsLooseFile;
+    private readonly bool IsMp3;
     private readonly long CreatedAt = Stopwatch.GetTimestamp();
     private readonly Lock Sync = new();
     private readonly Thread? PlaybackThread;
@@ -121,12 +125,44 @@ internal sealed class SoundView : IResourceViewer
             return;
         }
 
-        PlaybackThread = new Thread(Run)
+        PlaybackThread = StartPlayback();
+    }
+
+    /// <summary>Plays a loose .wav or .mp3 file, as Source 2 Viewer's audio viewer does.</summary>
+    public SoundView(string fileName, byte[] fileBytes, Action wake)
+    {
+        Wake = wake;
+        FileName = fileName;
+        FileBytes = fileBytes;
+        IsLooseFile = true;
+        IsMp3 = fileName.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase);
+        InfoText = IsMp3 ? "Type: MP3" : "Type: WAV";
+        DrawWaveformAction = DrawWaveform;
+        DrawSeekAction = (rect, list) => DrawSlider(rect, list, Progress);
+        DrawVolumeAction = (rect, list) => DrawSlider(rect, list, AppSettings.Volume);
+        PlaybackThread = StartPlayback();
+    }
+
+    /// <summary>Whether a loose file is a sound this viewer plays: a RIFF .wav or an .mp3.</summary>
+    public static bool IsAudioFile(string fileName, ReadOnlySpan<byte> start)
+    {
+        if (fileName.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return fileName.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) && start.StartsWith("RIFF"u8);
+    }
+
+    private Thread StartPlayback()
+    {
+        var thread = new Thread(Run)
         {
             IsBackground = true,
             Name = "SoundPlayback",
         };
-        PlaybackThread.Start();
+        thread.Start();
+        return thread;
     }
 
     public string TabName => "SOUND";
@@ -135,6 +171,17 @@ internal sealed class SoundView : IResourceViewer
 
     private bool Decode()
     {
+        if (IsLooseFile)
+        {
+            if (AudioFileDecoder.Decode(FileBytes, IsMp3, SampleRate, Channels) is not { } loose)
+            {
+                Error = "Could not decode this sound.";
+                return false;
+            }
+
+            return UseSamples(loose);
+        }
+
         var cache = new SoundCache(new SingleFileLoader(FileName, FileBytes), SampleRate, Channels, NullLogger.Instance);
         var sound = cache.GetSound(FileName);
 
@@ -151,6 +198,11 @@ internal sealed class SoundView : IResourceViewer
             return false;
         }
 
+        return UseSamples(sound);
+    }
+
+    private bool UseSamples(CachedSound sound)
+    {
         Samples = sound.Samples;
         SampleOffset = sound.SampleOffset;
         TotalFrames = sound.SampleLength / Channels;

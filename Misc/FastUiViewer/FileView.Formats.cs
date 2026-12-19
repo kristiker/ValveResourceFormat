@@ -49,7 +49,11 @@ internal sealed partial class FileView
         GridNav,
         SpirvBinary,
         TextKeyValues3,
+        Audio,
     }
+
+    /// <summary>Loose sound file waiting for its <see cref="SoundView"/> on the UI thread.</summary>
+    private byte[]? AudioFile;
 
     /// <summary>Decoded image waiting for <see cref="CreateImageViewer"/> on the UI thread.</summary>
     private SKBitmap? Bitmap;
@@ -80,6 +84,11 @@ internal sealed partial class FileView
         if (magic == VfxProgramData.MAGIC)
         {
             return FileFormat.CompiledShader;
+        }
+
+        if (SoundView.IsAudioFile(Path, bytes))
+        {
+            return FileFormat.Audio;
         }
 
         if (magic == Captions.MAGIC)
@@ -193,6 +202,10 @@ internal sealed partial class FileView
             case FileFormat.Image:
                 Bitmap = DecodeImage(bytes);
                 break;
+            case FileFormat.Audio:
+                AudioFile = bytes;
+                Tabs.Add(new ContentTab("Hex", () => new HexLines(bytes)));
+                break;
             case FileFormat.ImageVector:
                 Bitmap = RasterizeSvg(bytes);
                 break;
@@ -292,6 +305,19 @@ internal sealed partial class FileView
     }
 
     /// <summary>Shows the decoded image of an image file once, on the UI thread.</summary>
+    private void CreateAudioViewer()
+    {
+        if (TriedViewer || AudioFile == null)
+        {
+            return;
+        }
+
+        Viewer = new SoundView(Path, AudioFile, Wake);
+        AudioFile = null;
+        Tabs.Insert(0, new ContentTab(Viewer.TabName, null));
+        SelectedTab = 0;
+    }
+
     private void CreateBitmapViewer()
     {
         if (TriedViewer || Bitmap == null)
