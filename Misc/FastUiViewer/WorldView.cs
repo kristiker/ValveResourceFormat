@@ -89,7 +89,7 @@ internal sealed class WorldView(RenderThread thread, Package package, string pac
             [.. listed.Select(static layer => layer.Name[(layer.Name.LastIndexOf('/') + 1)..])],
             [.. listed.Select(static layer => layer.Name.Count(static c => c == '/') * 16f)],
             enabled,
-            ["Set view to camera…", .. World.CameraNames]);
+            ["Set view to camera\u2026", .. World.CameraNames]);
     }
 
     private void ApplyLayers(WorldLayer[] layers, bool[] enabled)
