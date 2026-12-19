@@ -350,7 +350,7 @@ internal sealed class PackageView
 
         if (active)
         {
-            circle.FillRect(3.5f, 3.5f, 7, 7, Theme.Accent, 3.5f);
+            circle.FillRect(4, 4, 6, 6, Theme.Accent, 3);
         }
 
         ui.Text(label);
