@@ -25,7 +25,7 @@ internal abstract class SceneView : RenderView
 {
     private const int Samples = 4;
 
-    private readonly Package Package;
+    private readonly Package? Package;
     private readonly string PackagePath;
 
     // UI thread input, handed to the render thread in Snapshot
@@ -70,7 +70,7 @@ internal abstract class SceneView : RenderView
     private UserInput? Input;
     private long LastFrame;
 
-    protected SceneView(RenderThread thread, Package package, string packagePath) : base(thread)
+    protected SceneView(RenderThread thread, Package? package, string packagePath) : base(thread)
     {
         Package = package;
         PackagePath = packagePath;

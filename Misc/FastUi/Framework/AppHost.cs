@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 
 namespace FastUi;
@@ -67,6 +68,7 @@ internal static unsafe class AppHost
     private static GLFWCallbacks.WindowRefreshCallback? RefreshCallback;
     private static GLFWCallbacks.CharCallback? CharCallback;
     private static GLFWCallbacks.WindowFocusCallback? FocusCallback;
+    private static GLFWCallbacks.DropCallback? DropCallback;
 
     public static int Run(UiApp app, string[] args)
     {
@@ -397,6 +399,7 @@ internal static unsafe class AppHost
                 Keys.E => UiKey.E,
                 Keys.C => UiKey.C,
                 Keys.F => UiKey.F,
+                Keys.O => UiKey.O,
                 Keys.V => UiKey.V,
                 Keys.Space => UiKey.Space,
                 Keys.LeftShift or Keys.RightShift => UiKey.Shift,
@@ -458,6 +461,14 @@ internal static unsafe class AppHost
             }
         };
 
+        DropCallback = (_, count, paths) =>
+        {
+            for (var i = 0; i < count; i++)
+            {
+                Ui.Input.Dropped.Add(Marshal.PtrToStringUTF8((nint)paths[i])!);
+            }
+        };
+
         // Windows blocks the event loop while resizing, so draw from the refresh callback
         RefreshCallback = _ => RunFrame(force: true);
 
@@ -467,6 +478,7 @@ internal static unsafe class AppHost
         GLFW.SetKeyCallback(MainWindow, KeyCallback);
         GLFW.SetCharCallback(MainWindow, CharCallback);
         GLFW.SetWindowFocusCallback(MainWindow, FocusCallback);
+        GLFW.SetDropCallback(MainWindow, DropCallback);
         GLFW.SetWindowRefreshCallback(MainWindow, RefreshCallback);
     }
 
@@ -693,6 +705,8 @@ internal static unsafe class AppHost
             var handle = (nint)window;
             return new SharedGlContext(() => GLFW.MakeContextCurrent((Window*)handle), () => GLFW.DestroyWindow((Window*)handle));
         }
+
+        public nint NativeHandle => OperatingSystem.IsWindows() ? GLFW.GetWin32Window(MainWindow) : 0;
 
         public string? GetClipboard() => GLFW.GetClipboardString(MainWindow);
 

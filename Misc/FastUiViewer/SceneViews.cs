@@ -11,7 +11,7 @@ using ValveResourceFormat.ResourceTypes;
 namespace FastUi;
 
 /// <summary>A single mesh.</summary>
-internal sealed class MeshView(RenderThread thread, Package package, string packagePath, Mesh mesh) : SceneView(thread, package, packagePath)
+internal sealed class MeshView(RenderThread thread, Package? package, string packagePath, Mesh mesh) : SceneView(thread, package, packagePath)
 {
     public override string TabName => "MESH";
 
@@ -19,7 +19,7 @@ internal sealed class MeshView(RenderThread thread, Package package, string pack
 }
 
 /// <summary>A material on a preview quad lit by the default sky.</summary>
-internal sealed class MaterialView(RenderThread thread, Package package, string packagePath, Resource resource) : SceneView(thread, package, packagePath)
+internal sealed class MaterialView(RenderThread thread, Package? package, string packagePath, Resource resource) : SceneView(thread, package, packagePath)
 {
     private const float QuadSize = 32;
 

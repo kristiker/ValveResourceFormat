@@ -19,9 +19,10 @@ internal sealed class FileView : IDisposable
 {
     private volatile bool done;
 
-    public PackageEntry Entry { get; }
+    /// <summary>Package entry the file was read from, or null for a file on disk.</summary>
+    public PackageEntry? Entry { get; }
 
-    /// <summary>Full path of the entry in its package.</summary>
+    /// <summary>Full path of the entry in its package, or of the file on disk.</summary>
     public string Path { get; }
 
     private readonly long StartedAt = Stopwatch.GetTimestamp();
@@ -46,14 +47,25 @@ internal sealed class FileView : IDisposable
     private bool TriedViewer;
 
     public FileView(Package package, PackageEntry entry, Action wake, Func<Resource, IResourceViewer?> createViewer, bool isPreview = false)
+        : this(entry.GetFullPath(), entry.GetFileName(), entry, () => ReadEntry(package, entry), wake, createViewer, isPreview)
+    {
+    }
+
+    /// <summary>Opens a file on disk.</summary>
+    public FileView(string path, Action wake, Func<Resource, IResourceViewer?> createViewer)
+        : this(path, System.IO.Path.GetFileName(path), null, () => File.ReadAllBytes(path), wake, createViewer, isPreview: false)
+    {
+    }
+
+    private FileView(string path, string fileName, PackageEntry? entry, Func<byte[]> read, Action wake, Func<Resource, IResourceViewer?> createViewer, bool isPreview)
     {
         Entry = entry;
-        Path = entry.GetFullPath();
-        LoadingLabel = "Loading " + entry.GetFileName();
+        Path = path;
+        LoadingLabel = "Loading " + fileName;
         CreateViewer = createViewer;
         Wake = wake;
         IsPreview = isPreview;
-        var thread = new Thread(() => Load(package))
+        var thread = new Thread(() => Load(read))
         {
             IsBackground = true,
             Name = "FileLoad",
@@ -61,15 +73,21 @@ internal sealed class FileView : IDisposable
         thread.Start();
     }
 
-    private void Load(Package package)
+    private static byte[] ReadEntry(Package package, PackageEntry entry)
+    {
+        package.ReadEntry(entry, out byte[] bytes);
+        return bytes;
+    }
+
+    private void Load(Func<byte[]> read)
     {
         var start = Stopwatch.GetTimestamp();
 
         try
         {
-            package.ReadEntry(Entry, out byte[] bytes);
+            var bytes = read();
 
-            if (Entry.TypeName.EndsWith("_c", StringComparison.Ordinal))
+            if (Path.EndsWith("_c", StringComparison.Ordinal))
             {
                 var resource = new Resource { FileName = Path };
                 resource.Read(new MemoryStream(bytes));
@@ -81,7 +99,7 @@ internal sealed class FileView : IDisposable
                 AddFileTabs(bytes);
             }
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException or UnexpectedMagicException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or UnexpectedMagicException)
         {
             Error = e.Message;
         }

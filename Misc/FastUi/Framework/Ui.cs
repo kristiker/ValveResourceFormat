@@ -28,6 +28,9 @@ internal sealed class InputState
     /// <summary>Characters typed since the last frame.</summary>
     public readonly List<char> Typed = [];
 
+    /// <summary>Paths of files and folders dropped on the window since the last frame.</summary>
+    public readonly List<string> Dropped = [];
+
     private readonly bool[] Held = new bool[(int)UiKey.Count];
 
     public bool IsHeld(UiKey key) => Held[(int)key];
@@ -47,6 +50,7 @@ internal sealed class InputState
         WheelY = 0;
         Keys.Clear();
         Typed.Clear();
+        Dropped.Clear();
     }
 
     /// <summary>Releases every held key and button, after the window lost focus and their releases went elsewhere.</summary>
@@ -87,6 +91,7 @@ internal enum UiKey
     D,
     E,
     F,
+    O,
     Q,
     S,
     V,
@@ -562,6 +567,13 @@ internal readonly struct Node(Ui ui, Box box)
     }
 
     public bool OnClick() => ui.IsClicked(box);
+
+    /// <summary>True on the frame the right button is pressed over the node, as for opening a context menu.</summary>
+    public bool OnRightClick()
+    {
+        box.Flags |= BoxFlags.Hoverable;
+        return ui.IsHot(box) && ui.Input.RightPressed;
+    }
 
     public bool OnDoubleClick()
     {

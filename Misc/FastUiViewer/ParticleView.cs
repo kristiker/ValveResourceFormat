@@ -8,7 +8,7 @@ using ValveResourceFormat.ResourceTypes;
 namespace FastUi;
 
 /// <summary>A particle system playing at the origin, with Source 2 Viewer's detail level and playback controls.</summary>
-internal sealed class ParticleView(RenderThread thread, Package package, string packagePath, ParticleSystem system) : SceneView(thread, package, packagePath)
+internal sealed class ParticleView(RenderThread thread, Package? package, string packagePath, ParticleSystem system) : SceneView(thread, package, packagePath)
 {
     private static readonly string[] DetailLevels = ["Low", "Medium", "High", "Ultra"];
     private static readonly string[] PlaybackModes = ["Normal", "Normal + Endcap", "Endcap Only"];

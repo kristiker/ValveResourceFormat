@@ -13,7 +13,7 @@ namespace FastUi;
 /// A world with its entities, from a world resource or the world a map points to, with Source 2 Viewer's world
 /// layers, map cameras and world rendering switches.
 /// </summary>
-internal sealed class WorldView(RenderThread thread, Package package, string packagePath, Resource resource) : SceneView(thread, package, packagePath)
+internal sealed class WorldView(RenderThread thread, Package? package, string packagePath, Resource resource) : SceneView(thread, package, packagePath)
 {
     /// <summary>A switch of the World section, read and written on the render thread.</summary>
     private sealed record Toggle(string Label, Func<Renderer, bool> Get, Action<Renderer, bool> Set, Func<Renderer, bool> Shown);

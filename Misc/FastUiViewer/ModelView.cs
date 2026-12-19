@@ -13,7 +13,7 @@ namespace FastUi;
 /// A model with its meshes, or its physics hulls when it has no meshes, with Source 2 Viewer's animation, level of
 /// detail, mesh group, material group and skeleton controls.
 /// </summary>
-internal sealed class ModelView(RenderThread thread, Package package, string packagePath, Model model) : SceneView(thread, package, packagePath)
+internal sealed class ModelView(RenderThread thread, Package? package, string packagePath, Model model) : SceneView(thread, package, packagePath)
 {
     /// <summary>Choices for the sidebar, built on the render thread once the model is loaded.</summary>
     private sealed record Choices(

@@ -58,7 +58,30 @@ internal sealed class ViewerApp : UiApp
         ("About", "About"),
     ];
 
+    private static readonly MenuItem[] FileMenuItems =
+    [
+        new("Open", "Ctrl+O"),
+        MenuItem.Separator,
+        new("Close all tabs", "Ctrl+Q"),
+        new("Exit"),
+    ];
+
+    private static readonly MenuItem[] TabMenuItems =
+    [
+        new("Close tab", "Ctrl+W"),
+        new("Close all other tabs"),
+        new("Close all tabs", "Ctrl+Q"),
+        new("Close all tabs to right", "Ctrl+E"),
+        new("Close all tabs to left"),
+        MenuItem.Separator,
+        new("Copy path"),
+    ];
+
     private readonly List<Tab> Tabs = [];
+    private readonly PopupMenu FileMenu = new();
+    private readonly PopupMenu TabMenu = new();
+    private RectI FileMenuButton;
+    private int TabMenuIndex;
     private readonly List<string> ConsoleLines = [];
     private Font Font = null!;
     private Font SmallFont = null!;
@@ -117,11 +140,8 @@ internal sealed class ViewerApp : UiApp
             }
         }
 
-        path = Path.GetFullPath(path ?? DefaultPackage);
-
         Tabs.Add(new Tab("Console", "Log", isExtensionIcon: false));
-        Tabs.Add(new Tab(Path.GetFileName(path), "vpk", isExtensionIcon: true) { Package = PackageTree.Load(path, wake) });
-        SelectedTab = 1;
+        OpenFromDisk(path ?? DefaultPackage);
     }
 
     public override void Initialize(Ui ui, Font font)
@@ -160,7 +180,131 @@ internal sealed class ViewerApp : UiApp
         }
 
         BuildStatusBar(ui);
+        BuildMenus(ui);
+        HandleShortcuts(ui);
         DrainRenderThreads();
+    }
+
+    private void BuildMenus(Ui ui)
+    {
+        switch (FileMenu.Build(ui, FileMenuItems, FileMenuButton))
+        {
+            case 0:
+                ShowOpenDialog(ui);
+                break;
+            case 2:
+                CloseTabs(1, Tabs.Count);
+                break;
+            case 3:
+                ui.Window.Close();
+                break;
+        }
+
+        var index = TabMenuIndex;
+
+        switch (TabMenu.Build(ui, TabMenuItems))
+        {
+            case 0:
+                CloseTab(index);
+                break;
+            case 1:
+                CloseTabs(index + 1, Tabs.Count);
+                CloseTabs(1, index);
+                break;
+            case 2:
+                CloseTabs(1, Tabs.Count);
+                break;
+            case 3:
+                CloseTabs(index + 1, Tabs.Count);
+                break;
+            case 4:
+                CloseTabs(1, index);
+                break;
+            case 6:
+                ui.Window.SetClipboard(TabPath(Tabs[index]));
+                break;
+        }
+    }
+
+    private void HandleShortcuts(Ui ui)
+    {
+        var input = ui.Input;
+
+        foreach (var path in input.Dropped)
+        {
+            OpenFromDisk(path);
+        }
+
+        if (input.CtrlPressed(UiKey.O))
+        {
+            ShowOpenDialog(ui);
+        }
+        else if (input.CtrlPressed(UiKey.W) && SelectedTab > 0)
+        {
+            CloseTab(SelectedTab);
+        }
+        else if (input.CtrlPressed(UiKey.Q))
+        {
+            CloseTabs(1, Tabs.Count);
+        }
+        else if (input.CtrlPressed(UiKey.E))
+        {
+            CloseTabs(SelectedTab + 1, Tabs.Count);
+        }
+    }
+
+    private void ShowOpenDialog(Ui ui)
+    {
+        if (OpenFileDialog.Show(ui.Window.NativeHandle) is { } path)
+        {
+            OpenFromDisk(path);
+        }
+    }
+
+    /// <summary>Opens a package or a file from disk in a tab, or selects its tab if it is open.</summary>
+    private void OpenFromDisk(string path)
+    {
+        path = Path.GetFullPath(path);
+
+        if (!File.Exists(path))
+        {
+            ConsoleLines.Add("Not a file: " + path);
+            return;
+        }
+
+        var index = Tabs.FindIndex(tab => string.Equals(TabPath(tab), path, StringComparison.OrdinalIgnoreCase));
+
+        if (index < 0)
+        {
+            var extension = Path.GetExtension(path);
+
+            if (extension.Equals(".vpk", StringComparison.OrdinalIgnoreCase))
+            {
+                Tabs.Add(new Tab(Path.GetFileName(path), "vpk", isExtensionIcon: true) { Package = PackageTree.Load(path, Wake) });
+            }
+            else
+            {
+                Tabs.Add(new Tab(Path.GetFileName(path), extension.TrimStart('.'), isExtensionIcon: true) { File = CreateDiskFileView(path) });
+            }
+
+            index = Tabs.Count - 1;
+        }
+
+        SelectedTab = index;
+    }
+
+    private FileView CreateDiskFileView(string path) => new(path, Wake, resource => CreateViewer(resource, null, path, openFile: null));
+
+    /// <summary>Path of the package or file a tab shows, empty for the console.</summary>
+    private static string TabPath(Tab tab) => tab.Package?.Path ?? tab.File?.Path ?? string.Empty;
+
+    /// <summary>Closes tabs from <paramref name="start"/> up to but not including <paramref name="end"/>.</summary>
+    private void CloseTabs(int start, int end)
+    {
+        for (var i = end - 1; i >= Math.Max(start, 1); i--)
+        {
+            CloseTab(i);
+        }
     }
 
     private RenderThread TakeRenderThread()
@@ -220,13 +364,25 @@ internal sealed class ViewerApp : UiApp
         using var scope = bar.Enter();
         ui.Node(TitleBarHeight + 4, TitleBarHeight).Image(Icon(ui, "Logo", 24));
 
-        foreach (var (icon, label) in MenuItems)
+        for (var i = 0; i < MenuItems.Length; i++)
         {
+            var (icon, label) = MenuItems[i];
+            using var id = ui.PushId(i);
             var item = ui.Node().Height(28).PaddingX(8).Gap(6).AlignContentY(0.5f);
 
-            if (item.OnHover())
+            if (item.OnHover() || (i == 0 && FileMenu.IsOpen))
             {
                 item.Background(Theme.AppSoft, 4);
+            }
+
+            if (i == 0)
+            {
+                FileMenuButton = item.Rect;
+
+                if (item.OnClick())
+                {
+                    ToggleFileMenu(item.Rect);
+                }
             }
 
             using var itemScope = item.Enter();
@@ -252,6 +408,17 @@ internal sealed class ViewerApp : UiApp
         {
             ui.Window.Close();
         }
+    }
+
+    private void ToggleFileMenu(RectI button)
+    {
+        if (FileMenu.IsOpen)
+        {
+            FileMenu.Close();
+            return;
+        }
+
+        FileMenu.Open(new Vector2(button.X, button.Bottom + 2));
     }
 
     private bool CaptionButton(Ui ui, string icon, float iconSize, uint hoverColor)
@@ -288,6 +455,12 @@ internal sealed class ViewerApp : UiApp
             if (node.OnPress())
             {
                 SelectedTab = i;
+            }
+
+            if (i > 0 && node.OnRightClick())
+            {
+                TabMenuIndex = i;
+                TabMenu.Open(new Vector2(ui.Input.MouseX, ui.Input.MouseY));
             }
 
             using var scope = node.Enter();
@@ -350,7 +523,8 @@ internal sealed class ViewerApp : UiApp
 
         if (index < 0)
         {
-            Tabs.Add(new Tab(entry.GetFileName(), entry.TypeName, isExtensionIcon: true) { File = new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package, null)) });
+            var file = new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file)));
+            Tabs.Add(new Tab(entry.GetFileName(), entry.TypeName, isExtensionIcon: true) { File = file });
             index = Tabs.Count - 1;
         }
 
@@ -362,7 +536,10 @@ internal sealed class ViewerApp : UiApp
     /// package preview gets a header naming the file. Textures share the preview's render thread, and scenes always run
     /// on one of their own.
     /// </summary>
-    private IResourceViewer? CreateViewer(Resource resource, PackageTree package, PackageEntry? previewEntry, RenderThread? previewThread = null)
+    /// <param name="vpk">Package the resource was read from, or null for a file on disk.</param>
+    /// <param name="path">Path of the package, or of the file on disk, for finding the game's other files.</param>
+    /// <param name="openFile">Opens a file a resource names, such as a model of an entity.</param>
+    private IResourceViewer? CreateViewer(Resource resource, Package? vpk, string path, Action<string>? openFile, PackageEntry? previewEntry = null, RenderThread? previewThread = null)
     {
         var inTab = previewEntry == null;
         string? headerName = null;
@@ -386,11 +563,8 @@ internal sealed class ViewerApp : UiApp
 
         if (resource.ResourceType == ResourceType.EntityLump && resource.DataBlock is EntityLump lump)
         {
-            return new EntityListView(lump, resource.FileName) { OpenFile = file => OpenPath(package, file) };
+            return new EntityListView(lump, resource.FileName) { OpenFile = openFile };
         }
-
-        var vpk = package.Package!;
-        var path = package.Path;
 
         SceneView? scene = resource.ResourceType switch
         {
@@ -466,7 +640,7 @@ internal sealed class ViewerApp : UiApp
             GridMode = StartInGrid,
             OpenEntry = entry => OpenEntry(package, entry),
             StartRenderThread = TakeRenderThread,
-            CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package, entry, thread), isPreview: true),
+            CreatePreview = (entry, thread) => new FileView(package.Package!, entry, Wake, resource => CreateViewer(resource, package.Package, package.Path, file => OpenPath(package, file), entry, thread), isPreview: true),
         };
 
         if (StartFolder != null)

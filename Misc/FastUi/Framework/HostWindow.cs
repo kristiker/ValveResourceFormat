@@ -20,6 +20,9 @@ internal interface IHostWindow
     /// </summary>
     SharedGlContext CreateSharedContext();
 
+    /// <summary>The window's HWND on Windows, zero elsewhere, as the owner of native dialogs.</summary>
+    nint NativeHandle { get; }
+
     string? GetClipboard();
 
     void SetClipboard(string text);
