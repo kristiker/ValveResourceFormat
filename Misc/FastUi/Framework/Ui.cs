@@ -284,6 +284,7 @@ internal struct DrawCommand
     public float AlignY;
     public AtlasImage Image;
     public uint Texture;
+    public LiveTexture? LiveTexture;
     public Vector4 Uv;
     public bool Opaque;
     public Action<RectI, DrawList>? Custom;
@@ -641,6 +642,10 @@ internal readonly struct Node(Ui ui, Box box)
     /// <summary>Stretches a region of an external GL 2D texture over the node, see <see cref="DrawList.Texture"/>.</summary>
     public Node Texture(uint texture, Vector4 uv, bool opaque = false, float radius = 0)
         => Add(new DrawCommand { Kind = DrawKind.Texture, Texture = texture, Uv = uv, Color = 0xFFFFFFFF, WholeNode = true, Opaque = opaque, Radius = radius });
+
+    /// <summary>Stretches a region of a <see cref="FastUi.LiveTexture"/> over the node, whose new images show without a build.</summary>
+    public Node Texture(LiveTexture texture, Vector4 uv, bool opaque = false, float radius = 0)
+        => Add(new DrawCommand { Kind = DrawKind.Texture, LiveTexture = texture, Uv = uv, Color = 0xFFFFFFFF, WholeNode = true, Opaque = opaque, Radius = radius });
 
     /// <summary>Draws an atlas image centered in the node at its pixel size.</summary>
     public Node Image(in AtlasImage image, uint tint = 0xFFFFFFFF)
@@ -2367,6 +2372,9 @@ internal sealed class Ui
             case DrawKind.Image:
                 var image = command.Image;
                 list.Image(r.X + ((r.Width - image.Width) / 2), r.Y + ((r.Height - image.Height) / 2), image, command.Color);
+                break;
+            case DrawKind.Texture when command.LiveTexture != null:
+                list.Texture(r.X, r.Y, r.Width, r.Height, command.LiveTexture, command.Uv, command.Color, command.Opaque, Px(command.Radius));
                 break;
             case DrawKind.Texture:
                 list.Texture(r.X, r.Y, r.Width, r.Height, command.Texture, command.Uv, command.Color, command.Opaque, Px(command.Radius));

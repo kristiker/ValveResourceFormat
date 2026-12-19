@@ -110,6 +110,7 @@ internal static unsafe partial class AppHost
         }
 
         var input = Ui.Input;
+        InputArrived = true;
 
         if (TouchContacts.Count < 2)
         {

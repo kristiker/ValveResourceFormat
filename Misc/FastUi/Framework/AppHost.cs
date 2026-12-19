@@ -71,6 +71,15 @@ internal static unsafe partial class AppHost
     private static string? CapturePath;
     private static TaskCompletionSource? CaptureDone;
 
+    /// <summary>Whether input reached any window since the last build.</summary>
+    private static bool InputArrived;
+
+    /// <summary>Set from any thread by <see cref="RequestBuild"/>, taken by the main loop.</summary>
+    private static int BuildRequested;
+
+    /// <summary>When the main window asked to be built again, in GLFW time, or infinity.</summary>
+    private static double TimedFrameAt = double.PositiveInfinity;
+
     // GLFW keeps raw pointers to these, so they must stay rooted
     private static GLFWCallbacks.CursorPosCallback? CursorPosCallback;
     private static GLFWCallbacks.MouseButtonCallback? MouseButtonCallback;
@@ -121,7 +130,7 @@ internal static unsafe partial class AppHost
             }
         }
 
-        App.Prepare(appArgs, GLFW.PostEmptyEvent);
+        App.Prepare(appArgs, RequestBuild);
 
         Font? font = null;
         Exception? fontError = null;
@@ -226,24 +235,28 @@ internal static unsafe partial class AppHost
                 GLFW.SetWindowShouldClose(MainWindow, false);
             }
 
-            var nextTimedFrame = Math.Min(Ui.NextTimedFrame, NextChildTimedFrame());
+            var timedFrameAt = Math.Min(TimedFrameAt, NextChildTimedFrame());
 
             if (wantsFrame)
             {
                 GLFW.PollEvents();
             }
-            else if (double.IsFinite(nextTimedFrame))
+            else if (double.IsFinite(timedFrameAt))
             {
-                GLFW.WaitEventsTimeout(nextTimedFrame);
+                GLFW.WaitEventsTimeout(Math.Max(timedFrameAt - GLFW.GetTime(), 0));
             }
             else
             {
                 GLFW.WaitEvents();
             }
 
+            // Every window builds on input to any, as a dialog's controls can change the main window and the reverse
+            var build = wantsFrame || InputArrived || Interlocked.Exchange(ref BuildRequested, 0) != 0 || GLFW.GetTime() >= timedFrameAt;
+            InputArrived = false;
+
             // Children first, so what their controls change shows in the main window this frame
-            wantsFrame = RunChildFrames();
-            wantsFrame |= RunFrame(force: false);
+            wantsFrame = RunChildFrames(build);
+            wantsFrame |= RunMainFrame(build);
             TrackRestoredBounds();
             UpdateWindowFrame();
             RunSystemMove();
@@ -416,6 +429,7 @@ internal static unsafe partial class AppHost
     {
         CursorPosCallback = (_, x, y) =>
         {
+            InputArrived = true;
             var (scaleX, scaleY) = FramebufferScale();
 
             // Hold the captured cursor where it was taken, so it cannot hover the sidebar or the resize border
@@ -445,6 +459,8 @@ internal static unsafe partial class AppHost
 
         MouseButtonCallback = (_, button, action, mods) =>
         {
+            InputArrived = true;
+
             switch (button)
             {
                 case MouseButton.Left when action == InputAction.Press && HoveredEdges != Edges.None:
@@ -491,12 +507,18 @@ internal static unsafe partial class AppHost
             }
         };
 
-        ScrollCallback = (_, _, y) => Ui.Input.WheelY += (float)y;
+        ScrollCallback = (_, _, y) =>
+        {
+            InputArrived = true;
+            Ui.Input.WheelY += (float)y;
+        };
 
         KeyCallback = (_, key, _, action, mods) => ApplyKey(Ui.Input, key, action, mods);
 
         CharCallback = (_, codepoint) =>
         {
+            InputArrived = true;
+
             // Characters outside the BMP are rare in paths and searches, so they are dropped
             if (codepoint is >= 32 and < 0xFFFF)
             {
@@ -506,6 +528,7 @@ internal static unsafe partial class AppHost
 
         FocusCallback = (_, focused) =>
         {
+            InputArrived = true;
             Ui.WindowFocused = focused;
 
             if (!focused)
@@ -516,6 +539,8 @@ internal static unsafe partial class AppHost
 
         IconifyCallback = (_, iconified) =>
         {
+            InputArrived = true;
+
             if (iconified)
             {
                 Ui.RaiseWindowMinimized();
@@ -524,6 +549,8 @@ internal static unsafe partial class AppHost
 
         DropCallback = (_, count, paths) =>
         {
+            InputArrived = true;
+
             for (var i = 0; i < count; i++)
             {
                 Ui.Input.Dropped.Add(Marshal.PtrToStringUTF8((nint)paths[i])!);
@@ -547,6 +574,7 @@ internal static unsafe partial class AppHost
     /// <summary>Applies a GLFW key event to the input of a window: modifiers, held keys and pressed keys.</summary>
     private static void ApplyKey(InputState input, Keys key, InputAction action, KeyModifiers mods)
     {
+        InputArrived = true;
         var alt = (mods & KeyModifiers.Alt) != 0;
         input.Ctrl = (mods & KeyModifiers.Control) != 0;
         input.Shift = (mods & KeyModifiers.Shift) != 0;
@@ -639,16 +667,57 @@ internal static unsafe partial class AppHost
         return windowWidth == 0 || windowHeight == 0 ? (1, 1) : ((float)width / windowWidth, (float)height / windowHeight);
     }
 
-    /// <summary>Builds the UI and presents only when the draw data changed. Returns true when another frame is wanted.</summary>
     /// <summary>Saves the next frame of the window as an image; call on the UI thread.</summary>
     public static Task CaptureWindow(string path)
     {
         CapturePath = path;
         CaptureDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        GLFW.PostEmptyEvent();
+        RequestBuild();
         return CaptureDone.Task;
     }
 
+    /// <summary>Builds every window on the next turn of the main loop, from any thread.</summary>
+    public static void RequestBuild()
+    {
+        Interlocked.Exchange(ref BuildRequested, 1);
+        GLFW.PostEmptyEvent();
+    }
+
+    /// <summary>Wakes the main loop to present the new images of <see cref="LiveTexture"/>s, from any thread.</summary>
+    public static void WakeToPresent() => GLFW.PostEmptyEvent();
+
+    /// <summary>
+    /// Takes the new images of the live textures on screen, then builds the main window when <paramref name="build"/>
+    /// is set or its size changed, else presents the last built UI over the new images. Returns true when another
+    /// frame is wanted.
+    /// </summary>
+    private static bool RunMainFrame(bool build)
+    {
+        var newImages = false;
+
+        foreach (var texture in PreviousList.LiveTextures)
+        {
+            newImages |= texture.TakeImage();
+        }
+
+        GLFW.GetFramebufferSize(MainWindow, out var width, out var height);
+
+        if (build || width != PresentedWidth || height != PresentedHeight)
+        {
+            return RunFrame(force: newImages);
+        }
+
+        if (newImages)
+        {
+            Renderer.Render(PreviousList, width, height, App.ClearColor);
+            GLFW.SwapBuffers(MainWindow);
+            PresentCount++;
+        }
+
+        return false;
+    }
+
+    /// <summary>Builds the UI and presents only when the draw data changed. Returns true when another frame is wanted.</summary>
     private static bool RunFrame(bool force)
     {
         force |= CapturePath != null;
@@ -656,6 +725,8 @@ internal static unsafe partial class AppHost
         GLFW.GetFramebufferSize(MainWindow, out var width, out var height);
         if (width == 0 || height == 0)
         {
+            // Restoring a minimized window builds it, so wait for nothing until then
+            TimedFrameAt = double.PositiveInfinity;
             return false;
         }
 
@@ -704,6 +775,7 @@ internal static unsafe partial class AppHost
             (CurrentList, PreviousList) = (PreviousList, CurrentList);
         }
 
+        TimedFrameAt = GLFW.GetTime() + Ui.NextTimedFrame;
         UpdateCursor();
         UpdateCursorCapture();
         return Ui.WantsAnotherFrame;

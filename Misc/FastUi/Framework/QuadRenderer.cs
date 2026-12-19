@@ -29,9 +29,14 @@ internal struct QuadInstance
     public uint ColorBottom;
 }
 
-/// <summary>A run of instances drawn under one scissor rect.</summary>
-/// <summary>Instances drawn with one scissor rect; <paramref name="Texture"/> is an external 2D texture, 0 for the atlas.</summary>
-internal readonly record struct DrawBatch(RectI Clip, int First, int Count, uint Texture);
+/// <summary>
+/// Instances drawn with one scissor rect; <paramref name="Texture"/> is an external 2D texture, 0 for the atlas, and
+/// <paramref name="Live"/> one whose handle is read when drawn.
+/// </summary>
+internal readonly record struct DrawBatch(RectI Clip, int First, int Count, uint Texture, LiveTexture? Live)
+{
+    public uint TextureHandle => Live?.Handle ?? Texture;
+}
 
 /// <summary>Integer pixel rect, top-left origin.</summary>
 internal readonly record struct RectI(int X, int Y, int Width, int Height)
@@ -60,9 +65,13 @@ internal sealed class DrawList
     public int Count;
     public readonly List<DrawBatch> Batches = [];
 
+    /// <summary>Live textures drawn, for the host to take their new images.</summary>
+    public readonly List<LiveTexture> LiveTextures = [];
+
     private readonly Stack<RectI> ClipStack = new();
     private RectI CurrentClip;
     private uint CurrentTexture;
+    private LiveTexture? CurrentLive;
     private int BatchStart;
 
     public GlyphAtlas Atlas { get; }
@@ -77,9 +86,11 @@ internal sealed class DrawList
         Count = 0;
         BatchStart = 0;
         Batches.Clear();
+        LiveTextures.Clear();
         ClipStack.Clear();
         CurrentClip = new RectI(0, 0, width, height);
         CurrentTexture = 0;
+        CurrentLive = null;
     }
 
     public void End() => CloseBatch();
@@ -109,26 +120,27 @@ internal sealed class DrawList
     {
         if (Count > BatchStart)
         {
-            Batches.Add(new DrawBatch(CurrentClip, BatchStart, Count - BatchStart, CurrentTexture));
+            Batches.Add(new DrawBatch(CurrentClip, BatchStart, Count - BatchStart, CurrentTexture, CurrentLive));
         }
 
         BatchStart = Count;
     }
 
     /// <summary>Binds an external texture for the current batch; atlas quads keep any binding, so a batch only breaks between two different external textures.</summary>
-    private void SetTexture(uint texture)
+    private void SetTexture(uint texture, LiveTexture? live)
     {
-        if (texture == CurrentTexture)
+        if (texture == CurrentTexture && live == CurrentLive)
         {
             return;
         }
 
-        if (CurrentTexture != 0)
+        if (CurrentTexture != 0 || CurrentLive != null)
         {
             CloseBatch();
         }
 
         CurrentTexture = texture;
+        CurrentLive = live;
     }
 
     /// <summary>
@@ -137,7 +149,25 @@ internal sealed class DrawList
     /// </summary>
     public void Texture(float x, float y, float width, float height, uint texture, Vector4 uv, uint tint = 0xFFFFFFFF, bool opaque = false, float radius = 0)
     {
-        SetTexture(texture);
+        SetTexture(texture, null);
+        AddTextureQuad(x, y, width, height, uv, tint, opaque, radius);
+    }
+
+    /// <summary>Draws a region of a <see cref="LiveTexture"/>, as <see cref="Texture(float, float, float, float, uint, Vector4, uint, bool, float)"/> does.</summary>
+    public void Texture(float x, float y, float width, float height, LiveTexture texture, Vector4 uv, uint tint = 0xFFFFFFFF, bool opaque = false, float radius = 0)
+    {
+        SetTexture(0, texture);
+
+        if (!LiveTextures.Contains(texture))
+        {
+            LiveTextures.Add(texture);
+        }
+
+        AddTextureQuad(x, y, width, height, uv, tint, opaque, radius);
+    }
+
+    private void AddTextureQuad(float x, float y, float width, float height, Vector4 uv, uint tint, bool opaque, float radius)
+    {
         ref var instance = ref Next();
         instance.Rect = new Vector4(x, y, x + width, y + height);
         instance.Uv = uv;
@@ -612,9 +642,11 @@ internal sealed unsafe class QuadRenderer
                 continue;
             }
 
-            if (batch.Texture != 0)
+            var texture = batch.TextureHandle;
+
+            if (texture != 0)
             {
-                Gl.BindTextureUnit(1, batch.Texture);
+                Gl.BindTextureUnit(1, texture);
             }
 
             Gl.Scissor(batch.Clip.X, height - batch.Clip.Bottom, batch.Clip.Width, batch.Clip.Height);

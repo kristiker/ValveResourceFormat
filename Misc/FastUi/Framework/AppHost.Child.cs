@@ -18,11 +18,14 @@ internal static unsafe partial class AppHost
     {
         var child = new ChildWindow(title, width, height, build, modal);
         Children.Add(child);
+
+        // Layout that settles over a second frame needs one more build than the first frame gives
+        RequestBuild();
         return child;
     }
 
-    /// <summary>Builds every child window, removes closed ones, and returns true when one wants another frame.</summary>
-    private static bool RunChildFrames()
+    /// <summary>Removes closed child windows and builds the rest when <paramref name="build"/> is set. Returns true when one wants another frame.</summary>
+    private static bool RunChildFrames(bool build)
     {
         if (Children.Count == 0)
         {
@@ -30,6 +33,7 @@ internal static unsafe partial class AppHost
         }
 
         var wantsFrame = false;
+        var ran = false;
 
         for (var i = Children.Count - 1; i >= 0; i--)
         {
@@ -47,21 +51,29 @@ internal static unsafe partial class AppHost
                 continue;
             }
 
-            wantsFrame |= child.RunFrame(force: false);
+            if (build)
+            {
+                wantsFrame |= child.RunFrame(force: false);
+                ran = true;
+            }
         }
 
-        GLFW.MakeContextCurrent(MainWindow);
+        if (ran)
+        {
+            GLFW.MakeContextCurrent(MainWindow);
+        }
+
         return wantsFrame;
     }
 
-    /// <summary>The earliest timed frame any child window asked for, in seconds.</summary>
+    /// <summary>The earliest timed frame any child window asked for, in GLFW time.</summary>
     private static double NextChildTimedFrame()
     {
         var next = double.PositiveInfinity;
 
         foreach (var child in Children)
         {
-            next = Math.Min(next, child.Ui.NextTimedFrame);
+            next = Math.Min(next, child.TimedFrameAt);
         }
 
         return next;
@@ -97,6 +109,9 @@ internal static unsafe partial class AppHost
 
         public bool IsOpen { get; private set; } = true;
 
+        /// <summary>When the window asked to be built again, in GLFW time, or infinity.</summary>
+        public double TimedFrameAt { get; private set; } = double.PositiveInfinity;
+
         public ChildWindow(string title, float width, float height, Action<Ui> build, bool modal)
         {
             Build = build;
@@ -131,15 +146,22 @@ internal static unsafe partial class AppHost
 
             CursorPosCallback = (_, x, y) =>
             {
+                InputArrived = true;
                 var (scaleX, scaleY) = FramebufferScale(Handle);
                 Ui.Input.MouseX = (float)x * scaleX;
                 Ui.Input.MouseY = (float)y * scaleY;
             };
             MouseButtonCallback = (_, button, action, _) => OnMouseButton(button, action);
-            ScrollCallback = (_, _, y) => Ui.Input.WheelY += (float)y;
+            ScrollCallback = (_, _, y) =>
+            {
+                InputArrived = true;
+                Ui.Input.WheelY += (float)y;
+            };
             KeyCallback = (_, key, _, action, mods) => ApplyKey(Ui.Input, key, action, mods);
             CharCallback = (_, codepoint) =>
             {
+                InputArrived = true;
+
                 if (codepoint is >= 32 and < 0xFFFF)
                 {
                     Ui.Input.Typed.Add((char)codepoint);
@@ -147,6 +169,7 @@ internal static unsafe partial class AppHost
             };
             FocusCallback = (_, focused) =>
             {
+                InputArrived = true;
                 Ui.WindowFocused = focused;
 
                 if (!focused)
@@ -179,6 +202,7 @@ internal static unsafe partial class AppHost
 
         private void OnMouseButton(MouseButton button, InputAction action)
         {
+            InputArrived = true;
             var input = Ui.Input;
 
             switch (button)
@@ -227,6 +251,7 @@ internal static unsafe partial class AppHost
 
             if (width == 0 || height == 0)
             {
+                TimedFrameAt = double.PositiveInfinity;
                 return false;
             }
 
@@ -256,6 +281,7 @@ internal static unsafe partial class AppHost
                 (CurrentList, PreviousList) = (PreviousList, CurrentList);
             }
 
+            TimedFrameAt = GLFW.GetTime() + Ui.NextTimedFrame;
             UpdateChildCursor();
             return Ui.WantsAnotherFrame;
         }
@@ -288,7 +314,7 @@ internal static unsafe partial class AppHost
 
             IsOpen = false;
             ReleaseOwner(Modal);
-            GLFW.PostEmptyEvent();
+            RequestBuild();
         }
 
         /// <summary>Deletes the GL objects and the window. Called by the main loop once the window is closed.</summary>
