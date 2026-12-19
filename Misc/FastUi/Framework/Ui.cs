@@ -698,6 +698,13 @@ internal readonly struct Node(Ui ui, Box box)
     /// </summary>
     public bool Focusable(FocusKind kind = FocusKind.Control) => ui.SetFocusable(box, kind);
 
+    /// <summary>Keeps Tab and Shift+Tab among the focusable nodes built inside this one, as for a dialog; call before building them.</summary>
+    public Node TrapFocus()
+    {
+        ui.TrapFocus(box);
+        return this;
+    }
+
     /// <summary>True when clicked, or when Enter or Space is pressed while the node has the keyboard focus.</summary>
     public bool OnActivate()
     {
@@ -797,6 +804,11 @@ internal sealed class Ui
 
     /// <summary>Focusable nodes built this frame in build order, the order Tab visits them.</summary>
     private readonly List<ulong> FocusOrder = [];
+
+    /// <summary>Modal node built this frame that keeps Tab inside it, 0 for none, and the range of <see cref="FocusOrder"/> built inside it.</summary>
+    private ulong TrapKey;
+    private int TrapStart;
+    private int TrapEnd;
 
     /// <summary>Innermost focusable node under the cursor, which a press focuses.</summary>
     private ulong HotFocusKey;
@@ -910,6 +922,7 @@ internal sealed class Ui
         Occurrences.Clear();
         Scopes.Clear();
         FocusOrder.Clear();
+        TrapKey = 0;
         IdSalt = 0;
 
         // A touch tap moves the cursor and presses in one batch, so hit test the press against the last layout
@@ -1043,6 +1056,11 @@ internal sealed class Ui
 
     internal void Exit()
     {
+        if (Current.Key == TrapKey)
+        {
+            TrapEnd = FocusOrder.Count;
+        }
+
         var scope = Scopes.Pop();
         Current = scope.Parent;
         CurrentTextColor = scope.TextColor;
@@ -1098,6 +1116,14 @@ internal sealed class Ui
 
         box.FocusKind = kind;
         return FocusKey == box.Key;
+    }
+
+    /// <summary>Keeps Tab and Shift+Tab among the focusable nodes built inside <paramref name="box"/> this frame, as for a dialog.</summary>
+    internal void TrapFocus(Box box)
+    {
+        TrapKey = box.Key;
+        TrapStart = FocusOrder.Count;
+        TrapEnd = int.MaxValue;
     }
 
     /// <summary>Takes a pressed Enter or Space while the focus ring shows, which activate the focused control.</summary>
@@ -1898,20 +1924,29 @@ internal sealed class Ui
             FocusKey = 0;
         }
 
-        if (Input.Ctrl || Input.Alt || FocusOrder.Count == 0 || !Input.Take(UiKey.Tab))
+        var first = 0;
+        var count = FocusOrder.Count;
+
+        if (TrapKey != 0)
+        {
+            first = TrapStart;
+            count = Math.Min(TrapEnd, FocusOrder.Count) - TrapStart;
+        }
+
+        if (Input.Ctrl || Input.Alt || count <= 0 || !Input.Take(UiKey.Tab))
         {
             return;
         }
 
         var step = Input.Shift ? -1 : 1;
-        var index = FocusOrder.IndexOf(FocusKey);
+        var index = FocusOrder.IndexOf(FocusKey, first, count) - first;
 
         if (index < 0)
         {
-            index = step > 0 ? -1 : FocusOrder.Count;
+            index = step > 0 ? -1 : count;
         }
 
-        FocusKey = FocusOrder[(index + step + FocusOrder.Count) % FocusOrder.Count];
+        FocusKey = FocusOrder[first + ((index + step + count) % count)];
         FocusVisible = true;
         WantsAnotherFrame = true;
 

@@ -699,7 +699,7 @@ internal sealed partial class PackageView
 
         var position = new Vector2((ui.WindowWidth - ui.Px(PromptWidth)) / 2, ui.WindowHeight / 3);
         var prompt = ui.Overlay(position).Width(PromptWidth).FlowDir(Axis.Y).Padding(12).Gap(10)
-            .Background(Theme.AppMiddle, 6).Border(Theme.Border, 1, 6).Shadow(0x80000000, 14, 6, 4);
+            .Background(Theme.AppMiddle, 6).Border(Theme.Border, 1, 6).Shadow(0x80000000, 14, 6, 4).TrapFocus();
         var accepted = false;
         var cancelled = ui.Input.Keys.Contains(UiKey.Escape);
 
