@@ -8,6 +8,7 @@ namespace FastUi;
 /// <summary>A rasterized glyph placed in the <see cref="GlyphAtlas"/>.</summary>
 internal struct Glyph
 {
+    public uint Index;
     public float Advance;
     public short BearingX;
     public short BearingY;
@@ -31,6 +32,9 @@ internal sealed unsafe class Font
     /// <summary>Bilevel samples per pixel across, two per subpixel.</summary>
     private const int Oversample = 6;
 
+    /// <summary>Pen positions per pixel a glyph is rasterized at, one per subpixel.</summary>
+    public const int Phases = 3;
+
     /// <summary>Weights out of 256 that spread each subpixel over its neighbours to cut colour fringes, centred on index 2.</summary>
     private static readonly int[] SubpixelFilter = [8, 77, 86, 77, 8];
 
@@ -41,8 +45,14 @@ internal sealed unsafe class Font
 
     private readonly FT_FaceRec_* Face;
     public GlyphAtlas Atlas { get; }
+    /// <summary>Keyed by codepoint * <see cref="Phases"/> + phase.</summary>
     private readonly Dictionary<int, Glyph> Glyphs = [];
-    private Glyph Missing;
+
+    /// <summary>Kerning in pixels, keyed by left glyph index in the high half and right in the low half.</summary>
+    private readonly Dictionary<ulong, float> Kerning = [];
+
+    private readonly bool HasKerning;
+    private readonly Glyph[] Missing = new Glyph[Phases];
 
     public int PixelSize { get; }
     public float Ascender { get; }
@@ -75,59 +85,96 @@ internal sealed unsafe class Font
         Ascender = MathF.Round(metrics.ascender / 64f);
         LineHeight = MathF.Round((metrics.ascender - metrics.descender) / 64f);
 
-        Missing = Rasterize(0);
+        // Only the legacy kern table, GPOS kerning needs a shaper
+        HasKerning = ((FT_FACE_FLAG)Face->face_flags).HasFlag(FT_FACE_FLAG.FT_FACE_FLAG_KERNING);
+
+        for (var phase = 0; phase < Phases; phase++)
+        {
+            Missing[phase] = Rasterize(0, phase);
+        }
     }
 
     /// <summary>Rasterizes printable ASCII up front so the first frame does no FreeType work.</summary>
     public void Prewarm()
     {
-        for (var c = ' '; c <= '~'; c++)
+        for (var phase = 0; phase < Phases; phase++)
         {
-            GetGlyph(c);
-        }
+            for (var c = ' '; c <= '~'; c++)
+            {
+                GetGlyph(c, phase);
+            }
 
-        GetGlyph('\u2026');
+            GetGlyph('\u2026', phase);
+        }
     }
 
-    public ref readonly Glyph GetGlyph(int codepoint)
+    /// <summary>Gets a glyph rasterized with the pen <paramref name="phase"/> subpixels right of a pixel edge.</summary>
+    public ref readonly Glyph GetGlyph(int codepoint, int phase = 0)
     {
-        ref var glyph = ref CollectionsMarshal.GetValueRefOrAddDefault(Glyphs, codepoint, out var exists);
+        ref var glyph = ref CollectionsMarshal.GetValueRefOrAddDefault(Glyphs, (codepoint * Phases) + phase, out var exists);
 
         if (!exists)
         {
             var index = FT_Get_Char_Index(Face, (nuint)codepoint);
-            glyph = index == 0 ? Missing : Rasterize(index);
+            glyph = index == 0 ? Missing[phase] : Rasterize(index, phase);
         }
 
         return ref glyph;
     }
 
+    /// <summary>Pixels to add to the pen between two glyphs.</summary>
+    public float GetKerning(in Glyph left, in Glyph right)
+    {
+        if (!HasKerning || left.Index == 0 || right.Index == 0)
+        {
+            return 0;
+        }
+
+        var key = ((ulong)left.Index << 32) | right.Index;
+        ref var kerning = ref CollectionsMarshal.GetValueRefOrAddDefault(Kerning, key, out var exists);
+
+        if (!exists)
+        {
+            FT_Vector_ delta;
+            Check(FT_Get_Kerning(Face, left.Index, right.Index, FT_Kerning_Mode_.FT_KERNING_UNFITTED, &delta));
+            kerning = delta.x / 64f;
+        }
+
+        return kerning;
+    }
+
     public float Measure(ReadOnlySpan<char> text)
     {
         var width = 0f;
+        var previous = default(Glyph);
 
         foreach (var rune in text.EnumerateRunes())
         {
-            width += GetGlyph(rune.Value).Advance;
+            ref readonly var glyph = ref GetGlyph(rune.Value);
+            width += GetKerning(previous, glyph) + glyph.Advance;
+            previous = glyph;
         }
 
         return width;
     }
 
-    private Glyph Rasterize(uint glyphIndex)
+    private Glyph Rasterize(uint glyphIndex, int phase)
     {
         Check(FT_Load_Glyph(Face, glyphIndex, LoadFlags));
         var slot = Face->glyph;
 
-        // Stretch the hinted outline across and rasterize it bilevel, keeping rows on or off
+        // Stretch the hinted outline across, shift it by the pen phase and rasterize it bilevel, keeping rows on or off
         var stretch = new FT_Matrix_ { xx = Oversample << 16, yy = 1 << 16 };
         FT_Outline_Transform(&slot->outline, &stretch);
+        FT_Outline_Translate(&slot->outline, phase * (Oversample / Phases) * 64, 0);
         Check(FT_Render_Glyph(slot, FT_Render_Mode_.FT_RENDER_MODE_MONO));
 
         var bitmap = slot->bitmap;
         var glyph = new Glyph
         {
-            Advance = MathF.Round(slot->advance.x / 64f),
+            Index = glyphIndex,
+            // Unhinted, since LCD hinting leaves horizontal positions alone
+            Advance = slot->linearHoriAdvance / 65536f,
             BearingY = (short)slot->bitmap_top,
             Height = (ushort)bitmap.rows,
         };

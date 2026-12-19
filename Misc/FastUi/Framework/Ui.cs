@@ -378,7 +378,8 @@ internal sealed class Box
     {
         var box = (Box)node.Context;
         var font = box.Font!;
-        var measured = font.Measure(box.text);
+        // Whole pixels, so layout rounding does not cut the text short
+        var measured = MathF.Ceiling(font.Measure(box.text));
 
         if (widthMode != MeasureMode.Undefined)
         {
