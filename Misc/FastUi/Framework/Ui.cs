@@ -13,6 +13,10 @@ internal sealed class InputState
     public bool MousePressed;
     public bool MouseReleased;
     public bool DoubleClick;
+
+    /// <summary>Whether the left button is held by a touch or pen contact rather than a mouse.</summary>
+    public bool Touch;
+
     public bool RightDown;
     public bool RightPressed;
     public bool RightReleased;
@@ -743,6 +747,12 @@ internal sealed class Ui
 
     /// <summary>Cursor distance below the dragged thumb's top edge, in pixels.</summary>
     private float ThumbGrabOffset;
+
+    /// <summary>Scroll box under a touch press, the cursor Y at that press and on the last frame, and whether the drag became a pan.</summary>
+    private ulong PanKey;
+    private float PanStartY;
+    private float PanLastY;
+    private bool Panning;
 
     /// <summary>Scrollbar strip width that takes the cursor, thumb widths at rest and hovered, and minimum thumb length, in logical pixels.</summary>
     private const float ScrollbarHitWidth = 12;
@@ -1700,6 +1710,11 @@ internal sealed class Ui
 
         DragScrollbar();
 
+        if (PanTouch() is { } panned)
+        {
+            preciseScrolled = panned;
+        }
+
         foreach (var box in BuiltThisFrame)
         {
             if ((box.Flags & BoxFlags.Scroll) == 0)
@@ -1756,6 +1771,50 @@ internal sealed class Ui
         box.ScrollTarget = t * (box.ContentHeight - box.Rect.Height);
         box.ScrollY = box.ScrollTarget;
         WantsAnotherFrame = true;
+    }
+
+    /// <summary>
+    /// Scrolls the box under a touch press with the finger once it moves past a slop distance, cancelling the press's
+    /// click; returns the box while it pans.
+    /// </summary>
+    private Box? PanTouch()
+    {
+        const float Slop = 8;
+
+        // A drag claimed by a node, such as a slider, keeps the finger
+        if (Input.MousePressed && Input.Touch && ScrollKey != 0 && ScrollbarKey == 0 && DragKey == 0)
+        {
+            PanKey = ScrollKey;
+            PanStartY = Input.MouseY;
+            PanLastY = Input.MouseY;
+            Panning = false;
+        }
+
+        if (PanKey == 0)
+        {
+            return null;
+        }
+
+        if (!Input.MouseDown || !Boxes.TryGetValue(PanKey, out var box))
+        {
+            PanKey = 0;
+            return null;
+        }
+
+        if (!Panning && MathF.Abs(Input.MouseY - PanStartY) >= Px(Slop))
+        {
+            Panning = true;
+            ActiveKey = 0;
+        }
+
+        if (!Panning)
+        {
+            return null;
+        }
+
+        box.ScrollTarget += PanLastY - Input.MouseY;
+        PanLastY = Input.MouseY;
+        return box;
     }
 
     /// <summary>Eases <see cref="Box.ScrollY"/> to its target over a fixed duration, restarting when the target moves.</summary>

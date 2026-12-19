@@ -9,7 +9,7 @@ namespace FastUi;
 /// Owns the window, GL context, font and frame loop for one <see cref="UiApp"/>. Also handles the
 /// --screenshot, --bench-allocs and --cold-shaders flags and prints the startup timeline.
 /// </summary>
-internal static unsafe class AppHost
+internal static unsafe partial class AppHost
 {
     private const float BaseFontSize = 13;
 
@@ -425,6 +425,19 @@ internal static unsafe class AppHost
         GLFW.SwapInterval(1);
     }
 
+    /// <summary>Whether the mouse message being handled was synthesized from a touch or pen contact.</summary>
+    private static bool IsTouchMessage()
+    {
+        const uint SignatureMask = 0xFFFFFF00;
+        const uint TouchOrPenSignature = 0xFF515700;
+
+        return OperatingSystem.IsWindows() && ((uint)GetMessageExtraInfo() & SignatureMask) == TouchOrPenSignature;
+    }
+
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial nint GetMessageExtraInfo();
+
     private static void InstallCallbacks()
     {
         CursorPosCallback = (_, x, y) =>
@@ -458,6 +471,7 @@ internal static unsafe class AppHost
                     var now = GLFW.GetTime();
                     Ui.Input.MouseDown = true;
                     Ui.Input.MousePressed = true;
+                    Ui.Input.Touch = IsTouchMessage();
                     Ui.Input.DoubleClick = now - LastPressTime < 0.4;
                     LastPressTime = Ui.Input.DoubleClick ? 0 : now;
                     break;
