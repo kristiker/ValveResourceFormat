@@ -30,12 +30,9 @@ internal sealed class ColorPicker(Vector3 color)
     /// <summary>Builds the swatch row, and the picker while open; returns true when the color changed.</summary>
     public bool Build(Ui ui, string label)
     {
-        using (ui.Node().ExpandWidth().Height(Sidebar.ControlHeight).AlignContentY(0.5f).Enter())
+        using (Sidebar.LabeledRow(ui, label))
         {
-            ui.SetFont(Sidebar.SmallFont);
-            ui.Text(label).ExpandWidth().TextColor(Theme.ContrastSoft);
-
-            var swatch = ui.Node(56, 20).Background(Rgba.FromVector3(Color), 4).Border(Theme.Border, 1, 4);
+            var swatch = ui.Node(Size.Expand(), 20).Background(Rgba.FromVector3(Color), 4).Border(Theme.Border, 1, 4);
 
             if (swatch.OnClick())
             {

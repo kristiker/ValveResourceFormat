@@ -353,7 +353,7 @@ internal sealed partial class ModelView
 
         if (control.Range is not { } range)
         {
-            Sidebar.Label(ui, control.Name);
+            using var row = Sidebar.LabeledRow(ui, control.Name);
             return Sidebar.NumberField(ui, ref control.Text, Size.Expand()) && ValueParsing.TryParseFloat(control.Text, out value);
         }
 
@@ -456,9 +456,7 @@ internal sealed partial class ModelView
                 parameter.Fields[2] = FormatAxis(published.Value.Z);
             }
 
-            Sidebar.Label(ui, parameter.Name);
-
-            using (ui.Node().ExpandWidth().Gap(6).AlignContentY(0.5f).Enter())
+            using (Sidebar.LabeledRow(ui, parameter.Name))
             {
                 // Only look-at targets report a hint, so only they show a gizmo
                 if (Sidebar.Checkbox(ui, "Gizmo", ref parameter.ShowGizmo))
@@ -485,7 +483,8 @@ internal sealed partial class ModelView
 
     private void BuildVectorFields(Ui ui, GizmoParameter parameter, GraphSession session)
     {
-        using var row = ui.Node().ExpandWidth().Gap(4).Enter();
+        // An empty label lines the fields up under the controls of the parameter's line
+        using var row = Sidebar.LabeledRow(ui, string.Empty);
         var changed = false;
 
         for (var axis = 0; axis < 3; axis++)

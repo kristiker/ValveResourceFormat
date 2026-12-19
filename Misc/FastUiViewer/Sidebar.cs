@@ -3,7 +3,7 @@ namespace FastUi;
 /// <summary>Controls for the sidebar of a viewer: titled sections of small labels, pill segmented choices and tick sliders.</summary>
 internal static class Sidebar
 {
-    public const float Width = 248;
+    public const float Width = 300;
     public const float ControlHeight = 26;
     private const float SliderInset = 6;
 
@@ -14,8 +14,8 @@ internal static class Sidebar
     public static IconSet Icons { get; set; } = null!;
 
     /// <summary>Starts the sidebar column; build an optional <see cref="FileHeader"/> and then <see cref="BeginControls"/> inside it.</summary>
-    public static NodeScope Begin(Ui ui)
-        => ui.Node().Width(Width).ExpandHeight().FlowDir(Axis.Y).Background(Theme.AppMiddle).Enter();
+    public static NodeScope Begin(Ui ui, float width = Width)
+        => ui.Node().Width(width).ExpandHeight().FlowDir(Axis.Y).Background(Theme.AppMiddle).Enter();
 
     /// <summary>Starts the scrolling list of sections under the header.</summary>
     public static NodeScope BeginControls(Ui ui)
@@ -58,10 +58,30 @@ internal static class Sidebar
         ui.Text(value).TextColor(Theme.Contrast);
     }
 
-    /// <summary>A label above a row of choices in one pill, the selected one filled; returns true when the selection changed.</summary>
+    /// <summary>Share of the line the label column of <see cref="LabeledRow"/> takes, in percent.</summary>
+    private const float LabelPercent = 40;
+
+    /// <summary>
+    /// Starts a line with <paramref name="label"/> in a fixed width column on the left, clipped when longer; the
+    /// control built in the returned scope fills the rest of the line.
+    /// </summary>
+    public static NodeScope LabeledRow(Ui ui, string label)
+    {
+        var row = ui.Node().ExpandWidth().Height(ControlHeight).Gap(8).AlignContentY(0.5f).Enter();
+        ui.SetFont(SmallFont);
+
+        using (ui.Node().Width(Size.Percent(LabelPercent)).AlignContentY(0.5f).Clip().Enter())
+        {
+            ui.Text(label).TextColor(Theme.ContrastSoft);
+        }
+
+        return row;
+    }
+
+    /// <summary>A label beside a row of choices in one pill, the selected one filled; returns true when the selection changed.</summary>
     public static bool Segmented(Ui ui, string label, ReadOnlySpan<string> options, ref int selected)
     {
-        Label(ui, label);
+        using var row = LabeledRow(ui, label);
         var changed = false;
 
         using var pill = ui.Node().ExpandWidth().Height(ControlHeight).Padding(2).Gap(2).Background(Theme.AppSoft, 6).Enter();
@@ -95,12 +115,12 @@ internal static class Sidebar
     }
 
     /// <summary>
-    /// A label above a box showing the selected option, which opens the options in a list over the view; returns true
+    /// A label beside a box showing the selected option, which opens the options in a list over the view; returns true
     /// when the selection changed. The caller keeps <paramref name="open"/> between frames.
     /// </summary>
     public static bool Dropdown(Ui ui, string label, ReadOnlySpan<string> options, ref int selected, ref bool open)
     {
-        Label(ui, label);
+        using var row = LabeledRow(ui, label);
         return DropdownField(ui, options, default, ref selected, ref open, Size.Expand());
     }
 
@@ -224,19 +244,14 @@ internal static class Sidebar
     }
 
     /// <summary>
-    /// A label with the current value's text, above a slider snapping to <paramref name="count"/> ticks; returns true
-    /// when the value changed.
+    /// A label, a slider snapping to <paramref name="count"/> ticks and the current value's text on one line; returns
+    /// true when the value changed.
     /// </summary>
     public static bool Slider(Ui ui, string label, string valueText, ref int value, int count)
     {
-        using (ui.Node().ExpandWidth().Enter())
-        {
-            ui.SetFont(SmallFont);
-            ui.Text(label).ExpandWidth().TextColor(Theme.ContrastSoft);
-            ui.Text(valueText).TextColor(Theme.Contrast);
-        }
-
+        using var row = LabeledRow(ui, label);
         var slider = ui.Node().ExpandWidth().Height(22);
+        ValueText(ui, valueText);
         var steps = Math.Max(1, count - 1);
         var changed = false;
 
@@ -253,7 +268,7 @@ internal static class Sidebar
             }
         }
 
-        var width = slider.Rect.Width > 0 ? slider.Rect.Width / ui.Scale : Width;
+        var width = slider.Rect.Width > 0 ? slider.Rect.Width / ui.Scale : Width / 2;
         var track = width - (2 * SliderInset);
         slider.FillRect(SliderInset, 9, track, 3, Theme.Border, 1.5f);
         slider.FillRect(SliderInset, 9, track * value / steps, 3, Theme.HoverAccent, 1.5f);
@@ -269,19 +284,24 @@ internal static class Sidebar
     }
 
     /// <summary>
-    /// A label with the current value's text above a slider over 0 to 1 without ticks; returns true while dragged,
-    /// with <paramref name="value"/> following the cursor.
+    /// A label, a slider over 0 to 1 without ticks and the current value's text on one line; returns true while
+    /// dragged, with <paramref name="value"/> following the cursor.
     /// </summary>
     public static bool SliderContinuous(Ui ui, string label, string valueText, ref float value)
     {
-        using (ui.Node().ExpandWidth().Enter())
-        {
-            ui.SetFont(SmallFont);
-            ui.Text(label).ExpandWidth().TextColor(Theme.ContrastSoft);
-            ui.Text(valueText).TextColor(Theme.Contrast);
-        }
+        using var row = LabeledRow(ui, label);
+        var dragged = SliderBar(ui, ui.Node().ExpandWidth().Height(18), ref value);
+        ValueText(ui, valueText);
+        return dragged;
+    }
 
-        return SliderBar(ui, ui.Node().ExpandWidth().Height(18), ref value);
+    /// <summary>A slider's value at the end of its line, in a fixed width so the track does not move.</summary>
+    private static void ValueText(Ui ui, string text)
+    {
+        ui.SetFont(SmallFont);
+
+        using var box = ui.Node().Width(36).AlignContentX(1).Enter();
+        ui.Text(text).TextColor(Theme.Contrast);
     }
 
     /// <summary>The track and thumb of a slider over 0 to 1 in <paramref name="slider"/>; returns true while dragged.</summary>
@@ -295,7 +315,7 @@ internal static class Sidebar
             value = Math.Clamp((ui.Input.MouseX - slider.Rect.X - inset) / (slider.Rect.Width - (2 * inset)), 0, 1);
         }
 
-        var width = slider.Rect.Width > 0 ? slider.Rect.Width / ui.Scale : Width;
+        var width = slider.Rect.Width > 0 ? slider.Rect.Width / ui.Scale : Width / 2;
         var track = width - (2 * SliderInset);
         slider.FillRect(SliderInset, 8, track, 3, Theme.Border, 1.5f);
         slider.FillRect(SliderInset, 8, track * value, 3, Theme.HoverAccent, 1.5f);

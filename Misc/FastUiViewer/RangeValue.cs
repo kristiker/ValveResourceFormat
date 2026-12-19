@@ -33,11 +33,7 @@ internal sealed class RangeValue
     /// <summary>Builds the label, slider and field; returns true when the value changed.</summary>
     public bool Build(Ui ui, string label)
     {
-        ui.SetFont(Sidebar.SmallFont);
-        ui.Text(label).TextColor(Theme.ContrastSoft);
-        ui.SetFont(Sidebar.BodyFont);
-
-        using var row = ui.Node().ExpandWidth().Gap(8).AlignContentY(0.5f).Enter();
+        using var row = Sidebar.LabeledRow(ui, label);
         var position = Max > Min ? (Value - Min) / (Max - Min) : 0;
         var changed = false;
 

@@ -567,9 +567,7 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
             }
         }
 
-        Sidebar.Label(ui, "Clipboard");
-
-        using (Sidebar.ButtonRow(ui))
+        using (Sidebar.LabeledRow(ui, "Clipboard"))
         {
             if (Sidebar.Button(ui, "setpos") && ui.Window.GetClipboard() is { } clipboard)
             {

@@ -84,6 +84,8 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
 
     public override string TabName => "MATERIAL";
 
+    protected override float SidebarWidth => 420;
+
     /// <summary>Called to open the shader's features file.</summary>
     public Action<string>? OpenFile { get; init; }
 
@@ -520,10 +522,9 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
     /// <summary>A number field per component; returns true when a typed value parsed.</summary>
     private static bool BuildVectorFields(Ui ui, ParamRow row)
     {
-        Sidebar.Label(ui, row.Name);
         var changed = false;
 
-        using var fields = Sidebar.ButtonRow(ui);
+        using var fields = Sidebar.LabeledRow(ui, row.Name);
 
         for (var i = 0; i < row.Count; i++)
         {

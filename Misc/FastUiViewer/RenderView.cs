@@ -196,7 +196,7 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
             Sidebar.Divider(ui);
         }
 
-        using (Sidebar.Begin(ui))
+        using (Sidebar.Begin(ui, SidebarWidth))
         {
             if (HeaderName != null)
             {
@@ -216,6 +216,9 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
     }
 
     public abstract string TabName { get; }
+
+    /// <summary>Width of the sidebar in logical pixels; views with long parameter rows widen it.</summary>
+    protected virtual float SidebarWidth => Sidebar.Width;
 
     /// <summary>Whether the view has toolbar controls over the top of it.</summary>
     protected virtual bool HasToolbar => false;
