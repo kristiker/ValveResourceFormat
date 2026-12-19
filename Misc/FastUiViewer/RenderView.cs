@@ -195,7 +195,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
         if (sidebar)
         {
-            BuildDividerGrip(ui, rowNode.Rect.Width / ui.Scale);
+            BuildDividerGrip(ui, rowNode.Rect);
         }
 
         if (rect.Width > 0 && rect.Height > 0 && (rect.Width != RequestedWidth || rect.Height != RequestedHeight))
@@ -423,26 +423,55 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
     /// <summary>Width of the gap between the sidebar and the view, in logical pixels.</summary>
     private const float DividerWidth = 5;
 
-    /// <summary>Logical pixels of the view's edge beside the divider that also grab it, wide enough for a finger.</summary>
-    private const float DividerReach = 12;
+    /// <summary>Logical pixels of the view's edge beside the divider that also grab it.</summary>
+    private const float DividerViewReach = 16;
 
-    private static void BuildSidebarDivider(Ui ui) => ui.Node().Width(DividerWidth).ExpandHeight().Background(Theme.AppMiddle);
+    /// <summary>Logical pixels of the sidebar's edge that also grab the divider under a finger, which leaves the scrollbar to the mouse.</summary>
+    private const float DividerTouchSidebarReach = 12;
+
+    /// <summary>Divider as laid out last frame, in framebuffer pixels, since a narrow row shrinks the sidebar below its width.</summary>
+    private RectI DividerRect;
+
+    private void BuildSidebarDivider(Ui ui)
+    {
+        var divider = ui.Node().Width(DividerWidth).ExpandHeight().Background(Theme.AppMiddle);
+        DividerRect = divider.Rect;
+    }
 
     /// <summary>
-    /// Grab strip over the divider and the edge of the view, built after both so it takes the cursor there. Dragging it
-    /// resizes the sidebar, and it shows a line at the view's edge only then or on hover.
+    /// Grab strip over the divider and the edges beside it, built after the sidebar and the view so it takes the cursor
+    /// there. Dragging it resizes the sidebar, and it shows a line at the view's edge only then or on hover.
     /// </summary>
-    private void BuildDividerGrip(Ui ui, float rowWidth)
+    private void BuildDividerGrip(Ui ui, RectI rowRect)
     {
-        var dividerLeft = SidebarOnLeft ? CurrentSidebarWidth : rowWidth - CurrentSidebarWidth - DividerWidth;
-        var gripLeft = SidebarOnLeft ? dividerLeft : dividerLeft - DividerReach;
-        var lineAlign = SidebarOnLeft ? (DividerWidth - 1) / (DividerWidth + DividerReach - 1) : DividerReach / (DividerWidth + DividerReach - 1);
-        var divider = ui.Node().Absolute(left: gripLeft, top: 0, bottom: 0).Width(DividerWidth + DividerReach).AlignContentX(lineAlign).Cursor(UiCursor.ResizeHorizontal);
+        var rowWidth = rowRect.Width / ui.Scale;
+        var sidebarReach = ui.Input.Touch ? DividerTouchSidebarReach : 0;
+        var gripWidth = (int)ui.Px(sidebarReach + DividerViewReach) + DividerRect.Width;
+        int gripLeft;
+        int lineLeft;
+        int shownSidebarWidth;
+
+        if (SidebarOnLeft)
+        {
+            gripLeft = DividerRect.X - (int)ui.Px(sidebarReach);
+            lineLeft = DividerRect.Right - 1 - gripLeft;
+            shownSidebarWidth = DividerRect.X - rowRect.X;
+        }
+        else
+        {
+            gripLeft = DividerRect.X - (int)ui.Px(DividerViewReach);
+            lineLeft = DividerRect.X - gripLeft;
+            shownSidebarWidth = rowRect.Right - DividerRect.Right;
+        }
+
+        gripLeft -= rowRect.X;
+
+        var divider = ui.Node().Absolute(left: gripLeft / ui.Scale, top: 0, bottom: 0).Width(Size.Pixels(gripWidth)).Cursor(UiCursor.ResizeHorizontal);
         var active = divider.OnHover();
 
         if (divider.OnDrag(out var delta))
         {
-            DragStartSidebarWidth ??= CurrentSidebarWidth;
+            DragStartSidebarWidth ??= shownSidebarWidth / ui.Scale;
 
             // A sidebar on the right grows as the divider moves left
             var change = SidebarOnLeft ? delta.X : -delta.X;
@@ -458,7 +487,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         if (active)
         {
             using var scope = divider.Enter();
-            ui.Node(Size.Pixels(1), Size.Expand()).Background(Theme.Accent);
+            ui.Node().Absolute(left: lineLeft / ui.Scale, top: 0, bottom: 0).Width(Size.Pixels(1)).Background(Theme.Accent);
         }
     }
 
