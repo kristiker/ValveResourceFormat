@@ -15,7 +15,9 @@ internal sealed partial class PackageView
         MenuItem.Separator,
         new("View asset info"),
         new("View package metadata"),
+        new("Verify package contents"),
         MenuItem.Separator,
+        new("Add to bookmarks"),
         new("Copy name"),
         new("Copy path"),
     ];
@@ -24,6 +26,7 @@ internal sealed partial class PackageView
     [
         new("Search in this folder"),
         new("View package metadata"),
+        new("Verify package contents"),
         MenuItem.Separator,
         new("Copy name"),
         new("Copy path"),
@@ -45,6 +48,12 @@ internal sealed partial class PackageView
 
     /// <summary>Called to show the package metadata.</summary>
     public Action? ShowPackageMetadata { get; init; }
+
+    /// <summary>Called to check the package's checksums and signature.</summary>
+    public Action? VerifyPackage { get; init; }
+
+    /// <summary>Called to bookmark a file.</summary>
+    public Action<PackageEntry>? BookmarkEntry { get; init; }
 
     private void OpenFileMenu(Ui ui, PackageEntry entry)
     {
@@ -82,10 +91,16 @@ internal sealed partial class PackageView
             case 7:
                 ShowPackageMetadata?.Invoke();
                 break;
-            case 9:
-                ui.Window.SetClipboard(entry!.GetFileName());
+            case 8:
+                VerifyPackage?.Invoke();
                 break;
             case 10:
+                BookmarkEntry?.Invoke(entry!);
+                break;
+            case 11:
+                ui.Window.SetClipboard(entry!.GetFileName());
+                break;
+            case 12:
                 ui.Window.SetClipboard(entry!.GetFullPath());
                 break;
         }
@@ -102,10 +117,13 @@ internal sealed partial class PackageView
             case 1:
                 ShowPackageMetadata?.Invoke();
                 break;
-            case 3:
-                ui.Window.SetClipboard(folder!.Name);
+            case 2:
+                VerifyPackage?.Invoke();
                 break;
             case 4:
+                ui.Window.SetClipboard(folder!.Name);
+                break;
+            case 5:
                 ui.Window.SetClipboard(folder!.FullPath);
                 break;
         }

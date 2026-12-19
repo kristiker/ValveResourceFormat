@@ -147,6 +147,46 @@ internal static class AssetInfo
         return info.ToString();
     }
 
+    /// <summary>Checks the package's checksums and signature, listing each step.</summary>
+    public static string VerifyPackage(Package package)
+    {
+        var info = new StringBuilder();
+        var progress = new StepLog(info);
+
+        try
+        {
+            package.Verify(progress, CancellationToken.None);
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException)
+        {
+            info.AppendLine();
+            info.AppendLine("Verification failed: " + e.Message);
+            return info.ToString();
+        }
+
+        info.AppendLine(CultureInfo.InvariantCulture, $"Verified in {progress.Steps} steps.");
+        info.AppendLine();
+        info.AppendLine(package.IsSigned ? "Successfully verified package contents." : "Successfully verified package contents. This package is not signed.");
+        return info.ToString();
+    }
+
+    /// <summary>Appends the checks that completed and counts the steps, on the verifying thread.</summary>
+    private sealed class StepLog(StringBuilder info) : IProgress<(int Step, int StepCount, string Message)>
+    {
+        public int Steps { get; private set; }
+
+        public void Report((int Step, int StepCount, string Message) value)
+        {
+            Steps = value.StepCount;
+
+            // Steps in progress are one per hashed chunk, too many to list
+            if (!value.Message.StartsWith("Verifying ", StringComparison.Ordinal))
+            {
+                info.AppendLine(value.Message);
+            }
+        }
+    }
+
     private static ToolsInfo? LoadToolsInfo(string packagePath)
     {
         var folder = Path.GetDirectoryName(packagePath);

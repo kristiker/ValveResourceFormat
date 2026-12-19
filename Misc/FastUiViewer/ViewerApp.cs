@@ -4,6 +4,7 @@ using SkiaSharp;
 using ValvePak;
 using ValveResourceFormat;
 using ValveResourceFormat.Blocks;
+using ValveResourceFormat.IO;
 using ValveResourceFormat.NavMesh;
 using ValveResourceFormat.Particles;
 using ValveResourceFormat.ResourceTypes;
@@ -127,7 +128,7 @@ internal sealed class ViewerApp : UiApp
             return false;
         }
 
-        return (tab.Explorer == null || tab.Explorer.IsReady) && (tab.File == null || tab.File.IsReady) && (tab.View == null || tab.View.IsReady);
+        return (tab.Explorer == null || tab.Explorer.IsReady) && (tab.File == null || tab.File.IsReady) && (tab.View == null || tab.View.IsReady) && (tab.Text == null || tab.Text.IsReady);
     }
 
     public override void Prepare(IReadOnlyList<string> args, Action wake)
@@ -347,6 +348,24 @@ internal sealed class ViewerApp : UiApp
     /// <summary>Opens a package or a file from disk in a tab, or selects its tab if it is open.</summary>
     private void OpenFromDisk(string path)
     {
+        string? entryPath = null;
+
+        // A vpk: link names a file in a package; nested packages open the outer one
+        if (VpkLink.IsVpkLink(path))
+        {
+            var (packagePaths, innerPath) = VpkLink.Parse(path);
+
+            if (packagePaths.Count == 0)
+            {
+                path = innerPath;
+            }
+            else
+            {
+                path = packagePaths[0];
+                entryPath = packagePaths.Count == 1 ? innerPath : null;
+            }
+        }
+
         path = Path.GetFullPath(path);
 
         if (!File.Exists(path))
@@ -375,7 +394,25 @@ internal sealed class ViewerApp : UiApp
 
         SelectedTab = index;
         AppSettings.AddRecentFile(path);
+        RefreshExplorers();
 
+        if (entryPath == null || Tabs[index].Package is not { } package)
+        {
+            return;
+        }
+
+        if (package.Done && package.Package?.FindEntry(entryPath) is { } entry)
+        {
+            OpenEntry(package, entry);
+        }
+        else
+        {
+            package.StartEntry = entryPath;
+        }
+    }
+
+    private void RefreshExplorers()
+    {
         foreach (var tab in Tabs)
         {
             tab.Explorer?.RefreshRecent();
@@ -871,6 +908,12 @@ internal sealed class ViewerApp : UiApp
             ExportEntry = (entry, decompile) => ExportEntry(package, entry, decompile),
             OpenEntryWithoutViewer = entry => OpenEntry(package, entry, withViewer: false),
             ShowAssetInfo = entry => ShowText(entry.GetFileName() + " info", "Info", () => AssetInfo.Describe(package.Path, entry)),
+            VerifyPackage = () => ShowText(Path.GetFileName(package.Path) + " verify", "VPKMetadata", () => AssetInfo.VerifyPackage(package.Package!)),
+            BookmarkEntry = entry =>
+            {
+                AppSettings.AddBookmark(VpkLink.Create([package.Path, entry.GetFullPath()]));
+                RefreshExplorers();
+            },
             ShowPackageMetadata = () => ShowText(Path.GetFileName(package.Path) + " metadata", "VPKMetadata", () => AssetInfo.DescribePackage(package.Package!, package.Path)),
             Wake = Wake,
             StartRenderThread = TakeRenderThread,
@@ -891,7 +934,7 @@ internal sealed class ViewerApp : UiApp
             view.Find(StartFind);
         }
 
-        if (StartFile != null && package.Package!.FindEntry(StartFile) is { } startEntry)
+        if ((package.StartEntry ?? StartFile) is { } startPath && package.Package!.FindEntry(startPath) is { } startEntry)
         {
             OpenEntry(package, startEntry);
         }

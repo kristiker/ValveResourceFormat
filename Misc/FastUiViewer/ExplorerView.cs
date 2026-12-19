@@ -35,6 +35,10 @@ internal sealed class ExplorerView
     private readonly List<Row> Rows = [];
     private volatile Group[]? ScannedGames;
     private Group Recent;
+    private Group Bookmarks;
+    private readonly PopupMenu BookmarkMenu = new();
+    private string? MenuPath;
+    private static readonly MenuItem[] BookmarkMenuItems = [new("Remove from bookmarks")];
     private string FilterText = string.Empty;
     private string AppliedFilter = string.Empty;
     private bool RowsDirty = true;
@@ -45,6 +49,7 @@ internal sealed class ExplorerView
     {
         Icons = icons;
         Recent = CreateRecentGroup();
+        Bookmarks = CreateBookmarksGroup();
 
         var thread = new Thread(() =>
         {
@@ -67,7 +72,15 @@ internal sealed class ExplorerView
     public void RefreshRecent()
     {
         Recent = CreateRecentGroup();
+        Bookmarks = CreateBookmarksGroup();
         RowsDirty = true;
+    }
+
+    private static Group CreateBookmarksGroup()
+    {
+        var paths = AppSettings.BookmarkedFiles.ToArray();
+        var labels = paths.Select(static path => VpkLink.IsVpkLink(path) ? path[VpkLink.Prefix.Length..] : path).ToArray();
+        return new Group("Bookmarks", paths, labels);
     }
 
     private static Group CreateRecentGroup()
@@ -154,6 +167,12 @@ internal sealed class ExplorerView
             CollectRows();
         }
 
+        if (BookmarkMenu.Build(ui, BookmarkMenuItems) == 0)
+        {
+            AppSettings.RemoveBookmark(MenuPath!);
+            RefreshRecent();
+        }
+
         var list = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(4).ScrollY();
         var (first, last) = ui.VisibleRows(list, Rows.Count, RowHeight);
 
@@ -172,6 +191,12 @@ internal sealed class ExplorerView
     private void CollectRows()
     {
         Rows.Clear();
+
+        if (Bookmarks.Paths.Length > 0)
+        {
+            AddGroup(Bookmarks);
+        }
+
         AddGroup(Recent);
 
         foreach (var game in Games)
@@ -258,6 +283,13 @@ internal sealed class ExplorerView
         if (node.OnDoubleClick())
         {
             OpenFile?.Invoke(row.Group.Paths[row.File]);
+        }
+
+        if (row.Group == Bookmarks && node.OnRightClick())
+        {
+            Selected = index;
+            MenuPath = row.Group.Paths[row.File];
+            BookmarkMenu.Open(new Vector2(ui.Input.MouseX, ui.Input.MouseY));
         }
 
         using var scope = node.Enter();

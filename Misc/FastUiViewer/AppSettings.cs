@@ -32,6 +32,26 @@ internal static class AppSettings
     /// <summary>Most recently opened first.</summary>
     public static IReadOnlyList<string> RecentFiles => Recent;
 
+    private static readonly List<string> Bookmarks = [];
+
+    /// <summary>Bookmarked files, as paths on disk or vpk: links to files in packages.</summary>
+    public static IReadOnlyList<string> BookmarkedFiles => Bookmarks;
+
+    public static void AddBookmark(string path)
+    {
+        if (!Bookmarks.Contains(path))
+        {
+            Bookmarks.Add(path);
+            Save();
+        }
+    }
+
+    public static void RemoveBookmark(string path)
+    {
+        Bookmarks.Remove(path);
+        Save();
+    }
+
     /// <summary>Saved camera positions by name: location, pitch positive upwards, and yaw.</summary>
     private static readonly List<(string Name, float[] Values)> Cameras = [];
     private static readonly Lock CamerasLock = new();
@@ -115,6 +135,7 @@ internal static class AppSettings
         switch (key)
         {
             case "recent": Recent.Add(value); break;
+            case "bookmark": Bookmarks.Add(value); break;
             case "camera": AddCameraLine(value); break;
             case "explorer_on_start": OpenExplorerOnStart = ValueParsing.ParseBool(value, OpenExplorerOnStart); break;
             case "quick_preview": QuickFilePreview = ValueParsing.ParseBool(value, QuickFilePreview); break;
@@ -185,6 +206,7 @@ internal static class AppSettings
         };
 
         lines.AddRange(Recent.Select(static path => "recent=" + path));
+        lines.AddRange(Bookmarks.Select(static path => "bookmark=" + path));
 
         lock (CamerasLock)
         {

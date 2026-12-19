@@ -128,6 +128,9 @@ internal sealed class PackageTree
     public string? Error { get; private set; }
     public bool Done => done;
 
+    /// <summary>File to open once the package has loaded, from a vpk: link.</summary>
+    public string? StartEntry { get; set; }
+
     /// <summary>When loading started, from <see cref="Stopwatch.GetTimestamp"/>.</summary>
     public long StartedAt { get; } = Stopwatch.GetTimestamp();
 
