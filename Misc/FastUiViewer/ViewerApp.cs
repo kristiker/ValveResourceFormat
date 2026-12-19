@@ -814,7 +814,7 @@ internal sealed class ViewerApp : UiApp
             ResourceType.WorldVisibility when VoxelVisibility.GetWorldVisibility(resource) is { } visibility => new VisibilityView(TakeRenderThread(), vpk, path, visibility),
             ResourceType.VData when resource.DataBlock is BombDamage bombDamage => new BombDamageView(TakeRenderThread(), vpk, path, bombDamage),
             ResourceType.SmartProp when resource.DataBlock is SmartProp smartProp => new SmartPropView(TakeRenderThread(), vpk, path, smartProp),
-            ResourceType.World or ResourceType.Map => new WorldView(TakeRenderThread(), vpk, path, resource),
+            ResourceType.World or ResourceType.Map => new WorldView(TakeRenderThread(), vpk, path, resource) { OpenFile = openFile },
             _ => null,
         };
 

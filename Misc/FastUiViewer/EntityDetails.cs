@@ -68,6 +68,12 @@ internal sealed class EntityDetails
     /// <summary>Opens a file named by a property, given its path as written in the property.</summary>
     public Action<string>? OpenFile { get; init; }
 
+    /// <summary>Closes the pane, shown as a button in its title bar when set.</summary>
+    public Action? Close { get; init; }
+
+    /// <summary>Whether anything is shown, an entity or the properties of a scene node.</summary>
+    public bool HasContent { get; private set; }
+
     /// <param name="entities">Entities that connections and names are looked up in.</param>
     public EntityDetails(List<Entity> entities)
     {
@@ -84,6 +90,7 @@ internal sealed class EntityDetails
         }
 
         Selected = entity;
+        HasContent = true;
         SelectedTable = 0;
         SelectedDetailRow = -1;
         ResetDetailsScroll = true;
@@ -186,6 +193,29 @@ internal sealed class EntityDetails
         }
     }
 
+    /// <summary>Shows properties of something that is not an entity, each optionally naming a file to open.</summary>
+    public void ShowProperties(string title, IReadOnlyList<(string Name, string Value, string? File)> properties)
+    {
+        Selected = null;
+        HasContent = true;
+        SelectedTable = 0;
+        SelectedDetailRow = -1;
+        ResetDetailsScroll = true;
+
+        foreach (var table in Tables)
+        {
+            table.Clear();
+        }
+
+        foreach (var (name, value, file) in properties)
+        {
+            var link = file == null ? null : new Link(null, file);
+            Properties.Add(link, name, value);
+        }
+
+        DetailsTitle = title;
+    }
+
     private List<Entity> FindEntities(string targetPattern)
         => Entities.FindAll(candidate => candidate.TargetName is { } targetName && EntityNameMatches(targetPattern, targetName));
 
@@ -213,16 +243,37 @@ internal sealed class EntityDetails
         }
     }
 
+    private static bool CloseButton(Ui ui)
+    {
+        var button = ui.Node(22, 22).AlignContent(0.5f);
+
+        if (button.OnHover())
+        {
+            button.Background(Theme.Border, 4);
+        }
+
+        var clicked = button.OnClick();
+
+        using var scope = button.Enter();
+        ui.Node(14, 14).Image(Sidebar.Icons.Get("CloseTab", (int)ui.Px(14)), Theme.ContrastSoft);
+        return clicked;
+    }
+
     public void Build(Ui ui)
     {
         using var pane = ui.Node().Expand().FlowDir(Axis.Y).Background(Theme.AppSoft).Enter();
 
-        using (ui.Node().ExpandWidth().Height(30).PaddingX(10).AlignContentY(0.5f).Background(Theme.AppMiddle).Enter())
+        using (ui.Node().ExpandWidth().Height(30).PaddingX(10).Gap(6).AlignContentY(0.5f).Background(Theme.AppMiddle).Enter())
         {
             ui.Text(DetailsTitle).ExpandWidth();
+
+            if (Close != null && CloseButton(ui))
+            {
+                Close();
+            }
         }
 
-        if (Selected == null)
+        if (!HasContent)
         {
             return;
         }

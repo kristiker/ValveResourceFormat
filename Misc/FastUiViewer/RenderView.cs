@@ -74,9 +74,12 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
             ui.Node(Size.Expand(), 1).Background(Theme.Border);
         }
 
+        var viewRow = ui.Node().Expand().Enter();
         var node = ui.Node().Expand();
         var rect = node.Rect;
         HandleInput(ui, node);
+        BuildBesideViewport(ui);
+        viewRow.Dispose();
         column.Dispose();
 
         if (!SidebarOnLeft)
@@ -217,6 +220,11 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
 
     /// <summary>Whether the view has a toolbar row above it.</summary>
     protected virtual bool HasToolbar => false;
+
+    /// <summary>Adds a pane to the right of the viewport, below the toolbar.</summary>
+    protected virtual void BuildBesideViewport(Ui ui)
+    {
+    }
 
     /// <summary>Builds the toolbar above the view, on the UI thread.</summary>
     protected virtual void BuildToolbar(Ui ui)

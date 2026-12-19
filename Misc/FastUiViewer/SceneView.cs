@@ -10,6 +10,7 @@ using ValveResourceFormat.Renderer;
 using ValveResourceFormat.Renderer.Editor;
 using ValveResourceFormat.Renderer.Editor.Collision;
 using ValveResourceFormat.Renderer.Editor.Entities;
+using ValveResourceFormat.Renderer.Editor.Picking;
 using ValveResourceFormat.Renderer.Editor.Selection;
 using ValveResourceFormat.Renderer.Editor.ToolRender;
 using ValveResourceFormat.Renderer.Input;
@@ -36,6 +37,12 @@ internal abstract partial class SceneView : RenderView
     private float Wheel;
     private bool Looking;
     private Vector2 LastMouse;
+
+    // Where the left button went down, to tell a click from a drag that looks around
+    private Vector2 PressMouse;
+
+    /// <summary>Draws object ids for clicks, created on the render thread when the scene loads.</summary>
+    private volatile ScenePicker? Picker;
 
     // Escape or leaving the view hands the cursor back until the view is clicked
     private bool MouseReleased;
@@ -276,6 +283,7 @@ internal abstract partial class SceneView : RenderView
     private void SetRenderMode(string name)
     {
         Renderer.Settings.RenderMode = RenderModes.GetShaderId(name);
+        Picker!.Texture.SetRenderMode(name);
         Renderer.Postprocess.Enabled = Renderer.Settings.RenderMode == 0;
         Renderer.Settings.EnableCompaction = name != "Meshlets";
     }
@@ -332,12 +340,25 @@ internal abstract partial class SceneView : RenderView
         {
             Looking = true;
             LastMouse = mouse;
+            PressMouse = mouse;
             MouseReleased = false;
         }
 
-        if (!input.MouseDown)
+        if (Looking && !input.MouseDown)
         {
             Looking = false;
+
+            // A click rather than a drag selects what is under the cursor
+            if (!Walking && Vector2.DistanceSquared(mouse, PressMouse) < 9)
+            {
+                RequestPick(node, PressMouse, PickIntent.Select, input);
+            }
+        }
+
+        if (!Walking && node.OnDoubleClick())
+        {
+            var intent = input.IsHeld(UiKey.Ctrl) ? PickIntent.Open : PickIntent.Details;
+            RequestPick(node, mouse, intent, input);
         }
 
         if (Walking && !ui.TextFocused && input.IsHeld(UiKey.Escape))
@@ -393,6 +414,30 @@ internal abstract partial class SceneView : RenderView
         Keys = keys;
     }
 
+    private void RequestPick(Node node, Vector2 mouse, PickIntent intent, InputState input)
+    {
+        var rect = node.Rect;
+        var modifiers = PickModifiers.None;
+
+        if (input.IsHeld(UiKey.Ctrl))
+        {
+            modifiers |= PickModifiers.Control;
+        }
+
+        if (input.IsHeld(UiKey.Shift))
+        {
+            modifiers |= PickModifiers.Shift;
+        }
+
+        Picker?.Request(new PickRequest((int)(mouse.X - rect.X), (int)(mouse.Y - rect.Y), intent, modifiers));
+        Invalidate();
+    }
+
+    /// <summary>Handles a resolved pick on the render thread, at the end of the frame that drew it.</summary>
+    protected virtual void OnPicked(PickResult result)
+    {
+    }
+
     private static TrackedKeys Held(InputState input, UiKey key, TrackedKeys tracked) => input.IsHeld(key) ? tracked : TrackedKeys.None;
 
     protected override void Snapshot()
@@ -435,6 +480,7 @@ internal abstract partial class SceneView : RenderView
         SceneFramebuffer.Initialize();
 
         SelectionVisuals = new SelectionVisuals(Selection, EntityVisuals, Tools, Context);
+        Picker = new ScenePicker(Context, OnPicked);
         ToolsPass = new ToolsPass(Context, SceneFramebuffer) { ShowGrid = ShowsSceneControls };
 
         var shadowResolution = AppSettings.ShadowResolution;
@@ -511,6 +557,7 @@ internal abstract partial class SceneView : RenderView
             camera.SetViewportSize(target.Width, target.Height);
             input.Camera.SetViewportSize(target.Width, target.Height);
             SceneFramebuffer!.Resize(target.Width, target.Height);
+            Picker!.Resize(target.Width, target.Height);
         }
 
         if (RenderWheel != 0)
@@ -559,11 +606,21 @@ internal abstract partial class SceneView : RenderView
             Scene = Scene,
         }, updateContext);
 
+        var renderContext = new Scene.RenderContext
+        {
+            Camera = camera,
+            Framebuffer = SceneFramebuffer!,
+            Scene = Scene,
+            Textures = Renderer.Textures,
+        };
+
         GraphicsContext.RenderState.SetViewport(0, 0, target.Width, target.Height);
-        Renderer.Render(SceneFramebuffer!);
+        Picker!.Render(Renderer, renderContext);
+        Renderer.Render(renderContext);
         toolsPass.Render(Renderer, SelectionVisuals, OverlayShapes, Text!);
         toolsPass.Present(target);
         Text!.Render(camera);
+        Picker.DispatchResults();
         OnFrameRendered();
 
         // The UI context composites the target next, with its own state
@@ -574,6 +631,7 @@ internal abstract partial class SceneView : RenderView
     {
         OverlayShapes.Delete();
         SelectionVisuals?.Delete();
+        Picker?.Delete();
         ToolsPass?.Dispose();
         Context?.Dispose();
         SceneFramebuffer?.Delete();

@@ -4,11 +4,15 @@ using ValveResourceFormat;
 using ValveResourceFormat.Blocks;
 using ValveResourceFormat.IO;
 using ValveResourceFormat.Renderer;
+using ValveResourceFormat.Renderer.Editor.Collision;
 using ValveResourceFormat.Renderer.Editor.Entities;
+using ValveResourceFormat.Renderer.Editor.Picking;
 using ValveResourceFormat.Renderer.Input;
+using ValveResourceFormat.Renderer.SceneNodes;
 using ValveResourceFormat.Renderer.World;
 using ValveResourceFormat.ResourceTypes;
 using ValveResourceFormat.Utils;
+using static ValveResourceFormat.ResourceTypes.EntityLump;
 
 namespace FastUi;
 
@@ -56,6 +60,20 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
     // Written on the render thread, read by the toolbar
     private volatile SimulationState Simulation;
     private bool ShowToolsBeforePlay;
+    /// <summary>What a pick asked to show in the details pane, from the render thread.</summary>
+    private sealed record PickedDetails(Entity? Entity, string Title, (string Name, string Value, string? File)[] Properties);
+
+    // Entities that details link to, and the details waiting for the UI thread
+    private volatile List<Entity>? LinkableEntities;
+    private volatile PickedDetails? PendingDetails;
+    private volatile string? PendingOpen;
+    private volatile bool OpenDetailsRequested;
+    private EntityDetails? Details;
+    private bool DetailsOpen;
+
+    /// <summary>Opens a file a picked node or a details row names.</summary>
+    public Action<string>? OpenFile { get; init; }
+
     private float Exposure;
 
     // Saved camera names, read again after a change
@@ -99,6 +117,7 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
         // Showing helpers also decides what a selected entity shows, so it is listed even while nothing needs it
         ListLayers((layer, _) => World.DefaultEnabledLayers.Contains(layer), HammerEntityVisuals.HelpersLayer);
         ListToolsVisibility();
+        LinkableEntities = [.. World.Entities, .. OwnSceneSpawnGroups().SelectMany(static group => group.Entities)];
         Exposure = Renderer.Postprocess.CurrentExposure / 10;
         ExposureText = FormatExposure(Renderer.Postprocess.CurrentExposure);
 
@@ -231,6 +250,211 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
         Scene.RebindLighting();
         Renderer.EntitySystem.SpawnPlayer(PlayerInput.PlayerMovement, Scene);
         ReapplyVisibility();
+    }
+
+    // Drawn as scenes of their own, such as the 3D sky, with entities the map does not list
+    private IEnumerable<SpawnGroup> OwnSceneSpawnGroups()
+        => Renderer.EntitySystem.SpawnGroupManager.Groups.Where(static group => group.HasOwnScene);
+
+    protected override void OnPicked(PickResult result)
+    {
+        if (result.HitNothing)
+        {
+            Selection.Clear();
+            return;
+        }
+
+        if (Renderer.FindPickedNode(result) is not { } node)
+        {
+            return;
+        }
+
+        switch (result.Intent)
+        {
+            case PickIntent.Select:
+                if (result.Has(PickModifiers.Control))
+                {
+                    Selection.Toggle(node);
+                }
+                else
+                {
+                    Selection.Select(node);
+                }
+
+                // The details pane follows the selection while it is open
+                PendingDetails = CreateDetails(node);
+                break;
+
+            case PickIntent.Details:
+                PendingDetails = CreateDetails(node);
+                OpenDetailsRequested = true;
+                break;
+
+            case PickIntent.Open:
+                // A particle system entity opens its particle rather than its stand-in model
+                PendingOpen = node.EntityData?.GetStringProperty("effect_name") ?? node.Name;
+                break;
+        }
+
+        Thread.WakeUi();
+    }
+
+    private PickedDetails CreateDetails(SceneNode node)
+    {
+        // An entity's title is made by the details pane, and only gets the spawn group it is in
+        if (node.EntityData is { } entity)
+        {
+            var suffix = string.Empty;
+
+            if (OwnSceneSpawnGroups().FirstOrDefault(group => group.Entities.Contains(entity)) is { } spawnGroup)
+            {
+                suffix = SpawnGroupSuffix(spawnGroup);
+            }
+
+            return new PickedDetails(entity, suffix, []);
+        }
+
+        return new PickedDetails(null, $"{node.GetType().Name}: {node.Name}", [.. NodeProperties(node)]);
+    }
+
+    private static string SpawnGroupSuffix(SpawnGroup spawnGroup)
+        => spawnGroup.WorldGroup != null ? " (in 3D skybox)" : $" (in {spawnGroup.MapName})";
+
+    /// <summary>Properties of a scene node that is not an entity, as Source 2 Viewer lists them.</summary>
+    private static List<(string Name, string Value, string? File)> NodeProperties(SceneNode node)
+    {
+        var properties = new List<(string Name, string Value, string? File)>();
+
+        if (node is SceneAggregate.Fragment fragment)
+        {
+            var material = fragment.DrawCall.Material.Material;
+            properties.Add(("Shader", material.ShaderName, null));
+            properties.Add(("Material", material.Name, material.Name));
+            properties.Add(("Aggregate Model", fragment.Name!, fragment.Name));
+            properties.Add(("Triangles", Invariant(fragment.DrawCall.IndexCount / 3), null));
+            properties.Add(("Model Tint", RenderColor(fragment.DrawCall.TintColor), null));
+
+            if (fragment.TintAlpha != Vector4.One)
+            {
+                properties.Add(("Instance Tint", RenderColor(fragment.TintAlpha), null));
+            }
+        }
+        else if (node is SceneClutter clutter)
+        {
+            properties.Add(("Clutter Model", clutter.Name!, clutter.Name));
+
+            foreach (var drawCall in clutter.RenderMesh.DrawCallsOpaque)
+            {
+                var material = drawCall.Material.Material;
+                properties.Add(("Shader", material.ShaderName, null));
+                properties.Add(("Material", material.Name, material.Name));
+            }
+
+            properties.Add(("Instances", Invariant(clutter.InstanceTransforms.Count), null));
+        }
+        else if (node is ModelSceneNode model)
+        {
+            properties.Add(("Model", model.Name!, model.Name));
+            properties.Add(("Model Tint", RenderColor(model.TintAlpha), null));
+            properties.Add(("Model Alpha", model.Alpha.ToString("F6", CultureInfo.InvariantCulture), null));
+        }
+        else if (node is PhysSceneNode collision)
+        {
+            properties.Add(("Collision", string.Join(", ", collision.CollisionLabels), null));
+        }
+
+        var handshakes = node.LightingCache?.Handshakes ?? default;
+
+        if (handshakes.HasCubeMap)
+        {
+            properties.Add(("Cubemap Handshake", Invariant(handshakes.CubeMap), null));
+        }
+
+        if (handshakes.HasLightProbeVolume)
+        {
+            properties.Add(("Light Probe Handshake", Invariant(handshakes.LightProbeVolume), null));
+        }
+
+        properties.Add(("Flags", node.Flags.ToString(), null));
+        properties.Add(("Layers", string.Join(", ", node.Layers.Select(static layer => layer.Name)), null));
+        return properties;
+    }
+
+    private static string Invariant(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static string RenderColor(Vector4 tint)
+    {
+        tint *= 255f;
+        return string.Create(CultureInfo.InvariantCulture, $"{tint.X:F0} {tint.Y:F0} {tint.Z:F0}");
+    }
+
+    protected override void BuildBesideViewport(Ui ui)
+    {
+        if (PendingOpen is { } open)
+        {
+            PendingOpen = null;
+            OpenFile?.Invoke(open);
+        }
+
+        if (PendingDetails is { } details && LinkableEntities is { } entities)
+        {
+            PendingDetails = null;
+            Details ??= new EntityDetails(entities)
+            {
+                ShowLinked = ShowLinkedEntities,
+                OpenFile = file => OpenFile?.Invoke(file),
+                Close = () => DetailsOpen = false,
+            };
+
+            if (OpenDetailsRequested)
+            {
+                OpenDetailsRequested = false;
+                DetailsOpen = true;
+            }
+
+            if (details.Entity != null)
+            {
+                Details.Show(details.Entity, details.Title);
+            }
+            else
+            {
+                Details.ShowProperties(details.Title, details.Properties);
+            }
+        }
+
+        if (!DetailsOpen || Details == null)
+        {
+            return;
+        }
+
+        ui.Node(1, Size.Expand()).Background(Theme.Border);
+
+        using var pane = ui.Node().Width(420).ExpandHeight().FlowDir(Axis.Y).Enter();
+        Details.Build(ui);
+    }
+
+    /// <summary>Selects the nodes of linked entities and shows the first one's details.</summary>
+    private void ShowLinkedEntities(List<Entity> entities)
+    {
+        Post(() =>
+        {
+            var nodes = Renderer.Scenes.SelectMany(static scene => scene.AllNodes).Where(node => node.EntityData != null && entities.Contains(node.EntityData)).ToList();
+
+            if (nodes.Count == 0)
+            {
+                return;
+            }
+
+            Selection.Select(nodes[0]);
+
+            for (var i = 1; i < nodes.Count; i++)
+            {
+                Selection.Toggle(nodes[i]);
+            }
+
+            PendingDetails = CreateDetails(nodes[0]);
+            Thread.WakeUi();
+        });
     }
 
     protected override void PlaceCamera(Camera camera)
