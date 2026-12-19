@@ -8,7 +8,7 @@ internal static class Theme
     public static readonly uint AppSoft = Rgba.Hex(0x2C313D);
     public static readonly uint Border = Rgba.Hex(0x33394A);
     public static readonly uint Contrast = Rgba.Hex(0xFFFFFF);
-    public static readonly uint ContrastSoft = Rgba.Hex(0x9E9FA4);
+    public static readonly uint ContrastSoft = Rgba.Hex(0xC0C2C8);
     public static readonly uint HoverAccent = Rgba.Hex(0x004297);
     public static readonly uint Accent = Rgba.Hex(0x63A1FF);
     public static readonly uint Disabled = Rgba.Hex(0xFFFFFF, 130);

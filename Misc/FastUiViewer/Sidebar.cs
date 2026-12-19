@@ -50,11 +50,12 @@ internal static class Sidebar
         return scope;
     }
 
-    /// <summary>A label and a value on one row.</summary>
+    /// <summary>A label and a read-only value on one row, the value where a control would be.</summary>
     public static void Info(Ui ui, string label, string value)
     {
-        using var row = ui.Node().ExpandWidth().Enter();
-        ui.Text(label).ExpandWidth().TextColor(Theme.ContrastSoft);
+        using var row = LabeledRow(ui, label);
+
+        using var box = ui.Node().ExpandWidth().AlignContentY(0.5f).Clip().Enter();
         ui.Text(value).TextColor(Theme.Contrast);
     }
 
@@ -68,7 +69,7 @@ internal static class Sidebar
     public static NodeScope LabeledRow(Ui ui, string label)
     {
         var row = ui.Node().ExpandWidth().Height(ControlHeight).Gap(8).AlignContentY(0.5f).Enter();
-        ui.SetFont(SmallFont);
+        ui.SetFont(BodyFont);
 
         using (ui.Node().Width(Size.Percent(LabelPercent)).AlignContentY(0.5f).Clip().Enter())
         {
