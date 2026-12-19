@@ -24,7 +24,7 @@ namespace FastUi;
 /// load from the package and its game. It renders continuously while shown. Dragging with the left button looks
 /// around, WASD moves, Q and E move down and up, Shift speeds up, and the wheel changes the move speed.
 /// </summary>
-internal abstract class SceneView : RenderView
+internal abstract partial class SceneView : RenderView
 {
 
     private readonly Package? Package;

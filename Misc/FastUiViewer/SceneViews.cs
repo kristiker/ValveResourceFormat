@@ -10,6 +10,7 @@ using ValveResourceFormat.Renderer.SceneEnvironment;
 using ValveResourceFormat.Renderer.SceneNodes;
 using ValveResourceFormat.Renderer.World;
 using ValveResourceFormat.ResourceTypes;
+using ValveResourceFormat.ResourceTypes.GenericData.CS2;
 
 namespace FastUi;
 
@@ -115,4 +116,29 @@ internal sealed class SmartPropView(RenderThread thread, Package? package, strin
             Scene.Add(new ModelSceneNode(Scene, model), true);
         }
     }
+}
+
+/// <summary>A map's visibility clusters drawn as wireframe.</summary>
+internal sealed class VisibilityView(RenderThread thread, Package? package, string packagePath, IWorldVisibility visibility) : SceneView(thread, package, packagePath)
+{
+    public override string TabName => "VISIBILITY";
+
+    protected override void LoadScene(GameFileLoader fileLoader)
+    {
+        Scene.Add(new VisibilitySceneNode(Scene, visibility) { Layers = [WorldLayer.VisibilityClusters] }, false);
+    }
+}
+
+/// <summary>The baked bomb damage of each bombsite, with only the first shown at first so they do not overlap.</summary>
+internal sealed class BombDamageView(RenderThread thread, Package? package, string packagePath, BombDamage bombDamage) : SceneView(thread, package, packagePath)
+{
+    public override string TabName => "BOMB DAMAGE";
+
+    protected override void LoadScene(GameFileLoader fileLoader)
+    {
+        CS2BombDamageSceneNode.AddBakedBombDamageToScene(bombDamage, Scene);
+        ListLayers(static (_, index) => index == 0);
+    }
+
+    protected override void BuildSceneSidebar(Ui ui) => BuildLayers(ui, "BOMBSITES");
 }

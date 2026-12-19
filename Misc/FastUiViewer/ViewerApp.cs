@@ -5,6 +5,7 @@ using ValveResourceFormat;
 using ValveResourceFormat.Blocks;
 using ValveResourceFormat.Particles;
 using ValveResourceFormat.ResourceTypes;
+using ValveResourceFormat.ResourceTypes.GenericData.CS2;
 
 namespace FastUi;
 
@@ -691,6 +692,8 @@ internal sealed class ViewerApp : UiApp
             ResourceType.PhysicsCollisionMesh when resource.DataBlock is PhysAggregateData physics => new PhysicsView(TakeRenderThread(), vpk, path, physics, resource.FileName!),
             ResourceType.WorldNode when resource.DataBlock is WorldNode node => new WorldNodeView(TakeRenderThread(), vpk, path, node, resource.ExternalReferences),
             ResourceType.NmClip or ResourceType.NmSkeleton => new AnimationView(TakeRenderThread(), vpk, path, resource),
+            ResourceType.WorldVisibility when VoxelVisibility.GetWorldVisibility(resource) is { } visibility => new VisibilityView(TakeRenderThread(), vpk, path, visibility),
+            ResourceType.VData when resource.DataBlock is BombDamage bombDamage => new BombDamageView(TakeRenderThread(), vpk, path, bombDamage),
             ResourceType.SmartProp when resource.DataBlock is SmartProp smartProp => new SmartPropView(TakeRenderThread(), vpk, path, smartProp),
             ResourceType.World or ResourceType.Map => new WorldView(TakeRenderThread(), vpk, path, resource),
             _ => null,

@@ -35,7 +35,7 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
     ];
 
     /// <summary>Choices for the sidebar, built on the render thread once the world is loaded.</summary>
-    private sealed record Choices(Toggle[] Toggles, bool[] Values, WorldLayer[] Layers, string[] LayerLabels, float[] LayerIndents, bool[] LayersEnabled, string[] Cameras);
+    private sealed record Choices(Toggle[] Toggles, bool[] Values, string[] Cameras);
 
     private WorldLoader? World;
     private volatile Choices? Loaded;
@@ -68,39 +68,15 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
         };
         World.Load(references);
 
-        // Layers that have no nodes yet, such as particles spawned later, are not listed and stay enabled
-        var layers = Scene.AllNodes.SelectMany(static node => node.Layers).Where(static layer => !layer.IsInternal).Distinct().ToList();
-
-        if (layers.Count > 0)
-        {
-            layers.Add(HammerEntityVisuals.HelpersLayer);
-        }
-
-        var listed = layers.Distinct().OrderBy(static layer => layer.Name, StringComparer.OrdinalIgnoreCase).ToArray();
-        var enabled = listed.Select(World.DefaultEnabledLayers.Contains).ToArray();
-        ApplyLayers(listed, enabled);
+        // Showing helpers also decides what a selected entity shows, so it is listed even while nothing needs it
+        ListLayers((layer, _) => World.DefaultEnabledLayers.Contains(layer), HammerEntityVisuals.HelpersLayer);
 
         var shown = Toggles.Where(toggle => toggle.Shown(Renderer)).ToArray();
 
         Loaded = new Choices(
             shown,
             [.. shown.Select(toggle => toggle.Get(Renderer))],
-            listed,
-            [.. listed.Select(static layer => layer.Name[(layer.Name.LastIndexOf('/') + 1)..])],
-            [.. listed.Select(static layer => layer.Name.Count(static c => c == '/') * 16f)],
-            enabled,
             ["Set view to camera\u2026", .. World.CameraNames]);
-    }
-
-    private void ApplyLayers(WorldLayer[] layers, bool[] enabled)
-    {
-        foreach (var scene in Renderer.Scenes)
-        {
-            for (var i = 0; i < layers.Length; i++)
-            {
-                scene.SetLayersEnabled([layers[i]], enabled[i]);
-            }
-        }
     }
 
     protected override void PlaceCamera(Camera camera)
@@ -147,25 +123,6 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
             }
         }
 
-        if (choices.Layers.Length == 0)
-        {
-            return;
-        }
-
-        using (Sidebar.Section(ui, "WORLD LAYERS"))
-        {
-            for (var i = 0; i < choices.Layers.Length; i++)
-            {
-                using var id = ui.PushId(i);
-                using var row = ui.Node().ExpandWidth().PaddingLeft(choices.LayerIndents[i]).Enter();
-
-                if (Sidebar.Checkbox(ui, choices.LayerLabels[i], ref choices.LayersEnabled[i]))
-                {
-                    var layers = choices.Layers;
-                    var enabled = (bool[])choices.LayersEnabled.Clone();
-                    Post(() => ApplyLayers(layers, enabled));
-                }
-            }
-        }
+        BuildLayers(ui, "WORLD LAYERS");
     }
 }
