@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using OpenTK.Graphics.OpenGL;
 using SkiaSharp;
 using ValveResourceFormat.CompiledShader;
@@ -32,8 +33,16 @@ internal sealed partial class TextureView
         if (Sidebar.Button(ui, "Save to disk"))
         {
             var name = Path.GetFileNameWithoutExtension(Resource?.FileName) ?? Name.ToLowerInvariant();
-            var hdr = IsHdr;
-            var path = FileDialog.Save(ui.Window.NativeHandle, name, hdr ? HdrImageFilter : ImageFilter, hdr ? "exr" : "png");
+            var filter = ImageFilter;
+            var extension = "png";
+
+            if (IsHdr)
+            {
+                filter = HdrImageFilter;
+                extension = "exr";
+            }
+
+            var path = FileDialog.Save(ui.Window.NativeHandle, name, filter, extension);
 
             if (path != null)
             {
@@ -52,6 +61,7 @@ internal sealed partial class TextureView
     }
 
     /// <summary>Draws a requested save offscreen and reads it back, on the render thread, encoding on the thread pool.</summary>
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The encoding work item owns the bitmap and disposes it")]
     private void SavePending(RendererContext context)
     {
         if (PendingSave is not { } request)
@@ -63,14 +73,25 @@ internal sealed partial class TextureView
 
         var extension = Path.GetExtension(request.Path).ToLowerInvariant();
         var hdr = extension == ".exr";
-        var bitmap = new SKBitmap(request.Width, request.Height, hdr ? SKColorType.RgbaF32 : SKColorType.Bgra8888, SKAlphaType.Unpremul);
-        var framebuffer = Framebuffer.Prepare("TextureSave", request.Width, request.Height, 0, hdr ? ImageFormat.RGBA32323232F : ImageFormat.RGBA8888, null);
+        var colorType = SKColorType.Bgra8888;
+        var framebufferFormat = ImageFormat.RGBA8888;
+        var decodeFlags = DecodeFlags;
+
+        if (hdr)
+        {
+            colorType = SKColorType.RgbaF32;
+            framebufferFormat = ImageFormat.RGBA32323232F;
+
+            // Linear values for EXR, so the colour space decode is left out
+            decodeFlags &= ~(TextureCodec.ColorSpaceLinear | TextureCodec.ColorSpaceSrgb);
+        }
+
+        var bitmap = new SKBitmap(request.Width, request.Height, colorType, SKAlphaType.Unpremul);
+        var framebuffer = Framebuffer.Prepare("TextureSave", request.Width, request.Height, 0, framebufferFormat, null);
         framebuffer.Initialize();
 
         try
         {
-            // Linear values for EXR, so the colour space decode is left out
-            var decodeFlags = hdr ? DecodeFlags & ~(TextureCodec.ColorSpaceLinear | TextureCodec.ColorSpaceSrgb) : DecodeFlags;
 
             framebuffer.BindAndClear(FramebufferTarget.DrawFramebuffer);
             DrawImage(context, framebuffer, Vector2.Zero, 1f / (1 << RenderMip), capture: true, decodeFlags);
