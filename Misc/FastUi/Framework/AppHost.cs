@@ -80,6 +80,15 @@ internal static unsafe partial class AppHost
     /// <summary>When the main window asked to be built again, in GLFW time, or infinity.</summary>
     private static double TimedFrameAt = double.PositiveInfinity;
 
+    /// <summary>Refresh rate in hertz of the monitor under the middle of the main window.</summary>
+    private static volatile int RefreshRate = 60;
+
+    /// <summary>Main window position <see cref="RefreshRate"/> was found for.</summary>
+    private static (int X, int Y) RefreshRatePosition = (int.MinValue, int.MinValue);
+
+    /// <summary>Seconds between refreshes of the monitor showing the main window, readable from any thread.</summary>
+    public static double RefreshInterval => 1.0 / RefreshRate;
+
     // GLFW keeps raw pointers to these, so they must stay rooted
     private static GLFWCallbacks.CursorPosCallback? CursorPosCallback;
     private static GLFWCallbacks.MouseButtonCallback? MouseButtonCallback;
@@ -257,6 +266,7 @@ internal static unsafe partial class AppHost
             // Children first, so what their controls change shows in the main window this frame
             wantsFrame = RunChildFrames(build);
             wantsFrame |= RunMainFrame(build);
+            UpdateRefreshRate();
             TrackRestoredBounds();
             UpdateWindowFrame();
             RunSystemMove();
@@ -284,6 +294,34 @@ internal static unsafe partial class AppHost
         }
 
         return false;
+    }
+
+    /// <summary>Finds the refresh rate of the monitor under the middle of the main window once it moved.</summary>
+    private static void UpdateRefreshRate()
+    {
+        GLFW.GetWindowPos(MainWindow, out var x, out var y);
+
+        if ((x, y) == RefreshRatePosition)
+        {
+            return;
+        }
+
+        RefreshRatePosition = (x, y);
+        GLFW.GetWindowSize(MainWindow, out var width, out var height);
+        var centerX = x + (width / 2);
+        var centerY = y + (height / 2);
+
+        foreach (var monitor in GLFW.GetMonitors())
+        {
+            GLFW.GetMonitorPos(monitor, out var monitorX, out var monitorY);
+            var mode = GLFW.GetVideoMode(monitor);
+
+            if (centerX >= monitorX && centerX < monitorX + mode->Width && centerY >= monitorY && centerY < monitorY + mode->Height)
+            {
+                RefreshRate = Math.Max(mode->RefreshRate, 1);
+                return;
+            }
+        }
     }
 
     /// <summary>Remembers the restored position of the window, which GLFW cannot read while it is maximized.</summary>

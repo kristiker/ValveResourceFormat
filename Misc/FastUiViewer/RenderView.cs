@@ -14,10 +14,12 @@ namespace FastUi;
 /// It re-renders only after <see cref="Invalidate"/> or a size change, so an idle view costs nothing.
 /// </summary>
 /// <remarks>
-/// Two output buffers alternate: the UI shows the last finished one while the next renders. The render thread
-/// publishes a frame once the GPU completed it, so the UI never waits on the GPU, and the UI hands back a fence for
-/// the buffer it stops showing, which the renderer waits on before drawing into it again. A frame shown in place of
-/// the last one presents without building the UI, see <see cref="LiveTexture"/>.
+/// Two output buffers alternate: the UI shows the last finished one while the next renders. A frame is published once
+/// submitted, and the UI context waits for it on the GPU, so the next frame's CPU work overlaps this one's GPU work.
+/// A frame that runs on the GPU for more than a refresh past that is published only once complete instead, so the
+/// UI never presents late behind it. The UI hands back a fence for the buffer it stops showing, which the render
+/// thread waits on before drawing into it again, keeping it at most a frame ahead of the GPU. A frame shown in place
+/// of the last one presents without building the UI, see <see cref="LiveTexture"/>.
 /// </remarks>
 internal abstract unsafe partial class RenderView : RenderClient, IResourceViewer
 {
@@ -33,6 +35,18 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
     // Written by the render thread under Sync; -1 when no finished frame is waiting
     private int PublishedIndex = -1;
     private int DisplayedIndex = -1;
+
+    /// <summary>Fence the UI context waits on before showing the published frame, 0 when the frame completed.</summary>
+    private nint PublishedFence;
+
+    // Render thread only, per buffer: a GPU timestamp query at the end of the last frame drawn into it, and the GPU
+    // time in nanoseconds when that frame was published
+    private readonly int[] FrameEndQueries = new int[2];
+    private readonly long[] PublishTimes = new long[2];
+    private readonly bool[] FrameEndPending = new bool[2];
+
+    /// <summary>Whether frames run on the GPU for more than a refresh past publishing, so they are published once complete.</summary>
+    private bool SlowFrames;
 
     private readonly ViewTexture ShownFrame;
 
@@ -259,6 +273,13 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             else
             {
                 RenderThread.Log("view opened to first frame shown", CreatedAt);
+            }
+
+            if (PublishedFence != 0)
+            {
+                Gl.WaitSync(PublishedFence, 0, Gl.TIMEOUT_IGNORED);
+                Gl.DeleteSync(PublishedFence);
+                PublishedFence = 0;
             }
 
             DisplayedIndex = PublishedIndex;
@@ -581,9 +602,12 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
         if (releaseFence != 0)
         {
-            GL.WaitSync(releaseFence, WaitSyncFlags.None, unchecked((long)Gl.TIMEOUT_IGNORED));
+            // Signals once the GPU finished the frame before last, so this thread runs at most a frame ahead of it
+            GL.ClientWaitSync(releaseFence, ClientWaitSyncFlags.None, long.MaxValue);
             GL.DeleteSync(releaseFence);
         }
+
+        ReadFrameEnd(target);
 
         var buffer = Buffers[target];
 
@@ -610,15 +634,31 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             CopyToClipboard(buffer);
         }
 
-        // Waiting here rather than on the UI thread costs no overlap, as the next frame starts once the UI took this one
+        if (FrameEndQueries[target] == 0)
+        {
+            FrameEndQueries[target] = GraphicsDevice.CreateQuery(QueryTarget.Timestamp, "RenderView Frame End");
+        }
+
+        GL.QueryCounter(FrameEndQueries[target], QueryCounterTarget.Timestamp);
+        FrameEndPending[target] = true;
+
         var fence = GL.FenceSync(SyncCondition.SyncGpuCommandsComplete, WaitSyncFlags.None);
-        GL.ClientWaitSync(fence, ClientWaitSyncFlags.SyncFlushCommandsBit, long.MaxValue);
-        GL.DeleteSync(fence);
+        GL.Flush();
+        GL.GetInteger64(GetPName.Timestamp, out PublishTimes[target]);
+
+        if (SlowFrames)
+        {
+            GL.ClientWaitSync(fence, ClientWaitSyncFlags.None, long.MaxValue);
+            GL.DeleteSync(fence);
+            fence = 0;
+        }
+
         bool shown;
 
         lock (Sync)
         {
             PublishedIndex = target;
+            PublishedFence = fence;
             shown = DisplayedIndex >= 0;
 #if DEBUG
             PublishFrameWaiters();
@@ -636,6 +676,29 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         {
             Thread.WakeUi();
         }
+    }
+
+    /// <summary>
+    /// Updates <see cref="SlowFrames"/> from how long the frame last drawn into the buffer ran on the GPU past its
+    /// publishing, which completed before the buffer was handed back.
+    /// </summary>
+    private void ReadFrameEnd(int slot)
+    {
+        if (!FrameEndPending[slot])
+        {
+            return;
+        }
+
+        FrameEndPending[slot] = false;
+        GL.GetQueryObject(FrameEndQueries[slot], GetQueryObjectParam.QueryResultAvailable, out int available);
+
+        if (available == 0)
+        {
+            return;
+        }
+
+        GL.GetQueryObject(FrameEndQueries[slot], GetQueryObjectParam.QueryResult, out long end);
+        SlowFrames = end - PublishTimes[slot] > AppHost.RefreshInterval * 1e9;
     }
 
     /// <summary>Called by the render thread after the view closed.</summary>
@@ -661,6 +724,19 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             if (fence != 0)
             {
                 GL.DeleteSync(fence);
+            }
+        }
+
+        if (PublishedFence != 0)
+        {
+            GL.DeleteSync(PublishedFence);
+        }
+
+        foreach (var query in FrameEndQueries)
+        {
+            if (query != 0)
+            {
+                GL.DeleteQuery(query);
             }
         }
     }
