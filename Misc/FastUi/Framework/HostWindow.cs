@@ -19,6 +19,10 @@ internal interface IHostWindow
     /// Call from the main thread.
     /// </summary>
     SharedGlContext CreateSharedContext();
+
+    string? GetClipboard();
+
+    void SetClipboard(string text);
 }
 
 /// <summary>A hidden GL context in the window's share group; make it current on the thread that renders with it.</summary>

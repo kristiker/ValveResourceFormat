@@ -64,6 +64,8 @@ internal static unsafe class AppHost
     private static GLFWCallbacks.ScrollCallback? ScrollCallback;
     private static GLFWCallbacks.KeyCallback? KeyCallback;
     private static GLFWCallbacks.WindowRefreshCallback? RefreshCallback;
+    private static GLFWCallbacks.CharCallback? CharCallback;
+    private static GLFWCallbacks.WindowFocusCallback? FocusCallback;
 
     public static int Run(UiApp app, string[] args)
     {
@@ -355,6 +357,14 @@ internal static unsafe class AppHost
                     Ui.Input.MouseDown = false;
                     Ui.Input.MouseReleased = true;
                     break;
+                case MouseButton.Right:
+                    Ui.Input.RightDown = action == InputAction.Press;
+                    Ui.Input.RightPressed |= action == InputAction.Press;
+                    Ui.Input.RightReleased |= action == InputAction.Release;
+                    break;
+                case MouseButton.Middle:
+                    Ui.Input.MiddleDown = action == InputAction.Press;
+                    break;
                 case MouseButton.Button4 when action == InputAction.Press:
                     Ui.Input.Keys.Add(UiKey.Back);
                     break;
@@ -368,12 +378,39 @@ internal static unsafe class AppHost
 
         KeyCallback = (_, key, _, action, mods) =>
         {
+            var input = Ui.Input;
+            var alt = (mods & KeyModifiers.Alt) != 0;
+            input.Ctrl = (mods & KeyModifiers.Control) != 0;
+            input.Shift = (mods & KeyModifiers.Shift) != 0;
+            input.Alt = alt;
+
+            UiKey? held = key switch
+            {
+                Keys.W => UiKey.W,
+                Keys.A => UiKey.A,
+                Keys.S => UiKey.S,
+                Keys.D => UiKey.D,
+                Keys.Q => UiKey.Q,
+                Keys.E => UiKey.E,
+                Keys.C => UiKey.C,
+                Keys.F => UiKey.F,
+                Keys.V => UiKey.V,
+                Keys.Space => UiKey.Space,
+                Keys.LeftShift or Keys.RightShift => UiKey.Shift,
+                Keys.LeftControl or Keys.RightControl => UiKey.Ctrl,
+                _ => null,
+            };
+
+            if (held is { } heldKey)
+            {
+                input.SetHeld(heldKey, action != InputAction.Release);
+            }
+
             if (action == InputAction.Release)
             {
                 return;
             }
 
-            var alt = (mods & KeyModifiers.Alt) != 0;
             UiKey? mapped = key switch
             {
                 Keys.Up => UiKey.Up,
@@ -386,12 +423,35 @@ internal static unsafe class AppHost
                 Keys.Backspace => UiKey.Backspace,
                 Keys.Left when alt => UiKey.Back,
                 Keys.Right when alt => UiKey.Forward,
-                _ => null,
+                Keys.Left => UiKey.Left,
+                Keys.Right => UiKey.Right,
+                Keys.Escape => UiKey.Escape,
+                Keys.Tab => UiKey.Tab,
+                Keys.Delete => UiKey.Delete,
+                Keys.F5 => UiKey.F5,
+                _ => held,
             };
 
             if (mapped is { } uiKey)
             {
-                Ui.Input.Keys.Add(uiKey);
+                input.Keys.Add(uiKey);
+            }
+        };
+
+        CharCallback = (_, codepoint) =>
+        {
+            // Characters outside the BMP are rare in paths and searches, so they are dropped
+            if (codepoint is >= 32 and < 0xFFFF)
+            {
+                Ui.Input.Typed.Add((char)codepoint);
+            }
+        };
+
+        FocusCallback = (_, focused) =>
+        {
+            if (!focused)
+            {
+                Ui.Input.ReleaseAll();
             }
         };
 
@@ -402,6 +462,8 @@ internal static unsafe class AppHost
         GLFW.SetMouseButtonCallback(MainWindow, MouseButtonCallback);
         GLFW.SetScrollCallback(MainWindow, ScrollCallback);
         GLFW.SetKeyCallback(MainWindow, KeyCallback);
+        GLFW.SetCharCallback(MainWindow, CharCallback);
+        GLFW.SetWindowFocusCallback(MainWindow, FocusCallback);
         GLFW.SetWindowRefreshCallback(MainWindow, RefreshCallback);
     }
 
@@ -627,6 +689,10 @@ internal static unsafe class AppHost
             var handle = (nint)window;
             return new SharedGlContext(() => GLFW.MakeContextCurrent((Window*)handle), () => GLFW.DestroyWindow((Window*)handle));
         }
+
+        public string? GetClipboard() => GLFW.GetClipboardString(MainWindow);
+
+        public void SetClipboard(string text) => GLFW.SetClipboardString(MainWindow, text);
     }
 
     private static void Mark(string stage)

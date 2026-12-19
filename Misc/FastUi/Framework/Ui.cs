@@ -13,16 +13,52 @@ internal sealed class InputState
     public bool MousePressed;
     public bool MouseReleased;
     public bool DoubleClick;
+    public bool RightDown;
+    public bool RightPressed;
+    public bool RightReleased;
+    public bool MiddleDown;
     public float WheelY;
+    public bool Ctrl;
+    public bool Shift;
+    public bool Alt;
+
+    /// <summary>Keys pressed or repeated since the last frame, in order.</summary>
     public readonly List<UiKey> Keys = [];
+
+    /// <summary>Characters typed since the last frame.</summary>
+    public readonly List<char> Typed = [];
+
+    private readonly bool[] Held = new bool[(int)UiKey.Count];
+
+    public bool IsHeld(UiKey key) => Held[(int)key];
+
+    public void SetHeld(UiKey key, bool held) => Held[(int)key] = held;
+
+    /// <summary>Whether <paramref name="key"/> was pressed this frame with exactly Ctrl among the modifiers.</summary>
+    public bool CtrlPressed(UiKey key) => Ctrl && !Alt && Keys.Contains(key);
 
     public void EndFrame()
     {
         MousePressed = false;
         MouseReleased = false;
+        RightPressed = false;
+        RightReleased = false;
         DoubleClick = false;
         WheelY = 0;
         Keys.Clear();
+        Typed.Clear();
+    }
+
+    /// <summary>Releases every held key and button, after the window lost focus and their releases went elsewhere.</summary>
+    public void ReleaseAll()
+    {
+        Array.Clear(Held);
+        MouseDown = false;
+        RightDown = false;
+        MiddleDown = false;
+        Ctrl = false;
+        Shift = false;
+        Alt = false;
     }
 }
 
@@ -38,6 +74,27 @@ internal enum UiKey
     Backspace,
     Back,
     Forward,
+    Left,
+    Right,
+    Escape,
+    Tab,
+    Delete,
+    Space,
+    Shift,
+    Ctrl,
+    A,
+    C,
+    D,
+    E,
+    F,
+    Q,
+    S,
+    V,
+    W,
+    F5,
+
+    /// <summary>Number of keys, not a key.</summary>
+    Count,
 }
 
 internal enum Axis : byte
