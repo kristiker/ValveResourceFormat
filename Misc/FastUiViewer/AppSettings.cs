@@ -106,6 +106,9 @@ internal static class AppSettings
         Save();
     }
 
+    /// <summary>Whether no settings were saved yet, for showing the welcome page.</summary>
+    public static bool IsFirstStartup { get; private set; }
+
     static AppSettings()
     {
         string[] lines;
@@ -113,6 +116,11 @@ internal static class AppSettings
         try
         {
             lines = File.ReadAllLines(FilePath);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            IsFirstStartup = true;
+            return;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

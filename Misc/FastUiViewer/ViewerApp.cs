@@ -51,6 +51,7 @@ internal sealed class ViewerApp : UiApp
         public ExplorerView? Explorer { get; init; }
         public SettingsView? Settings { get; init; }
         public bool IsAbout { get; init; }
+        public bool IsWelcome { get; init; }
         public TextPane? Text { get; init; }
 
         public ExportView? Export { get; init; }
@@ -61,7 +62,7 @@ internal sealed class ViewerApp : UiApp
         /// <summary>Whether opening a signed package for editing was confirmed or not needed.</summary>
         public bool CheckedSignature { get; set; }
 
-        public bool IsConsole => Package == null && File == null && Explorer == null && Settings == null && !IsAbout && Text == null && Export == null;
+        public bool IsConsole => Package == null && File == null && Explorer == null && Settings == null && !IsAbout && !IsWelcome && Text == null && Export == null;
     }
 
     private static readonly (string Keys, string Action)[] KeyHints =
@@ -124,6 +125,7 @@ internal sealed class ViewerApp : UiApp
         new("Create VPK from folder"),
         new("Edit VPK"),
         MenuItem.Separator,
+        new("Open welcome screen"),
         new("Close all tabs", "Ctrl+Q"),
         new("Exit"),
     ];
@@ -259,6 +261,15 @@ internal sealed class ViewerApp : UiApp
         if (path == null && StartFile == null && StartFolder == null && StartFind == null)
         {
             StartInExplorer = AppSettings.OpenExplorerOnStart;
+
+            if (AppSettings.IsFirstStartup)
+            {
+                ShowWelcome();
+
+                // Saved so the welcome page shows only once
+                AppSettings.Save();
+            }
+
             return;
         }
 
@@ -344,9 +355,12 @@ internal sealed class ViewerApp : UiApp
 
                 break;
             case 6:
-                CloseTabs(1, Tabs.Count);
+                ShowWelcome();
                 break;
             case 7:
+                CloseTabs(1, Tabs.Count);
+                break;
+            case 8:
                 ui.Window.Close();
                 break;
         }
@@ -552,6 +566,8 @@ internal sealed class ViewerApp : UiApp
             OpenFromDisk(path);
         }
     }
+
+    private void ShowWelcome() => ShowTab(static tab => tab.IsWelcome, static () => new Tab("Welcome", "WelcomeScreen", isExtensionIcon: false) { IsWelcome = true });
 
     private void ShowExplorer() => ShowTab(static tab => tab.Explorer != null, () => new Tab("Explorer", "Explorer", isExtensionIcon: false) { Explorer = new ExplorerView(Icons, Wake) { OpenFile = OpenFromDisk } });
 
@@ -1457,6 +1473,12 @@ internal sealed class ViewerApp : UiApp
         if (tab.Settings != null)
         {
             tab.Settings.Build(ui);
+            return;
+        }
+
+        if (tab.IsWelcome)
+        {
+            WelcomeView.Build(ui);
             return;
         }
 
