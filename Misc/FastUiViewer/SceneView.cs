@@ -820,14 +820,21 @@ internal abstract partial class SceneView : RenderView
             OnWalkModeChanged(Walking);
         }
 
+        // The camera and input keep real time, the simulation may follow the automation clock
+        var simulationTime = frameTime;
+#if DEBUG
+        // A held clock also holds the dither, so identical frames are identical to the pixel
+        Renderer.Postprocess.AnimateDither = !Automation.AutomationClock.Advance(ref simulationTime);
+#endif
+
         var updateContext = new Scene.UpdateContext
         {
             Camera = camera,
             TextRenderer = Text!,
-            Timestep = frameTime,
+            Timestep = simulationTime,
         };
 
-        UpdateScene(frameTime);
+        UpdateScene(simulationTime);
         Renderer.Update(updateContext);
         UpdateSound(camera);
 

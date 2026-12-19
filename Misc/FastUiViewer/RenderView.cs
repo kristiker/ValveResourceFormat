@@ -14,7 +14,7 @@ namespace FastUi;
 /// carries a fence the UI context waits on before sampling, and the UI hands back a fence for the buffer it stops
 /// showing, which the renderer waits on before drawing into it again.
 /// </remarks>
-internal abstract unsafe class RenderView : RenderClient, IResourceViewer
+internal abstract unsafe partial class RenderView : RenderClient, IResourceViewer
 {
     private readonly Lock Sync = new();
     private readonly Framebuffer?[] Buffers = new Framebuffer?[2];
@@ -204,6 +204,9 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
             DisplayedTexture = (uint)Buffers[PublishedIndex]!.Color!.Handle;
             PublishedIndex = -1;
             PublishedFence = 0;
+#if DEBUG
+            ReleaseShownWaiters();
+#endif
         }
 
         ui.ForcePresent = true;
@@ -428,6 +431,9 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
             buffer.Resize(width, height, 0);
         }
 
+#if DEBUG
+        TakeFrameWaiters();
+#endif
         Render(context, buffer);
 
         if (CopyRequested)
@@ -443,6 +449,9 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
         {
             PublishedIndex = target;
             PublishedFence = fence;
+#if DEBUG
+            PublishFrameWaiters();
+#endif
         }
 
         RenderedVersion = version;

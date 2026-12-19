@@ -45,6 +45,7 @@ internal sealed partial class ViewerApp
         if (AutomationPort != 0)
         {
             Automation = new McpServer(AutomationPort, CreateTools());
+            AutomationClock.IsEnabled = true;
         }
     }
 
@@ -77,6 +78,10 @@ internal sealed partial class ViewerApp
         new("compare_screenshots", "Compare two image files pixel by pixel. Counts the pixels that differ by more than 'threshold' in any channel.",
             Schema([("a", "string", "Absolute path of the first image.", true), ("b", "string", "Absolute path of the second image.", true), ("threshold", "integer", "Largest channel difference still counted as equal, 0 by default.", false)]),
             (arguments, _) => Task.FromResult(CompareScreenshots(arguments))),
+        new("pause", "Hold the simulation of every 3D tab still: entities, particles, animation and shader time. The camera still moves.",
+            Schema([("paused", "boolean", "False returns to real time and ends a running step.", false)]), (arguments, _) => Task.FromResult(Pause(arguments))),
+        new("step", "Pause, then simulate 'seconds' over frames of 'timestep' each and wait until they are drawn, so captures do not depend on the frame rate.",
+            Schema([TabArgument, ("seconds", "number", "Seconds to simulate, up to 600.", true), ("timestep", "number", "Seconds per frame, 1/64 by default.", false)]), Step),
         new("reload_shaders", "Recompile the shaders of a 3D tab from the source tree. Saving a shader file already reloads them.", Schema([TabArgument]), ReloadShaders),
     ];
 
@@ -554,6 +559,40 @@ internal sealed partial class ViewerApp
         }
 
         return Reply(new JsonObject { ["milliseconds"] = Math.Round(Stopwatch.GetElapsedTime(start).TotalMilliseconds) });
+    }
+
+    private static JsonObject Pause(JsonObject arguments)
+    {
+        var paused = (bool?)arguments["paused"] ?? true;
+        AutomationClock.SetPaused(paused);
+        return Reply(new JsonObject { ["paused"] = paused });
+    }
+
+    private async Task<JsonObject> Step(JsonObject arguments, CancellationToken cancellation)
+    {
+        var seconds = (float?)arguments["seconds"] ?? throw new ToolException("step needs 'seconds'.");
+        var timestep = (float?)arguments["timestep"] ?? 1f / 64f;
+
+        if (seconds is <= 0f or > 600f || timestep is < 0.002f or > 0.125f)
+        {
+            throw new ToolException("'seconds' must be in (0, 600] and 'timestep' in [0.002, 0.125].");
+        }
+
+        var view = await WaitForScene(arguments, cancellation).ConfigureAwait(false);
+        AutomationClock.Step(seconds, timestep);
+
+        try
+        {
+            await view.AutomationRunStep(cancellation).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Stay paused where the step got to
+            AutomationClock.SetPaused(true);
+            throw;
+        }
+
+        return Reply(new JsonObject { ["time"] = Math.Round(await view.AutomationUptime().ConfigureAwait(false), 4) });
     }
 
     private JsonObject Quit()

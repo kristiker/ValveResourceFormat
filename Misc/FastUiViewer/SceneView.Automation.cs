@@ -35,6 +35,27 @@ internal abstract partial class SceneView
         return done.Task;
     }
 
+    /// <summary>Draws frames until the automation clock finished its step, then settles the result.</summary>
+    public async Task AutomationRunStep(CancellationToken cancellation)
+    {
+        while (Automation.AutomationClock.IsStepping)
+        {
+            await AutomationNextFrame().WaitAsync(cancellation).ConfigureAwait(false);
+        }
+
+        // GPU readbacks such as exposure arrive a frame late, so two still frames show the final state
+        await AutomationNextFrame().WaitAsync(cancellation).ConfigureAwait(false);
+        await AutomationNextFrame().WaitAsync(cancellation).ConfigureAwait(false);
+    }
+
+    /// <summary>Simulation time of the scene, in seconds.</summary>
+    public Task<float> AutomationUptime()
+    {
+        var done = new TaskCompletionSource<float>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Post(() => done.SetResult(Renderer.Uptime));
+        return done.Task;
+    }
+
     /// <summary>Recompiles every shader between frames; returns the compile error, or null.</summary>
     public Task<string?> AutomationReloadShaders()
     {
