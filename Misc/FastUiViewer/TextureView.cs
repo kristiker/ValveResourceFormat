@@ -242,7 +242,8 @@ internal sealed class TextureView : RenderView
         shader.Use();
         shader.SetUniform("g_bTextureViewer", true);
         shader.SetUniform("g_vViewportSize", new Vector2(target.Width, target.Height));
-        shader.SetUniform("g_vCheckerboardTheme", Rgba.ToVector3(Theme.Border));
+        shader.SetUniform("g_vCheckerboardTheme", Rgba.ToVector3(Theme.CheckerDark));
+        shader.SetUniform("g_vCheckerboardTheme2", Rgba.ToVector3(Theme.CheckerLight));
         shader.SetUniform("g_bCapturingScreenshot", false);
         shader.SetUniform("g_vViewportPosition", RenderPosition);
         shader.SetUniform("g_flScale", RenderScale);
