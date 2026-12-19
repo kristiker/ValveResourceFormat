@@ -1074,6 +1074,13 @@ internal sealed class Ui
         _ => false,
     };
 
+    /// <summary>Key of the node with the keyboard focus, 0 for none, for a popup that gives the focus back when it closes.</summary>
+    internal ulong FocusedKey
+    {
+        get => FocusKey;
+        set => FocusKey = value;
+    }
+
     /// <summary>Gives a node the keyboard focus, with all of its text selected when it takes text.</summary>
     public void Focus(Node node)
     {

@@ -1031,33 +1031,34 @@ internal sealed partial class ViewerApp : UiApp
                 item.Background(Theme.AppSoft, 4);
             }
 
-            if (i == 1 && item.OnClick())
-            {
-                ShowExplorer();
-            }
-
-            if (i == 2 && item.OnClick())
-            {
-                ShowFind();
-            }
-
-            if (i == 3 && item.OnClick())
-            {
-                ShowSettings();
-            }
-
-            if (i == 4 && item.OnClick())
-            {
-                ShowAbout();
-            }
+            // Tab reaches the menu buttons too, and Enter or Space opens the File menu at its first item
+            var activatedByKey = item.Focusable() && ui.TakeActivation();
+            var activated = item.OnClick() || activatedByKey;
 
             if (i == 0)
             {
                 FileMenuButton = item.Rect;
+            }
 
-                if (item.OnClick())
+            if (activated)
+            {
+                switch (i)
                 {
-                    ToggleFileMenu(item.Rect);
+                    case 0:
+                        ToggleFileMenu(item.Rect, activatedByKey);
+                        break;
+                    case 1:
+                        ShowExplorer();
+                        break;
+                    case 2:
+                        ShowFind();
+                        break;
+                    case 3:
+                        ShowSettings();
+                        break;
+                    case 4:
+                        ShowAbout();
+                        break;
                 }
             }
 
@@ -1089,7 +1090,7 @@ internal sealed partial class ViewerApp : UiApp
         }
     }
 
-    private void ToggleFileMenu(RectI button)
+    private void ToggleFileMenu(RectI button, bool fromKeyboard)
     {
         if (FileMenu.IsOpen)
         {
@@ -1097,7 +1098,7 @@ internal sealed partial class ViewerApp : UiApp
             return;
         }
 
-        FileMenu.Open(new Vector2(button.X, button.Bottom + 2));
+        FileMenu.Open(new Vector2(button.X, button.Bottom + 2), highlightFirst: fromKeyboard);
     }
 
     private bool CaptionButton(Ui ui, string icon, float iconSize, uint hoverColor)
