@@ -5,7 +5,7 @@ namespace FastUi;
 /// <summary>
 /// Package browser: folder tree on the left and the selected folder's contents on the right, both virtualized.
 /// </summary>
-internal sealed class PackageView
+internal sealed class PackageView : IDisposable
 {
     private const float MinTreeWidth = 160;
     private const float MinContentWidth = 240;
@@ -82,8 +82,20 @@ internal sealed class PackageView
         set => Mode = value ? ContentMode.Grid : ContentMode.List;
     }
 
+    /// <summary>Starts a render thread for previews, which are made the first time the grid shows.</summary>
+    public Func<RenderThread>? StartRenderThread { get; init; }
+
+    private Thumbnails? Previews;
+
     public void Build(Ui ui)
     {
+        if (Mode == ContentMode.Grid && Previews == null && StartRenderThread != null)
+        {
+            Previews = new Thumbnails(StartRenderThread(), Tree.Package!, (int)ui.Px(GridIconSizes[^1]));
+        }
+
+        Previews?.BeginFrame(ui);
+
         using var split = ui.Node().Expand().Enter();
         BuildTree(ui);
         BuildSplitter(ui);
@@ -434,13 +446,29 @@ internal sealed class PackageView
         HandleItemInput(cell, item, index);
 
         using var scope = cell.Enter();
-        ItemIcon(ui, item.Entry, iconSize);
+        GridIcon(ui, item.Entry, iconSize);
 
         // Pull every name up by the empty rows under the reference icon, the same for all icons so names stay on one line
         ui.Text(item.Name).ExpandWidth().TextAlign(0.5f).MarginTop(-Icons.BalancedBottomInset * iconSize);
         ui.SetFont(SmallFont);
         ui.Text(item.SizeText).ExpandWidth().TextAlign(0.5f).TextColor(Theme.ContrastSoft);
     }
+
+    /// <summary>Preview of the entry once rendered, otherwise its icon.</summary>
+    private void GridIcon(Ui ui, PackageEntry? entry, float size)
+    {
+        if (entry != null && Previews is { Atlas: not 0 } previews && Thumbnails.Supports(entry) && previews.TryGet(entry, out var uv))
+        {
+            ui.Node(size, size).Texture(previews.Atlas, uv);
+            return;
+        }
+
+        ItemIcon(ui, entry, size);
+    }
+
+    public void Dispose() => Previews?.Dispose();
+
+    public bool IsReady => Previews == null || !Previews.Busy;
 
     /// <summary>Folder icon for null, otherwise the asset type icon of the entry.</summary>
     private void ItemIcon(Ui ui, PackageEntry? entry, float size)

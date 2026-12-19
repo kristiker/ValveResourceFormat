@@ -14,7 +14,7 @@ namespace FastUi;
 /// carries a fence the UI context waits on before sampling, and the UI hands back a fence for the buffer it stops
 /// showing, which the renderer waits on before drawing into it again.
 /// </remarks>
-internal abstract unsafe class RenderView : IResourceViewer
+internal abstract unsafe class RenderView : RenderClient, IResourceViewer
 {
     private readonly Lock Sync = new();
     private readonly Framebuffer?[] Buffers = new Framebuffer?[2];
@@ -37,16 +37,10 @@ internal abstract unsafe class RenderView : IResourceViewer
 
     private readonly long CreatedAt = Stopwatch.GetTimestamp();
 
-    protected RenderView(RenderThread thread)
+    protected RenderView(RenderThread thread) : base(thread)
     {
-        Thread = thread;
-        thread.Add(this);
     }
 
-    protected RenderThread Thread { get; }
-
-    /// <summary>Set once disposed; the render thread then releases the view's GL objects.</summary>
-    public bool Closed { get; private set; }
 
     public bool IsReady => DisplayedTexture != 0 || Error != null;
 
@@ -163,7 +157,7 @@ internal abstract unsafe class RenderView : IResourceViewer
     protected abstract void Unload();
 
     /// <summary>Called by the render thread; renders when the view changed since its last frame.</summary>
-    internal void RenderIfChanged(RendererContext context)
+    internal override void Update(RendererContext context)
     {
         if (!Loaded)
         {
@@ -250,7 +244,7 @@ internal abstract unsafe class RenderView : IResourceViewer
     }
 
     /// <summary>Called by the render thread after the view closed.</summary>
-    internal void Release()
+    internal override void Release()
     {
         if (Loaded && Error == null)
         {
@@ -276,9 +270,5 @@ internal abstract unsafe class RenderView : IResourceViewer
         }
     }
 
-    public void Dispose()
-    {
-        Closed = true;
-        Thread.Signal();
-    }
+    public void Dispose() => Close();
 }

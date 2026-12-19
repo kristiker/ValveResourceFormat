@@ -10,7 +10,7 @@ using ValveResourceFormat.Renderer;
 namespace FastUi;
 
 /// <summary>
-/// Owns a GL context shared with the UI and the VRF renderer on it, rendering its <see cref="RenderView"/>s on its own
+/// Owns a GL context shared with the UI and the VRF renderer on it, updating its <see cref="RenderClient"/>s on its own
 /// thread whenever one changed. Each tab gets its own, so several views render at once; the thread ends once its views closed.
 /// </summary>
 internal sealed unsafe class RenderThread : IDisposable
@@ -18,8 +18,8 @@ internal sealed unsafe class RenderThread : IDisposable
     private readonly SharedGlContext GlContext;
     private readonly Action WakeUiAction;
     private readonly AutoResetEvent Work = new(false);
-    private readonly List<RenderView> Views = [];
-    private readonly List<RenderView> Pending = [];
+    private readonly List<RenderClient> Views = [];
+    private readonly List<RenderClient> Pending = [];
     private volatile bool finished;
 
     private static readonly Lock BindingsLock = new();
@@ -43,7 +43,7 @@ internal sealed unsafe class RenderThread : IDisposable
         thread.Start();
     }
 
-    public void Add(RenderView view)
+    public void Add(RenderClient view)
     {
         lock (Pending)
         {
@@ -120,7 +120,7 @@ internal sealed unsafe class RenderThread : IDisposable
                     continue;
                 }
 
-                view.RenderIfChanged(context);
+                view.Update(context);
             }
         }
     }

@@ -5,6 +5,7 @@ using ValveResourceFormat.Renderer;
 using ValveResourceFormat.ResourceTypes;
 using ValveResourceFormat.TextureDecoders;
 using ValveResourceFormat;
+using ValveResourceFormat.CompiledShader;
 
 namespace FastUi;
 
@@ -33,6 +34,7 @@ internal sealed class TextureView : RenderView
     private RenderTexture? Texture;
     private Shader? Shader;
     private TextureCodec DecodeFlags;
+    private ChannelMapping Channels = ChannelMapping.RGB;
     private Vector2 UvScale = Vector2.One;
     private bool LoggedFirstFrame;
 
@@ -118,11 +120,27 @@ internal sealed class TextureView : RenderView
         }
 
         DecodeFlags = data.RetrieveCodecFromResourceEditInfo();
+        Channels = GetDefaultChannels(Resource, data, preview: false);
         Shader = context.ShaderLoader.LoadShader("texture_decode", (GetTextureTypeDefine(Texture.Target), 1));
         Thread.Log("texture uploaded and shader requested", start);
     }
 
-    private static string GetTextureTypeDefine(TextureTarget target) => target switch
+    /// <summary>
+    /// Channels shown by default: opaque colour as in Source 2 Viewer, colour with alpha for particle textures whose
+    /// alpha is their shape, and for a <paramref name="preview"/> grey for single channel formats.
+    /// </summary>
+    public static ChannelMapping GetDefaultChannels(Resource resource, Texture data, bool preview)
+    {
+        if (preview && data.Format is VTexFormat.ATI1N or VTexFormat.I8 or VTexFormat.R16 or VTexFormat.R16F or VTexFormat.R32F)
+        {
+            return ChannelMapping.R;
+        }
+
+        var isParticle = resource.FileName?.Contains("materials/particle/", StringComparison.OrdinalIgnoreCase) == true;
+        return isParticle ? ChannelMapping.RGBA : ChannelMapping.RGB;
+    }
+
+    public static string GetTextureTypeDefine(TextureTarget target) => target switch
     {
         TextureTarget.Texture2D => "S_TYPE_TEXTURE2D",
         TextureTarget.Texture3D => "S_TYPE_TEXTURE3D",
@@ -162,7 +180,7 @@ internal sealed class TextureView : RenderView
         shader.SetUniform("g_nSelectedMip", 0);
         shader.SetUniform("g_nSelectedDepth", 0);
         shader.SetUniform("g_nSelectedCubeFace", 0);
-        shader.SetUniform("g_nSelectedChannels", 0x03020100u);
+        shader.SetUniform("g_nSelectedChannels", Channels.PackedValue);
         shader.SetUniform("g_bVisualizeTiling", false);
         shader.SetUniform("g_nChannelSplitMode", 0);
         shader.SetUniform("g_nCubemapProjectionType", 0);

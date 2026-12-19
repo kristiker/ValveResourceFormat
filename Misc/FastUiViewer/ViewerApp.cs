@@ -77,7 +77,7 @@ internal sealed class ViewerApp : UiApp
     public override string Title => "Source 2 Viewer";
     public override uint ClearColor => Theme.App;
     public override bool CustomTitleBar => true;
-    public override bool IsReady => Tabs.TrueForAll(static tab => (tab.Package == null || tab.Package.Done) && (tab.File == null || tab.File.IsReady));
+    public override bool IsReady => Tabs.TrueForAll(static tab => (tab.Package == null || tab.Package.Done) && (tab.File == null || tab.File.IsReady) && (tab.View == null || tab.View.IsReady));
 
     public override void Prepare(IReadOnlyList<string> args, Action wake)
     {
@@ -143,6 +143,13 @@ internal sealed class ViewerApp : UiApp
 
         BuildStatusBar(ui);
         DrainRenderThreads();
+    }
+
+    private RenderThread TakeRenderThread()
+    {
+        var thread = SpareRenderThread ?? StartRenderThread();
+        SpareRenderThread = null;
+        return thread;
     }
 
     private RenderThread StartRenderThread()
@@ -329,14 +336,13 @@ internal sealed class ViewerApp : UiApp
             return null;
         }
 
-        var thread = SpareRenderThread ?? StartRenderThread();
-        SpareRenderThread = null;
-        return new TextureView(thread, resource);
+        return new TextureView(TakeRenderThread(), resource);
     }
 
     private void CloseTab(int index)
     {
         Tabs[index].File?.Dispose();
+        Tabs[index].View?.Dispose();
         Tabs.RemoveAt(index);
 
         if (SelectedTab >= index)
@@ -386,6 +392,7 @@ internal sealed class ViewerApp : UiApp
         {
             GridMode = StartInGrid,
             OpenEntry = entry => OpenEntry(package, entry),
+            StartRenderThread = TakeRenderThread,
         };
 
         if (StartFolder != null)
