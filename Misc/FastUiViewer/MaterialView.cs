@@ -11,6 +11,7 @@ using ValveResourceFormat.Renderer.Particles;
 using ValveResourceFormat.Renderer.SceneNodes;
 using ValveResourceFormat.Renderer.Utils;
 using ValveResourceFormat.ResourceTypes;
+using ValveResourceFormat.Utils;
 
 namespace FastUi;
 
@@ -25,9 +26,6 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
     // Cable shaders only draw particle cables, so their materials are previewed on this effect instead of a mesh
     private const string CablePreviewEffect = "particles/dev/dev_cables_preview.vpcf";
     private const float CableSettleTime = 1f;
-
-    private static readonly string[] VectorComponents = ["X", "Y", "Z", "W"];
-    private static readonly string[] ColorComponents = ["R", "G", "B", "A"];
 
     private enum PreviewObject
     {
@@ -54,11 +52,14 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
         public ParamKind Kind => kind;
         public bool Editable => editable;
         public int Count => count;
-        public float[] Min => min;
-        public float[] Max => max;
         public float[] Values => values;
         public string[] Texts { get; } = [.. values.Select(FormatValue)];
         public bool Checked = values[0] != 0;
+
+        /// <summary>Slider and number field of a float or integer.</summary>
+        public RangeValue? Range { get; } = kind is ParamKind.Float or ParamKind.Int ? new RangeValue(min[0], max[0], values[0], kind == ParamKind.Int) : null;
+
+        public ColorPicker? Picker { get; } = kind == ParamKind.Color ? new ColorPicker(new Vector3(values[0], values[1], values[2])) : null;
 
         /// <summary>Values of a parameter that is not editable, which never change.</summary>
         public string ValueText { get; } = string.Join(' ', values.Take(count).Select(FormatValue));
@@ -79,8 +80,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
     private volatile LoadedMaterial? Loaded;
     private int PreviewIndex = -1;
     private bool PreviewOpen;
-    private readonly float[] RenderColor = [1, 1, 1, 1];
-    private readonly string[] RenderColorTexts = ["1", "1", "1", "1"];
+    private readonly ColorPicker RenderColor = new(Vector3.One);
 
     public override string TabName => "MATERIAL";
 
@@ -258,7 +258,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
 
         if (material.FloatParams.TryGetValue(name, out var floatValue) || shaderParams.FloatParams.TryGetValue(name, out floatValue))
         {
-            var (min, max) = FloatRange(description, 0, floatValue);
+            var (min, max) = FloatRange(description, floatValue);
             return new ParamRow(name, displayName, ParamKind.Float, editable, 1, [min], [max], [floatValue]);
         }
 
@@ -268,7 +268,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
 
             if (material.Shader.IsBooleanParameter(name) || (name.StartsWith("F_", StringComparison.OrdinalIgnoreCase) && value is 0 or 1))
             {
-                return new ParamRow(name, displayName, ParamKind.Bool, editable, 1, [0], [1], [value]);
+                return new ParamRow(name, displayName, ParamKind.Bool, editable, 1, [], [], [value]);
             }
 
             var min = description?.IntMins[0] ?? Math.Min(value, 0);
@@ -290,27 +290,18 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
 
         if (description?.UiType == UiType.Color)
         {
-            return new ParamRow(name, displayName, ParamKind.Color, editable, 3, [0, 0, 0, 0], [1, 1, 1, 1], [vector.X, vector.Y, vector.Z, 1]);
+            return new ParamRow(name, displayName, ParamKind.Color, editable, 3, [], [], [vector.X, vector.Y, vector.Z, 1]);
         }
 
         var count = Math.Clamp(material.Shader.GetRegisterSize(name), 1, 4);
-        var mins = new float[4];
-        var maxs = new float[4];
-        var values = new float[] { vector.X, vector.Y, vector.Z, vector.W };
-
-        for (var i = 0; i < 4; i++)
-        {
-            (mins[i], maxs[i]) = FloatRange(description, i, values[i]);
-        }
-
-        return new ParamRow(name, displayName, ParamKind.Vector, editable, count, mins, maxs, values);
+        return new ParamRow(name, displayName, ParamKind.Vector, editable, count, [], [], [vector.X, vector.Y, vector.Z, vector.W]);
     }
 
-    /// <summary>Slider range of a component, widened to include its value; an unusable range starts at 0 to 1.</summary>
-    private static (float Min, float Max) FloatRange(VfxVariableDescription? description, int component, float value)
+    /// <summary>Slider range of a float, widened to include its value; an unusable range starts at 0 to 1.</summary>
+    private static (float Min, float Max) FloatRange(VfxVariableDescription? description, float value)
     {
-        var min = description?.FloatMins[component] ?? 0f;
-        var max = description?.FloatMaxs[component] ?? 1f;
+        var min = description?.FloatMins[0] ?? 0f;
+        var max = description?.FloatMaxs[0] ?? 1f;
 
         if (!(min < max) || !float.IsFinite(max - min))
         {
@@ -460,23 +451,9 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
 
     private void BuildRenderColor(Ui ui)
     {
-        Sidebar.Label(ui, "Render Color");
-        var changed = false;
-
-        for (var i = 0; i < 4; i++)
+        if (RenderColor.Build(ui, "Render Color"))
         {
-            using var id = ui.PushId(i);
-
-            if (Sidebar.SliderContinuous(ui, ColorComponents[i], RenderColorTexts[i], ref RenderColor[i]))
-            {
-                RenderColorTexts[i] = FormatValue(RenderColor[i]);
-                changed = true;
-            }
-        }
-
-        if (changed)
-        {
-            var tint = new Vector4(RenderColor[0], RenderColor[1], RenderColor[2], RenderColor[3]);
+            var tint = new Vector4(RenderColor.Color, 1);
             Post(() =>
             {
                 foreach (var node in PreviewNodes.Values)
@@ -508,28 +485,28 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
                 break;
 
             case ParamKind.Float or ParamKind.Int:
-                if (BuildComponent(ui, row, 0, row.Name))
+                if (row.Range!.Build(ui, row.Name))
                 {
                     var key = row.Key;
-                    var value = row.Values[0];
+                    var value = row.Range.Value;
                     var kind = row.Kind;
                     Post(() => SetScalar(key, kind, value));
                 }
 
                 break;
 
-            default:
-                Sidebar.Label(ui, row.Name);
-                var names = row.Kind == ParamKind.Color ? ColorComponents : VectorComponents;
-                var changed = false;
-
-                for (var i = 0; i < row.Count; i++)
+            case ParamKind.Color:
+                if (row.Picker!.Build(ui, row.Name))
                 {
-                    using var id = ui.PushId(i);
-                    changed |= BuildComponent(ui, row, i, names[i]);
+                    var key = row.Key;
+                    var color = new Vector4(row.Picker.Color, 1);
+                    Post(() => PreviewMaterial!.VectorParams[key] = color);
                 }
 
-                if (changed)
+                break;
+
+            case ParamKind.Vector:
+                if (BuildVectorFields(ui, row))
                 {
                     var key = row.Key;
                     var vector = new Vector4(row.Values[0], row.Values[1], row.Values[2], row.Values[3]);
@@ -540,28 +517,26 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
         }
     }
 
-    /// <summary>A slider over one component's range; returns true when it changed the value.</summary>
-    private static bool BuildComponent(Ui ui, ParamRow row, int component, string label)
+    /// <summary>A number field per component; returns true when a typed value parsed.</summary>
+    private static bool BuildVectorFields(Ui ui, ParamRow row)
     {
-        var min = row.Min[component];
-        var max = row.Max[component];
-        var position = (row.Values[component] - min) / (max - min);
+        Sidebar.Label(ui, row.Name);
+        var changed = false;
 
-        if (!Sidebar.SliderContinuous(ui, label, row.Texts[component], ref position))
+        using var fields = Sidebar.ButtonRow(ui);
+
+        for (var i = 0; i < row.Count; i++)
         {
-            return false;
+            using var id = ui.PushId(i);
+
+            if (Sidebar.NumberField(ui, ref row.Texts[i], Size.Expand()) && ValueParsing.TryParseFloat(row.Texts[i], out var value))
+            {
+                row.Values[i] = value;
+                changed = true;
+            }
         }
 
-        var value = min + (position * (max - min));
-
-        if (row.Kind == ParamKind.Int)
-        {
-            value = MathF.Round(value);
-        }
-
-        row.Values[component] = value;
-        row.Texts[component] = FormatValue(value);
-        return true;
+        return changed;
     }
 
     private void SetScalar(string key, ParamKind kind, float value)

@@ -3,7 +3,7 @@ namespace FastUi;
 /// <summary>Controls for the sidebar of a viewer: titled sections of small labels, pill segmented choices and tick sliders.</summary>
 internal static class Sidebar
 {
-    private const float Width = 248;
+    public const float Width = 248;
     public const float ControlHeight = 26;
     private const float SliderInset = 6;
 
@@ -319,6 +319,14 @@ internal static class Sidebar
 
     /// <summary>Starts a row of buttons sharing its width, for two or three short labels.</summary>
     public static NodeScope ButtonRow(Ui ui) => ui.Node().ExpandWidth().Gap(6).Enter();
+
+    /// <summary>A text field for a number; returns true when the text changed.</summary>
+    public static bool NumberField(Ui ui, ref string text, Size width)
+    {
+        ui.SetFont(BodyFont);
+        var field = ui.Node().Width(width).Height(ControlHeight).PaddingX(6).AlignContentY(0.5f).Clip().Background(Theme.AppSoft, 4).Border(Theme.Border, 1, 4);
+        return ui.TextField(field, ref text, string.Empty, Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out _);
+    }
 
     public static void Label(Ui ui, string text)
     {

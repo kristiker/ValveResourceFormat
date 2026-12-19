@@ -354,7 +354,7 @@ internal sealed partial class ModelView
         if (control.Range is not { } range)
         {
             Sidebar.Label(ui, control.Name);
-            return NumberField(ui, ref control.Text, Size.Expand()) && ValueParsing.TryParseFloat(control.Text, out value);
+            return Sidebar.NumberField(ui, ref control.Text, Size.Expand()) && ValueParsing.TryParseFloat(control.Text, out value);
         }
 
         if (range.IsDiscrete)
@@ -491,7 +491,7 @@ internal sealed partial class ModelView
         for (var axis = 0; axis < 3; axis++)
         {
             using var id = ui.PushId(axis);
-            changed |= NumberField(ui, ref parameter.Fields[axis], Size.Expand());
+            changed |= Sidebar.NumberField(ui, ref parameter.Fields[axis], Size.Expand());
         }
 
         if (!changed
@@ -647,13 +647,6 @@ internal sealed partial class ModelView
         ui.SetFont(Sidebar.BodyFont);
         ui.Text(text).TextColor(Theme.Contrast);
         return clicked;
-    }
-
-    private static bool NumberField(Ui ui, ref string text, Size width)
-    {
-        ui.SetFont(Sidebar.BodyFont);
-        var field = ui.Node().Width(width).Height(Sidebar.ControlHeight).PaddingX(6).AlignContentY(0.5f).Clip().Background(Theme.AppSoft, 4).Border(Theme.Border, 1, 4);
-        return ui.TextField(field, ref text, string.Empty, Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out _);
     }
 
     // The graph only records update details while a node is selected

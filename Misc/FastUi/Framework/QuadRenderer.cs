@@ -630,6 +630,13 @@ internal static class Rgba
 
     public static uint WithAlpha(uint color, float alpha) => (color & 0x00FFFFFF) | ((uint)(((color >> 24) & 0xFF) * alpha) << 24);
 
+    /// <summary>Packs red, green and blue from 0 to 1.</summary>
+    public static uint FromVector3(Vector3 color, byte alpha = 255)
+    {
+        var bytes = Vector3.Clamp(color, Vector3.Zero, Vector3.One) * 255f;
+        return (uint)MathF.Round(bytes.X) | ((uint)MathF.Round(bytes.Y) << 8) | ((uint)MathF.Round(bytes.Z) << 16) | ((uint)alpha << 24);
+    }
+
     /// <summary>Red, green and blue from 0 to 1.</summary>
     public static Vector3 ToVector3(uint color) => new Vector3(color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF) / 255f;
 }

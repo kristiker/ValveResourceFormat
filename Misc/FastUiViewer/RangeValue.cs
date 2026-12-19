@@ -48,9 +48,7 @@ internal sealed class RangeValue
             changed = true;
         }
 
-        var field = ui.Node().Width(FieldWidth).Height(Sidebar.ControlHeight).PaddingX(6).AlignContentY(0.5f).Clip().Background(Theme.AppSoft, 4).Border(Theme.Border, 1, 4);
-
-        if (ui.TextField(field, ref Text, string.Empty, Theme.Contrast, Theme.ContrastSoft, Theme.Accent, out _))
+        if (Sidebar.NumberField(ui, ref Text, FieldWidth))
         {
             Editing = true;
 
@@ -62,7 +60,7 @@ internal sealed class RangeValue
                 changed = true;
             }
         }
-        else if (Editing && !ui.IsFocused(field))
+        else if (Editing && !ui.TextFocused)
         {
             // Text that did not parse goes back to the value once the field is left
             Editing = false;

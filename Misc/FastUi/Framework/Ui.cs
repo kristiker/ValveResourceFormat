@@ -882,9 +882,6 @@ internal sealed class Ui
     /// <summary>Whether any text field takes the keyboard, so views leave keys alone.</summary>
     public bool TextFocused => FocusKey != 0;
 
-    /// <summary>Whether <paramref name="node"/> is the text field being typed in.</summary>
-    public bool IsFocused(Node node) => FocusKey == node.Box.Key;
-
     /// <summary>Gives a text field the keyboard, with all its text selected.</summary>
     public void Focus(Node node)
     {
