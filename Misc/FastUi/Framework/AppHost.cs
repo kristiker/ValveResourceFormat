@@ -172,7 +172,7 @@ internal static unsafe partial class AppHost
         Ui.Window = new GlfwHostWindow();
         InstallCallbacks();
 
-        UseExeIcon();
+        UseExeIcon(MainWindow);
         AdoptSystemFrame();
         UpdateWindowFrame();
 
@@ -226,20 +226,24 @@ internal static unsafe partial class AppHost
                 GLFW.SetWindowShouldClose(MainWindow, false);
             }
 
+            var nextTimedFrame = Math.Min(Ui.NextTimedFrame, NextChildTimedFrame());
+
             if (wantsFrame)
             {
                 GLFW.PollEvents();
             }
-            else if (double.IsFinite(Ui.NextTimedFrame))
+            else if (double.IsFinite(nextTimedFrame))
             {
-                GLFW.WaitEventsTimeout(Ui.NextTimedFrame);
+                GLFW.WaitEventsTimeout(nextTimedFrame);
             }
             else
             {
                 GLFW.WaitEvents();
             }
 
-            wantsFrame = RunFrame(force: false);
+            // Children first, so what their controls change shows in the main window this frame
+            wantsFrame = RunChildFrames();
+            wantsFrame |= RunFrame(force: false);
             TrackRestoredBounds();
             UpdateWindowFrame();
             RunSystemMove();
@@ -489,93 +493,7 @@ internal static unsafe partial class AppHost
 
         ScrollCallback = (_, _, y) => Ui.Input.WheelY += (float)y;
 
-        KeyCallback = (_, key, _, action, mods) =>
-        {
-            var input = Ui.Input;
-            var alt = (mods & KeyModifiers.Alt) != 0;
-            input.Ctrl = (mods & KeyModifiers.Control) != 0;
-            input.Shift = (mods & KeyModifiers.Shift) != 0;
-            input.Alt = alt;
-
-            UiKey? held = key switch
-            {
-                Keys.W => UiKey.W,
-                Keys.A => UiKey.A,
-                Keys.S => UiKey.S,
-                Keys.D => UiKey.D,
-                Keys.Q => UiKey.Q,
-                Keys.E => UiKey.E,
-                Keys.C => UiKey.C,
-                Keys.F => UiKey.F,
-                Keys.O => UiKey.O,
-                Keys.V => UiKey.V,
-                Keys.X => UiKey.X,
-                Keys.Y => UiKey.Y,
-                Keys.Z => UiKey.Z,
-                Keys.Escape => UiKey.Escape,
-                Keys.Space => UiKey.Space,
-                Keys.Up => UiKey.Up,
-                Keys.Down => UiKey.Down,
-                Keys.Left => UiKey.Left,
-                Keys.Right => UiKey.Right,
-                Keys.D1 => UiKey.One,
-                Keys.D2 => UiKey.Two,
-                Keys.D3 => UiKey.Three,
-                Keys.D4 => UiKey.Four,
-                Keys.LeftShift or Keys.RightShift => UiKey.Shift,
-                Keys.LeftControl or Keys.RightControl => UiKey.Ctrl,
-                Keys.LeftAlt or Keys.RightAlt => UiKey.Alt,
-                _ => null,
-            };
-
-            if (held is { } heldKey)
-            {
-                input.SetHeld(heldKey, action != InputAction.Release);
-            }
-
-            if (action == InputAction.Release)
-            {
-                return;
-            }
-
-            UiKey? mapped = key switch
-            {
-                Keys.Up => UiKey.Up,
-                Keys.Down => UiKey.Down,
-                Keys.PageUp => UiKey.PageUp,
-                Keys.PageDown => UiKey.PageDown,
-                Keys.Home => UiKey.Home,
-                Keys.End => UiKey.End,
-                Keys.Enter or Keys.KeyPadEnter => UiKey.Enter,
-                Keys.Backspace => UiKey.Backspace,
-                Keys.Left when alt => UiKey.Back,
-                Keys.Right when alt => UiKey.Forward,
-                Keys.Left => UiKey.Left,
-                Keys.Right => UiKey.Right,
-                Keys.Escape => UiKey.Escape,
-                Keys.Tab => UiKey.Tab,
-                Keys.Delete => UiKey.Delete,
-                Keys.F5 => UiKey.F5,
-                Keys.F3 => UiKey.F3,
-                Keys.F4 => UiKey.F4,
-                Keys.F10 => UiKey.F10,
-                Keys.Menu => UiKey.ContextMenu,
-                Keys.F11 => UiKey.F11,
-                Keys.H => UiKey.H,
-                Keys.L => UiKey.L,
-                Keys.R => UiKey.R,
-                Keys.U => UiKey.U,
-                Keys.D0 or Keys.KeyPad0 => UiKey.Zero,
-                Keys.Equal or Keys.KeyPadAdd => UiKey.Plus,
-                Keys.Minus or Keys.KeyPadSubtract => UiKey.Minus,
-                _ => held,
-            };
-
-            if (mapped is { } uiKey)
-            {
-                input.Keys.Add(uiKey);
-            }
-        };
+        KeyCallback = (_, key, _, action, mods) => ApplyKey(Ui.Input, key, action, mods);
 
         CharCallback = (_, codepoint) =>
         {
@@ -624,6 +542,94 @@ internal static unsafe partial class AppHost
         GLFW.SetWindowIconifyCallback(MainWindow, IconifyCallback);
         GLFW.SetDropCallback(MainWindow, DropCallback);
         GLFW.SetWindowRefreshCallback(MainWindow, RefreshCallback);
+    }
+
+    /// <summary>Applies a GLFW key event to the input of a window: modifiers, held keys and pressed keys.</summary>
+    private static void ApplyKey(InputState input, Keys key, InputAction action, KeyModifiers mods)
+    {
+        var alt = (mods & KeyModifiers.Alt) != 0;
+        input.Ctrl = (mods & KeyModifiers.Control) != 0;
+        input.Shift = (mods & KeyModifiers.Shift) != 0;
+        input.Alt = alt;
+
+        UiKey? held = key switch
+        {
+            Keys.W => UiKey.W,
+            Keys.A => UiKey.A,
+            Keys.S => UiKey.S,
+            Keys.D => UiKey.D,
+            Keys.Q => UiKey.Q,
+            Keys.E => UiKey.E,
+            Keys.C => UiKey.C,
+            Keys.F => UiKey.F,
+            Keys.O => UiKey.O,
+            Keys.V => UiKey.V,
+            Keys.X => UiKey.X,
+            Keys.Y => UiKey.Y,
+            Keys.Z => UiKey.Z,
+            Keys.Escape => UiKey.Escape,
+            Keys.Space => UiKey.Space,
+            Keys.Up => UiKey.Up,
+            Keys.Down => UiKey.Down,
+            Keys.Left => UiKey.Left,
+            Keys.Right => UiKey.Right,
+            Keys.D1 => UiKey.One,
+            Keys.D2 => UiKey.Two,
+            Keys.D3 => UiKey.Three,
+            Keys.D4 => UiKey.Four,
+            Keys.LeftShift or Keys.RightShift => UiKey.Shift,
+            Keys.LeftControl or Keys.RightControl => UiKey.Ctrl,
+            Keys.LeftAlt or Keys.RightAlt => UiKey.Alt,
+            _ => null,
+        };
+
+        if (held is { } heldKey)
+        {
+            input.SetHeld(heldKey, action != InputAction.Release);
+        }
+
+        if (action == InputAction.Release)
+        {
+            return;
+        }
+
+        UiKey? mapped = key switch
+        {
+            Keys.Up => UiKey.Up,
+            Keys.Down => UiKey.Down,
+            Keys.PageUp => UiKey.PageUp,
+            Keys.PageDown => UiKey.PageDown,
+            Keys.Home => UiKey.Home,
+            Keys.End => UiKey.End,
+            Keys.Enter or Keys.KeyPadEnter => UiKey.Enter,
+            Keys.Backspace => UiKey.Backspace,
+            Keys.Left when alt => UiKey.Back,
+            Keys.Right when alt => UiKey.Forward,
+            Keys.Left => UiKey.Left,
+            Keys.Right => UiKey.Right,
+            Keys.Escape => UiKey.Escape,
+            Keys.Tab => UiKey.Tab,
+            Keys.Delete => UiKey.Delete,
+            Keys.F5 => UiKey.F5,
+            Keys.F3 => UiKey.F3,
+            Keys.F4 => UiKey.F4,
+            Keys.F10 => UiKey.F10,
+            Keys.Menu => UiKey.ContextMenu,
+            Keys.F11 => UiKey.F11,
+            Keys.H => UiKey.H,
+            Keys.L => UiKey.L,
+            Keys.R => UiKey.R,
+            Keys.U => UiKey.U,
+            Keys.D0 or Keys.KeyPad0 => UiKey.Zero,
+            Keys.Equal or Keys.KeyPadAdd => UiKey.Plus,
+            Keys.Minus or Keys.KeyPadSubtract => UiKey.Minus,
+            _ => held,
+        };
+
+        if (mapped is { } uiKey)
+        {
+            input.Keys.Add(uiKey);
+        }
     }
 
     private static (float X, float Y) FramebufferScale()

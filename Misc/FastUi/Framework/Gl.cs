@@ -94,6 +94,8 @@ internal static unsafe class Gl
 
     public static delegate* unmanaged<int, uint*, void> CreateBuffers;
     public static delegate* unmanaged<int, uint*, void> DeleteBuffers;
+    public static delegate* unmanaged<int, uint*, void> DeleteVertexArrays;
+    public static delegate* unmanaged<uint, void> DeleteProgram;
     public static delegate* unmanaged<uint, nint, void*, uint, void> NamedBufferStorage;
     public static delegate* unmanaged<uint, nint, nint, uint, void*> MapNamedBufferRange;
 
@@ -157,6 +159,8 @@ internal static unsafe class Gl
 
         CreateBuffers = (delegate* unmanaged<int, uint*, void>)Get("glCreateBuffers");
         DeleteBuffers = (delegate* unmanaged<int, uint*, void>)Get("glDeleteBuffers");
+        DeleteVertexArrays = (delegate* unmanaged<int, uint*, void>)Get("glDeleteVertexArrays");
+        DeleteProgram = (delegate* unmanaged<uint, void>)Get("glDeleteProgram");
         NamedBufferStorage = (delegate* unmanaged<uint, nint, void*, uint, void>)Get("glNamedBufferStorage");
         MapNamedBufferRange = (delegate* unmanaged<uint, nint, nint, uint, void*>)Get("glMapNamedBufferRange");
 

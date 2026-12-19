@@ -254,38 +254,50 @@ internal sealed class DrawList
         var penX = MathF.Round(x);
         var baseline = MathF.Round(y) + font.Ascender;
         var limit = x + maxWidth;
-        var ellipsis = font.GetGlyph('\u2026');
+        var truncated = font.Measure(text) > maxWidth;
+        var previous = default(Glyph);
 
-        if (font.Measure(text) <= maxWidth)
+        if (truncated)
         {
-            ellipsis = default;
-            limit = float.MaxValue;
+            limit -= font.GetGlyph('\u2026').Advance;
         }
         else
         {
-            limit -= ellipsis.Advance;
+            limit = float.MaxValue;
         }
 
         foreach (var rune in text.EnumerateRunes())
         {
-            ref readonly var glyph = ref font.GetGlyph(rune.Value);
+            // A copy, since rasterizing another phase can grow the glyph cache
+            var glyph = font.GetGlyph(rune.Value);
+            var glyphX = penX + font.GetKerning(previous, glyph);
 
-            if (penX + glyph.Advance > limit)
+            if (glyphX + glyph.Advance > limit)
             {
                 break;
             }
 
-            if (glyph.Width > 0)
-            {
-                Glyph(penX + glyph.BearingX, baseline - glyph.BearingY, glyph, color);
-            }
-
-            penX += glyph.Advance;
+            GlyphAt(font, rune.Value, glyphX, baseline, color);
+            penX = glyphX + glyph.Advance;
+            previous = glyph;
         }
 
-        if (ellipsis.Advance > 0)
+        if (truncated)
         {
-            Glyph(penX + ellipsis.BearingX, baseline - ellipsis.BearingY, ellipsis, color);
+            GlyphAt(font, '\u2026', penX + font.GetKerning(previous, font.GetGlyph('\u2026')), baseline, color);
+        }
+    }
+
+    /// <summary>Draws a glyph with its pen at <paramref name="penX"/>, snapped to the nearest subpixel.</summary>
+    private void GlyphAt(Font font, int codepoint, float penX, float baseline, uint color)
+    {
+        var subpixel = (int)MathF.Round(penX * Font.Phases);
+        var pixel = (int)MathF.Floor((float)subpixel / Font.Phases);
+        ref readonly var glyph = ref font.GetGlyph(codepoint, subpixel - (pixel * Font.Phases));
+
+        if (glyph.Width > 0)
+        {
+            Glyph(pixel + glyph.BearingX, baseline - glyph.BearingY, glyph, color);
         }
     }
 
@@ -473,6 +485,22 @@ internal sealed unsafe class QuadRenderer
         Gl.VertexArrayBindingDivisor(VertexArray, 0, 1);
 
         CreateRing(16384);
+    }
+
+    /// <summary>Deletes the GL objects; call with the context the renderer was created on current.</summary>
+    public void Delete()
+    {
+        for (var i = 0; i < RingSegments; i++)
+        {
+            WaitFence(i);
+        }
+
+        var buffer = Buffer;
+        var vertexArray = VertexArray;
+        Gl.DeleteBuffers(1, &buffer);
+        Gl.DeleteVertexArrays(1, &vertexArray);
+        Gl.DeleteProgram(Program);
+        Buffer = 0;
     }
 
     private void SetupAttribute(uint location, string field, int components, uint type, bool normalized)

@@ -153,7 +153,7 @@ internal static unsafe partial class AppHost
     }
 
     /// <summary>Gives the window the icon embedded in the exe, which GLFW leaves as the system default for the taskbar.</summary>
-    private static void UseExeIcon()
+    private static void UseExeIcon(Window* glfwWindow)
     {
         const uint SetIconMessage = 0x0080;
         const nint SmallIcon = 0;
@@ -172,7 +172,7 @@ internal static unsafe partial class AppHost
             return;
         }
 
-        var window = GLFW.GetWin32Window(MainWindow);
+        var window = GLFW.GetWin32Window(glfwWindow);
         _ = SendMessage(window, SetIconMessage, LargeIcon, large);
         _ = SendMessage(window, SetIconMessage, SmallIcon, small);
     }
