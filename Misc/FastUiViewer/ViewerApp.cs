@@ -415,6 +415,7 @@ internal sealed partial class ViewerApp : UiApp
         ui.SetTextColor(Theme.Contrast);
         ui.FocusRingColor = Theme.Accent;
         ui.CurrentNode.FlowDir(Axis.Y);
+        HandleTabSwitchKeys(ui.Input);
 
         if (RenderView.FullscreenView is { } fullscreen)
         {
@@ -568,6 +569,19 @@ internal sealed partial class ViewerApp : UiApp
                 ConsoleRowsShown = 0;
                 break;
         }
+    }
+
+    /// <summary>Switches tabs with Ctrl+PageUp and Ctrl+PageDown, before lists and sliders read the Page keys.</summary>
+    private void HandleTabSwitchKeys(InputState input)
+    {
+        if (!input.CtrlPressed(UiKey.PageUp) && !input.CtrlPressed(UiKey.PageDown))
+        {
+            return;
+        }
+
+        var step = input.Take(UiKey.PageUp) ? -1 : 1;
+        input.Take(UiKey.PageDown);
+        SelectedTab = (SelectedTab + step + Tabs.Count) % Tabs.Count;
     }
 
     private void HandleShortcuts(Ui ui)
