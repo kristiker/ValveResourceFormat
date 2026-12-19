@@ -761,6 +761,7 @@ internal abstract partial class SceneView : RenderView
             MaxTextureSize = AppSettings.MaxTextureSize,
         };
         var samples = Math.Max(1, AppSettings.AntiAliasingSamples);
+        LoadProgress.Report("Preparing renderer\u2026");
 
         // A context of its own, so its render state tracking never mixes with another view's
         Graphics = Context.Device.CreateContext();
@@ -800,6 +801,7 @@ internal abstract partial class SceneView : RenderView
         }
 
         LoadScene(FileLoader);
+        LoadProgress.Report("Initializing scene\u2026");
 
         foreach (var scene in Renderer.Scenes)
         {

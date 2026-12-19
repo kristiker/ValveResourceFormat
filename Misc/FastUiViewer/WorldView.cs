@@ -223,6 +223,7 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
 
     private void SpawnPlayer(GameFileLoader fileLoader)
     {
+        LoadProgress.Report("Loading player model\u2026");
         var mapName = Path.GetFileName(World!.MapName);
         var isKzMap = KzMapPrefixes.Any(prefix => mapName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
         var movement = PlayerInput.PlayerMovement;
