@@ -154,7 +154,12 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
             ui.RequestFrame();
         }
 
-        if (DisplayedTexture != 0)
+        if (loading)
+        {
+            // The first frame may have arrived after the loading screen was built, so it shows on the next build
+            ui.RequestFrame();
+        }
+        else if (DisplayedTexture != 0)
         {
             node.Texture(DisplayedTexture, new Vector4(0, 0, 1, 1), opaque: true);
         }

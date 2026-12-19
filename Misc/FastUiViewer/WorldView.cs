@@ -622,15 +622,35 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
         });
     }
 
+    // Distance the camera glides forward when the map first shows, in units
+    private const float IntroDistance = 150;
+
+    private bool IntroPending;
+
     protected override void PlaceCamera(Camera camera)
     {
         if (World?.SpawnCameraMatrix is { } spawn)
         {
             camera.SetFromTransformMatrix(spawn);
-            return;
+        }
+        else
+        {
+            base.PlaceCamera(camera);
         }
 
-        base.PlaceCamera(camera);
+        // Start behind the place, then glide into it on the first frame, as Source 2 Viewer does
+        camera.RecalculateDirectionVectors();
+        camera.Location -= camera.Forward * IntroDistance;
+        IntroPending = true;
+    }
+
+    protected override void BeforeInputTick(UserInput input)
+    {
+        if (IntroPending)
+        {
+            IntroPending = false;
+            input.MoveCamera(new Vector3(0, IntroDistance, 0), transition: true);
+        }
     }
 
     protected override bool HasDisplayControls => false;
