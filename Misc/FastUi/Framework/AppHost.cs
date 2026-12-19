@@ -493,6 +493,7 @@ internal static unsafe partial class AppHost
                 Keys.O => UiKey.O,
                 Keys.V => UiKey.V,
                 Keys.X => UiKey.X,
+                Keys.Y => UiKey.Y,
                 Keys.Z => UiKey.Z,
                 Keys.Escape => UiKey.Escape,
                 Keys.Space => UiKey.Space,

@@ -126,6 +126,7 @@ internal enum UiKey
     V,
     W,
     X,
+    Y,
     Z,
     F5,
     F3,
@@ -767,10 +768,23 @@ internal sealed class Ui
     private ulong ScrollbarKey;
     private ulong DraggedScrollbarKey;
 
-    /// <summary>Node with the keyboard focus, and the caret as a char index when it takes text.</summary>
+    /// <summary>Node with the keyboard focus, and the caret and the selection's other end as char indices when it takes text.</summary>
     private ulong FocusKey;
     private int Caret;
-    private bool SelectedAll;
+    private int Anchor;
+
+    /// <summary>Text field the undo history belongs to, its earlier and undone states, and whether the last edit was typing, which later typing joins.</summary>
+    private ulong UndoKey;
+    private readonly List<TextState> UndoStates = [];
+    private readonly List<TextState> RedoStates = [];
+    private bool LastEditTyped;
+
+    private readonly record struct TextState(string Text, int Caret, int Anchor);
+
+    private bool HasSelection => Anchor != Caret;
+
+    /// <summary>Whether a press in the focused field placed the caret, so a drag moves it, as a double-click selects a word instead.</summary>
+    private bool DragSelecting;
 
     /// <summary>Focusable nodes built this frame in build order, the order Tab visits them.</summary>
     private readonly List<ulong> FocusOrder = [];
@@ -1052,8 +1066,7 @@ internal sealed class Ui
     public void Focus(Node node)
     {
         FocusKey = node.Box.Key;
-        SelectedAll = true;
-        Caret = int.MaxValue;
+        SelectAll();
     }
 
     internal bool SetFocusable(Box box, FocusKind kind)
@@ -1072,9 +1085,10 @@ internal sealed class Ui
     internal bool TakeActivation() => FocusVisible && (Input.Take(UiKey.Enter) | Input.Take(UiKey.Space));
 
     /// <summary>
-    /// A single line text input; returns true when <paramref name="text"/> changed. A press focuses it, a press elsewhere
-    /// or Escape leaves it, and Ctrl+A, Ctrl+C and Ctrl+V select, copy and paste all of it or at the caret.
-    /// <paramref name="submitted"/> is set when Enter leaves it.
+    /// A single line text input; returns true when <paramref name="text"/> changed. A press focuses it and places the
+    /// caret, a drag or Shift selects, a double-click selects a word, and a press elsewhere or Escape leaves it. Ctrl+A,
+    /// Ctrl+C, Ctrl+X and Ctrl+V select all, copy, cut and paste, Ctrl+Z and Ctrl+Y undo and redo, and Ctrl with the
+    /// arrows or Backspace moves or deletes by word. <paramref name="submitted"/> is set when Enter leaves it.
     /// </summary>
     public bool TextField(Node field, ref string text, string placeholder, uint color, uint placeholderColor, uint caretColor, out bool submitted)
     {
@@ -1084,29 +1098,63 @@ internal sealed class Ui
         box.Cursor = UiCursor.Text;
         SetFocusable(box, FocusKind.Text);
         var font = CurrentFont ?? throw new InvalidOperationException("Call SetFont before building a text field.");
+        var textX = box.Rect.X + Px(box.Spec.PaddingLeft);
 
         if (Input.MousePressed)
         {
             if (HotKey == box.Key)
             {
-                if (FocusKey != box.Key)
-                {
-                    FocusKey = box.Key;
-                }
+                var extend = FocusKey == box.Key && Input.Shift;
+                FocusKey = box.Key;
+                Caret = CaretAt(font, text, Input.MouseX - textX);
 
-                SelectedAll = false;
-                Caret = CaretAt(font, text, Input.MouseX - box.Rect.X - Px(box.Spec.PaddingLeft));
+                DragSelecting = !Input.DoubleClick;
+
+                if (Input.DoubleClick)
+                {
+                    SelectWord(text);
+                }
+                else if (!extend)
+                {
+                    Anchor = Caret;
+                }
             }
             else if (FocusKey == box.Key)
             {
                 FocusKey = 0;
             }
         }
+        else if (FocusKey == box.Key && ActiveKey == box.Key && Input.MouseDown && DragSelecting)
+        {
+            Caret = CaretAt(font, text, Input.MouseX - textX);
+        }
 
         var focused = FocusKey == box.Key;
+
+        if (focused && UndoKey != box.Key)
+        {
+            UndoKey = box.Key;
+            UndoStates.Clear();
+            RedoStates.Clear();
+            LastEditTyped = false;
+        }
+
         var changed = focused && Edit(ref text, out submitted);
         focused = FocusKey == box.Key;
         Caret = Math.Clamp(Caret, 0, text.Length);
+        Anchor = Math.Clamp(Anchor, 0, text.Length);
+
+        var lineHeight = font.PixelSize / Scale;
+        var lineTop = ((box.Rect.Height / Scale) - lineHeight) / 2;
+
+        if (focused && HasSelection && box.Rect.Height > 0)
+        {
+            var start = Math.Min(Anchor, Caret);
+            var end = Math.Max(Anchor, Caret);
+            var left = box.Spec.PaddingLeft + (font.Measure(text.AsSpan(0, start)) / Scale);
+            var width = font.Measure(text.AsSpan(start, end - start)) / Scale;
+            field.FillRect(left, lineTop, width, lineHeight, Rgba.WithAlpha(caretColor, 0.35f), 2);
+        }
 
         using (field.Enter())
         {
@@ -1116,28 +1164,38 @@ internal sealed class Ui
             }
             else
             {
-                var label = Text(text).TextColor(color);
-
-                if (focused && SelectedAll)
-                {
-                    label.Background(Rgba.WithAlpha(caretColor, 0.35f), 2);
-                }
+                Text(text).TextColor(color);
             }
         }
 
-        if (focused && !SelectedAll && box.Rect.Height > 0)
+        if (focused && !HasSelection && box.Rect.Height > 0)
         {
             var caretX = box.Spec.PaddingLeft + (font.Measure(text.AsSpan(0, Caret)) / Scale);
-            var caretHeight = font.PixelSize / Scale;
-            field.FillRect(caretX, ((box.Rect.Height / Scale) - caretHeight) / 2, 1, caretHeight, caretColor);
+            field.FillRect(caretX, lineTop, 1, lineHeight, caretColor);
         }
 
         return changed;
     }
 
+    private void SelectAll()
+    {
+        Anchor = 0;
+        Caret = int.MaxValue;
+    }
+
+    private void SelectWord(string text)
+    {
+        Anchor = WordStart(text, Math.Min(Caret + 1, text.Length));
+        Caret = WordEnd(text, Anchor);
+    }
+
     private bool Edit(ref string text, out bool submitted)
     {
+        Caret = Math.Clamp(Caret, 0, text.Length);
+        Anchor = Math.Clamp(Anchor, 0, text.Length);
         var original = text;
+        var before = new TextState(text, Caret, Anchor);
+        var typed = false;
         submitted = false;
 
         foreach (var key in Input.Keys)
@@ -1152,41 +1210,50 @@ internal sealed class Ui
                     submitted = true;
                     break;
                 case UiKey.A when Input.Ctrl:
-                    SelectedAll = true;
+                    Anchor = 0;
+                    Caret = text.Length;
                     break;
-                case UiKey.C when Input.Ctrl && SelectedAll:
-                    Window.SetClipboard(text);
+                case UiKey.C when Input.Ctrl && HasSelection:
+                    Window.SetClipboard(Selected(text));
+                    break;
+                case UiKey.X when Input.Ctrl && HasSelection:
+                    Window.SetClipboard(Selected(text));
+                    DeleteSelection(ref text);
                     break;
                 case UiKey.V when Input.Ctrl:
                     Insert(ref text, (Window.GetClipboard() ?? string.Empty).ReplaceLineEndings(" "));
                     break;
-                case UiKey.Backspace or UiKey.Delete when SelectedAll:
-                    text = string.Empty;
-                    SelectedAll = false;
-                    Caret = 0;
+                case UiKey.Z when Input.Ctrl && Input.Shift:
+                case UiKey.Y when Input.Ctrl:
+                    Restore(ref text, RedoStates, UndoStates);
+                    before = new TextState(text, Caret, Anchor);
+                    break;
+                case UiKey.Z when Input.Ctrl:
+                    Restore(ref text, UndoStates, RedoStates);
+                    before = new TextState(text, Caret, Anchor);
+                    break;
+                case UiKey.Backspace or UiKey.Delete when HasSelection:
+                    DeleteSelection(ref text);
                     break;
                 case UiKey.Backspace when Caret > 0:
-                    text = text.Remove(Caret - 1, 1);
-                    Caret--;
+                    Anchor = Input.Ctrl ? WordStart(text, Caret) : Caret - 1;
+                    DeleteSelection(ref text);
                     break;
                 case UiKey.Delete when Caret < text.Length:
-                    text = text.Remove(Caret, 1);
+                    Anchor = Input.Ctrl ? WordEnd(text, Caret) : Caret + 1;
+                    DeleteSelection(ref text);
                     break;
                 case UiKey.Left:
-                    Caret = SelectedAll ? 0 : Math.Max(0, Caret - 1);
-                    SelectedAll = false;
+                    MoveCaret(text, Input.Ctrl ? WordStart(text, Caret) : Caret - 1, Math.Min(Anchor, Caret));
                     break;
                 case UiKey.Right:
-                    Caret = SelectedAll ? text.Length : Math.Min(text.Length, Caret + 1);
-                    SelectedAll = false;
+                    MoveCaret(text, Input.Ctrl ? WordEnd(text, Caret) : Caret + 1, Math.Max(Anchor, Caret));
                     break;
                 case UiKey.Home:
-                    Caret = 0;
-                    SelectedAll = false;
+                    MoveCaret(text, 0, 0);
                     break;
                 case UiKey.End:
-                    Caret = text.Length;
-                    SelectedAll = false;
+                    MoveCaret(text, text.Length, text.Length);
                     break;
             }
         }
@@ -1195,23 +1262,118 @@ internal sealed class Ui
         if (Input.Typed.Count > 0 && !Input.Ctrl)
         {
             Insert(ref text, new string(CollectionsMarshal.AsSpan(Input.Typed)));
+            typed = true;
         }
 
-        return !ReferenceEquals(text, original) && text != original;
+        var changed = !ReferenceEquals(text, original) && text != original;
+
+        if (changed && before.Text != text && !(typed && LastEditTyped))
+        {
+            UndoStates.Add(before);
+            RedoStates.Clear();
+        }
+
+        if (changed || Input.Keys.Count > 0)
+        {
+            LastEditTyped = typed && Input.Keys.Count == 0;
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Moves the caret to <paramref name="target"/>, extending the selection with Shift; without Shift a selection
+    /// collapses to <paramref name="collapseTo"/> instead.
+    /// </summary>
+    private void MoveCaret(string text, int target, int collapseTo)
+    {
+        if (!Input.Shift && HasSelection)
+        {
+            Caret = collapseTo;
+            Anchor = collapseTo;
+            return;
+        }
+
+        Caret = Math.Clamp(target, 0, text.Length);
+
+        if (!Input.Shift)
+        {
+            Anchor = Caret;
+        }
+    }
+
+    /// <summary>Moves the newest state of <paramref name="from"/> into the field, keeping the current one in <paramref name="to"/>.</summary>
+    private void Restore(ref string text, List<TextState> from, List<TextState> to)
+    {
+        if (from.Count == 0)
+        {
+            return;
+        }
+
+        to.Add(new TextState(text, Caret, Anchor));
+        var state = from[^1];
+        from.RemoveAt(from.Count - 1);
+        text = state.Text;
+        Caret = state.Caret;
+        Anchor = state.Anchor;
+        LastEditTyped = false;
+    }
+
+    private string Selected(string text)
+    {
+        var start = Math.Min(Anchor, Caret);
+        return text[start..Math.Max(Anchor, Caret)];
+    }
+
+    private void DeleteSelection(ref string text)
+    {
+        var start = Math.Clamp(Math.Min(Anchor, Caret), 0, text.Length);
+        var end = Math.Clamp(Math.Max(Anchor, Caret), 0, text.Length);
+        text = text.Remove(start, end - start);
+        Caret = start;
+        Anchor = start;
     }
 
     private void Insert(ref string text, string inserted)
     {
-        if (SelectedAll)
-        {
-            text = string.Empty;
-            Caret = 0;
-            SelectedAll = false;
-        }
-
         Caret = Math.Clamp(Caret, 0, text.Length);
+        Anchor = Math.Clamp(Anchor, 0, text.Length);
+        DeleteSelection(ref text);
         text = text.Insert(Caret, inserted);
         Caret += inserted.Length;
+        Anchor = Caret;
+    }
+
+    /// <summary>Start of the word before <paramref name="index"/>, skipping separators right before it.</summary>
+    private static int WordStart(string text, int index)
+    {
+        while (index > 0 && !char.IsLetterOrDigit(text[index - 1]))
+        {
+            index--;
+        }
+
+        while (index > 0 && char.IsLetterOrDigit(text[index - 1]))
+        {
+            index--;
+        }
+
+        return index;
+    }
+
+    /// <summary>End of the word after <paramref name="index"/>, skipping separators right after it.</summary>
+    private static int WordEnd(string text, int index)
+    {
+        while (index < text.Length && !char.IsLetterOrDigit(text[index]))
+        {
+            index++;
+        }
+
+        while (index < text.Length && char.IsLetterOrDigit(text[index]))
+        {
+            index++;
+        }
+
+        return index;
     }
 
     /// <summary>Char index nearest to <paramref name="x"/> framebuffer pixels from the text's start.</summary>
@@ -1735,8 +1897,7 @@ internal sealed class Ui
 
         if (FocusedKind == FocusKind.Text)
         {
-            SelectedAll = true;
-            Caret = int.MaxValue;
+            SelectAll();
         }
 
         RevealFocused(Root, null);
