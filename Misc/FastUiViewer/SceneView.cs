@@ -415,8 +415,8 @@ internal abstract partial class SceneView : RenderView
             Post(Selection.Clear);
         }
 
-        // Taken so it does not also move the keyboard focus
-        if (!input.Ctrl && input.Take(UiKey.Tab))
+        // Taken so it does not also move the keyboard focus, while Shift+Tab leaves the view for the sidebar
+        if (!input.Ctrl && !input.Shift && input.Take(UiKey.Tab))
         {
             PerfDisplayIndex = (PerfDisplayIndex + 1) % PerfDisplayNames.Length;
             ShownPerf = (PerfDisplay)PerfDisplayIndex;
