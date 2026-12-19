@@ -80,6 +80,8 @@ internal sealed class MaterialView(RenderThread thread, Package package, string 
         Scene.Add(quad, false);
     }
 
+    protected override bool ShowsSceneControls => false;
+
     protected override void PlaceCamera(Camera camera) => camera.FrameObjectFromAngle(Vector3.Zero, 0, QuadSize, QuadSize, float.DegreesToRadians(180f), 0);
 }
 

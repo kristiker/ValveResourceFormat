@@ -63,9 +63,22 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
             BuildSidebarColumn(ui);
         }
 
+        var column = ui.Node().Expand().FlowDir(Axis.Y).Enter();
+
+        if (HasToolbar)
+        {
+            using (ui.Node().ExpandWidth().Height(32).PaddingX(6).Gap(6).AlignContentY(0.5f).Background(Theme.AppMiddle).Enter())
+            {
+                BuildToolbar(ui);
+            }
+
+            ui.Node(Size.Expand(), 1).Background(Theme.Border);
+        }
+
         var node = ui.Node().Expand();
         var rect = node.Rect;
         HandleInput(ui, node);
+        column.Dispose();
 
         if (!SidebarOnLeft)
         {
@@ -202,6 +215,14 @@ internal abstract unsafe class RenderView : RenderClient, IResourceViewer
     }
 
     public abstract string TabName { get; }
+
+    /// <summary>Whether the view has a toolbar row above it.</summary>
+    protected virtual bool HasToolbar => false;
+
+    /// <summary>Builds the toolbar above the view, on the UI thread.</summary>
+    protected virtual void BuildToolbar(Ui ui)
+    {
+    }
 
     /// <summary>Builds the controls in the sidebar, on the UI thread.</summary>
     protected abstract void BuildSidebar(Ui ui);

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenTK.Graphics.OpenGL;
@@ -6,7 +7,12 @@ using ValveResourceFormat;
 using ValveResourceFormat.CompiledShader;
 using ValveResourceFormat.IO;
 using ValveResourceFormat.Renderer;
+using ValveResourceFormat.Renderer.Editor;
+using ValveResourceFormat.Renderer.Editor.Entities;
+using ValveResourceFormat.Renderer.Editor.Selection;
+using ValveResourceFormat.Renderer.Editor.ToolRender;
 using ValveResourceFormat.Renderer.Input;
+using ValveResourceFormat.Renderer.Materials;
 using ValveResourceFormat.Utils;
 
 namespace FastUi;
@@ -34,6 +40,27 @@ internal abstract class SceneView : RenderView
     private TrackedKeys RenderKeys;
     private Vector2 RenderMouseDelta;
     private float RenderWheel;
+
+    // Sidebar and toolbar state on the UI thread
+    private bool Wireframe;
+    private bool LightBackground;
+    private bool SolidBackground;
+    private bool ShowGrid = true;
+    private int RenderModeIndex;
+    private bool RenderModesOpen;
+
+    // Render modes the scene supports, published by the render thread once loaded
+    private volatile RenderModeList? AvailableRenderModes;
+
+    private sealed record RenderModeList(string[] Names, bool[] Headers);
+
+    private readonly ConcurrentQueue<Action> Pending = new();
+    private readonly SelectionSet Selection = new();
+    private readonly ToolsVisibility Tools = new();
+    private readonly ToolGeometry OverlayShapes = new();
+    private HammerEntityVisuals? EntityVisuals;
+    private SelectionVisuals? SelectionVisuals;
+    private ToolsPass? ToolsPass;
 
     private GameFileLoader? FileLoader;
     private RendererContext? Context;
@@ -66,8 +93,125 @@ internal abstract class SceneView : RenderView
         camera.FrameObject(bounds.Center, size.X, size.Z, size.Y);
     }
 
-    protected override void BuildSidebar(Ui ui)
+    /// <summary>Whether the view shows the grid and wireframe controls, which a flat material preview does not need.</summary>
+    protected virtual bool ShowsSceneControls => true;
+
+    protected override bool HasToolbar => true;
+
+    protected override void BuildToolbar(Ui ui)
     {
+        ui.Node().ExpandWidth();
+
+        if (AvailableRenderModes is not { } modes)
+        {
+            return;
+        }
+
+        if (Sidebar.DropdownField(ui, modes.Names, modes.Headers, ref RenderModeIndex, ref RenderModesOpen, 180))
+        {
+            var name = modes.Names[RenderModeIndex];
+            Post(() => SetRenderMode(name));
+        }
+    }
+
+    /// <summary>Adds the sections of the view's own controls above the render and display ones.</summary>
+    protected virtual void BuildSceneSidebar(Ui ui)
+    {
+    }
+
+    protected sealed override void BuildSidebar(Ui ui)
+    {
+        BuildSceneSidebar(ui);
+
+        if (ShowsSceneControls)
+        {
+            using (Sidebar.Section(ui, "RENDER"))
+            {
+                if (Sidebar.Checkbox(ui, "Show Wireframe", ref Wireframe))
+                {
+                    var wireframe = Wireframe;
+                    Post(() => Renderer.IsWireframe = wireframe);
+                }
+            }
+        }
+
+        using (Sidebar.Section(ui, "DISPLAY"))
+        {
+            if (Sidebar.Checkbox(ui, "Light Background", ref LightBackground))
+            {
+                var light = LightBackground;
+                Post(() => Renderer.BaseBackground!.SetLightBackground(light));
+            }
+
+            if (Sidebar.Checkbox(ui, "Solid Background", ref SolidBackground))
+            {
+                var solid = SolidBackground;
+                Post(() => Renderer.BaseBackground!.SetSolidBackground(solid));
+            }
+
+            if (ShowsSceneControls && Sidebar.Checkbox(ui, "Show Grid", ref ShowGrid))
+            {
+                var grid = ShowGrid;
+                Post(() => ToolsPass!.ShowGrid = grid);
+            }
+        }
+    }
+
+    /// <summary>Runs <paramref name="action"/> on the render thread before its next frame, for changes from the sidebar.</summary>
+    protected void Post(Action action)
+    {
+        Pending.Enqueue(action);
+        Invalidate();
+    }
+
+    private void SetRenderMode(string name)
+    {
+        Renderer.Settings.RenderMode = RenderModes.GetShaderId(name);
+        Renderer.Postprocess.Enabled = Renderer.Settings.RenderMode == 0;
+        Renderer.Settings.EnableCompaction = name != "Meshlets";
+    }
+
+    /// <summary>The render modes some node of the scene supports, under the headers that have any.</summary>
+    private RenderModeList CollectRenderModes()
+    {
+        var supported = new HashSet<string>();
+
+        foreach (var node in Scene.AllNodes)
+        {
+            supported.UnionWith(node.GetSupportedRenderModes());
+        }
+
+        var modes = new List<RenderModes.RenderMode>();
+        var all = RenderModes.Items;
+
+        for (var i = 0; i < all.Count; i++)
+        {
+            var mode = all[i];
+
+            if (i > 0)
+            {
+                if (mode.IsHeader)
+                {
+                    if (modes[^1].IsHeader)
+                    {
+                        modes.RemoveAt(modes.Count - 1);
+                    }
+                }
+                else if (!supported.Contains(mode.Name))
+                {
+                    continue;
+                }
+            }
+
+            modes.Add(mode);
+        }
+
+        if (modes.Count > 1 && modes[^1].IsHeader)
+        {
+            modes.RemoveAt(modes.Count - 1);
+        }
+
+        return new RenderModeList([.. modes.Select(static mode => mode.Name)], [.. modes.Select(static mode => mode.IsHeader)]);
     }
 
     protected override void HandleInput(Ui ui, Node node)
@@ -144,12 +288,18 @@ internal abstract class SceneView : RenderView
 
         Renderer = new Renderer(Context);
         Input = new UserInput(Renderer);
+        EntityVisuals = new HammerEntityVisuals(FileLoader, NullLogger.Instance);
+        Renderer.EntitySystem.ToolVisuals = EntityVisuals;
+        Renderer.Settings.DrawFilter = Tools;
         Text = new TextRenderer(Context, Renderer.Camera);
         Text.Load();
         Renderer.Postprocess.Load(Samples);
 
         SceneFramebuffer = Framebuffer.Prepare("SceneFramebuffer", 4, 4, Samples, ImageFormat.RGBA16161616F, ImageFormat.D32FS8);
         SceneFramebuffer.Initialize();
+
+        SelectionVisuals = new SelectionVisuals(Selection, EntityVisuals, Tools, Context);
+        ToolsPass = new ToolsPass(Context, SceneFramebuffer) { ShowGrid = ShowsSceneControls };
 
         Renderer.Initialize();
         Renderer.MainFramebuffer = SceneFramebuffer;
@@ -173,6 +323,8 @@ internal abstract class SceneView : RenderView
         Input.SetMoveSpeedRange(SceneBounds().Size.MaxComponent());
         Renderer.Camera.CopyFrom(Input.Camera);
         Context.ShaderLoader.LinkLoadedShaders();
+        AvailableRenderModes = CollectRenderModes();
+        Thread.WakeUi();
 
         Thread.Log("scene loaded", start);
         LastFrame = Stopwatch.GetTimestamp();
@@ -206,6 +358,11 @@ internal abstract class SceneView : RenderView
         var frameTime = MathF.Min((float)Stopwatch.GetElapsedTime(LastFrame, now).TotalSeconds, 0.1f);
         LastFrame = now;
 
+        while (Pending.TryDequeue(out var action))
+        {
+            action();
+        }
+
         var input = Input!;
         var camera = Renderer.Camera;
 
@@ -223,18 +380,31 @@ internal abstract class SceneView : RenderView
 
         input.Tick(frameTime, RenderKeys, RenderMouseDelta, camera);
 
-        Renderer.Update(new Scene.UpdateContext
+        var updateContext = new Scene.UpdateContext
         {
             Camera = camera,
             TextRenderer = Text!,
             Timestep = frameTime,
-        });
+        };
+
+        Renderer.Update(updateContext);
 
         input.LateUpdate(camera);
 
+        var toolsPass = ToolsPass!;
+        Renderer.ForceResolveSceneDepth = toolsPass.ShowGrid || !Selection.IsEmpty;
+        SelectionVisuals!.Update(new Scene.RenderContext
+        {
+            Camera = camera,
+            Framebuffer = SceneFramebuffer!,
+            Textures = Renderer.Textures,
+            Scene = Scene,
+        }, updateContext);
+
         GraphicsContext.RenderState.SetViewport(0, 0, target.Width, target.Height);
         Renderer.Render(SceneFramebuffer!);
-        Renderer.PostprocessRender(SceneFramebuffer!, target);
+        toolsPass.Render(Renderer, SelectionVisuals, OverlayShapes, Text!);
+        toolsPass.Present(target);
         Text!.Render(camera);
 
         // The UI context composites the target next, with its own state
@@ -243,6 +413,9 @@ internal abstract class SceneView : RenderView
 
     protected override void Unload()
     {
+        OverlayShapes.Delete();
+        SelectionVisuals?.Delete();
+        ToolsPass?.Dispose();
         Context?.Dispose();
         SceneFramebuffer?.Delete();
         Graphics?.End();

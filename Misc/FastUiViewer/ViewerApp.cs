@@ -26,6 +26,7 @@ internal sealed class ViewerApp : UiApp
     private const string MaximizeSvg = """<svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" stroke="white" fill="none"/></svg>""";
     private const string RestoreSvg = """<svg viewBox="0 0 10 10"><rect x="0.5" y="2.5" width="7" height="7" stroke="white" fill="none"/><path d="M2.5 2.5V0.5H9.5V7.5H7.5" stroke="white" fill="none"/></svg>""";
     private const string ChevronRightSvg = """<svg viewBox="0 0 10 10"><path d="M3.5 1.5L7 5L3.5 8.5" stroke="white" stroke-width="1.2" fill="none"/></svg>""";
+    private const string CheckSvg = """<svg viewBox="0 0 12 12"><path d="M2.5 6.2L5 8.6L9.5 3.6" stroke="white" stroke-width="1.6" fill="none"/></svg>""";
     private const string ChevronDownSvg = """<svg viewBox="0 0 10 10"><path d="M1.5 3.5L5 7L8.5 3.5" stroke="white" stroke-width="1.2" fill="none"/></svg>""";
     private const string CloseSvg = """<svg viewBox="0 0 10 10"><path d="M0 0L10 10M10 0L0 10" stroke="white"/></svg>""";
 
@@ -140,6 +141,7 @@ internal sealed class ViewerApp : UiApp
         Icons.Register("CaptionClose", CloseSvg);
         Icons.Register("ChevronRight", ChevronRightSvg);
         Icons.Register("ChevronDown", ChevronDownSvg);
+        Icons.Register("Check", CheckSvg);
     }
 
     public override void Build(Ui ui)

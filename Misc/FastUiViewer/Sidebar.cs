@@ -101,9 +101,20 @@ internal static class Sidebar
     public static bool Dropdown(Ui ui, string label, ReadOnlySpan<string> options, ref int selected, ref bool open)
     {
         Label(ui, label);
+        return DropdownField(ui, options, default, ref selected, ref open, Size.Expand());
+    }
+
+    /// <summary>
+    /// A box showing the selected option that opens the options in a list over everything, scrolling when long;
+    /// options flagged in <paramref name="headers"/> are captions that cannot be picked.
+    /// </summary>
+    public static bool DropdownField(Ui ui, ReadOnlySpan<string> options, ReadOnlySpan<bool> headers, ref int selected, ref bool open, Size width)
+    {
+        const float MaxListHeight = 420;
+
         ui.SetFont(BodyFont);
 
-        var field = ui.Node().ExpandWidth().Height(ControlHeight).PaddingX(8).AlignContentY(0.5f).Background(Theme.AppSoft, 4);
+        var field = ui.Node().Width(width).Height(ControlHeight).PaddingX(8).AlignContentY(0.5f).Background(Theme.AppSoft, 4);
         field.Border(open ? Theme.Accent : Theme.Border, 1, 4);
 
         if (field.OnClick())
@@ -113,7 +124,7 @@ internal static class Sidebar
 
         using (field.Enter())
         {
-            ui.Text(options[selected]).ExpandWidth().TextColor(Theme.Contrast);
+            ui.Text(options.Length > 0 ? options[selected] : string.Empty).ExpandWidth().TextColor(Theme.Contrast);
             ui.Node(10, 10).Image(Icons.Get("ChevronDown", (int)ui.Px(10)), Theme.ContrastSoft);
         }
 
@@ -123,15 +134,34 @@ internal static class Sidebar
         }
 
         var rect = field.Rect;
-        var list = ui.Overlay(new Vector2(rect.X, rect.Bottom + ui.Px(2))).Width(rect.Width / ui.Scale).FlowDir(Axis.Y).Padding(3)
-            .Background(Theme.AppMiddle, 4).Border(Theme.Border, 1, 4).Shadow(0x80000000, 12, 4, 4);
+        var listHeight = MathF.Min(MaxListHeight, (options.Length * ControlHeight) + 6);
+        var top = rect.Bottom + ui.Px(2);
+
+        // Open upwards when the list would run past the bottom of the window
+        if (top + ui.Px(listHeight) > ui.WindowHeight)
+        {
+            top = Math.Max(0, rect.Y - ui.Px(2) - ui.Px(listHeight));
+        }
+
+        var list = ui.Overlay(new Vector2(rect.X, top)).Width(Math.Max(rect.Width / ui.Scale, 160)).Height(listHeight).FlowDir(Axis.Y).Padding(3)
+            .ScrollY().Clip().Background(Theme.AppMiddle, 4).Border(Theme.Border, 1, 4).Shadow(0x80000000, 12, 4, 4);
         var changed = false;
 
         using (list.Enter())
         {
             for (var i = 0; i < options.Length; i++)
             {
+                using var id = ui.PushId(i);
+                var isHeader = i < headers.Length && headers[i];
                 var option = ui.Node().ExpandWidth().Height(ControlHeight).PaddingX(6).AlignContentY(0.5f);
+
+                if (isHeader)
+                {
+                    using var header = option.Enter();
+                    ui.SetFont(SmallFont);
+                    ui.Text(options[i]).TextColor(Theme.ContrastSoft);
+                    continue;
+                }
 
                 if (i == selected)
                 {
@@ -160,6 +190,36 @@ internal static class Sidebar
             open = false;
         }
 
+        return changed;
+    }
+
+    /// <summary>A checkbox with its label to the right; returns true when it was toggled.</summary>
+    public static bool Checkbox(Ui ui, string label, ref bool value)
+    {
+        var row = ui.Node().ExpandWidth().Height(22).Gap(8).AlignContentY(0.5f);
+        var changed = row.OnClick();
+
+        if (changed)
+        {
+            value = !value;
+        }
+
+        using var scope = row.Enter();
+        var box = ui.Node(16, 16).AlignContent(0.5f);
+
+        if (value)
+        {
+            box.Background(Theme.Accent, 3);
+            using var check = box.Enter();
+            ui.Node(12, 12).Image(Icons.Get("Check", (int)ui.Px(12)), Theme.Contrast);
+        }
+        else
+        {
+            box.Background(Theme.AppSoft, 3).Border(row.OnHover() ? Theme.ContrastSoft : Theme.Border, 1, 3);
+        }
+
+        ui.SetFont(BodyFont);
+        ui.Text(label).TextColor(Theme.Contrast);
         return changed;
     }
 
