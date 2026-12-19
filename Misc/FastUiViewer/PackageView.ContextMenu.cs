@@ -9,6 +9,7 @@ internal sealed partial class PackageView
     [
         new("Open"),
         new("Open without viewer"),
+        new("Open with default app"),
         MenuItem.Separator,
         new("Export as is"),
         new("Decompile & export"),
@@ -42,6 +43,9 @@ internal sealed partial class PackageView
 
     /// <summary>Called to open a file showing only its blocks and text.</summary>
     public Action<PackageEntry>? OpenEntryWithoutViewer { get; init; }
+
+    /// <summary>Called to open a file in the app the system associates with its extension.</summary>
+    public Action<PackageEntry>? OpenEntryWithDefaultApp { get; init; }
 
     /// <summary>Called to show the asset info of a file.</summary>
     public Action<PackageEntry>? ShowAssetInfo { get; init; }
@@ -79,28 +83,31 @@ internal sealed partial class PackageView
             case 1:
                 OpenEntryWithoutViewer?.Invoke(entry!);
                 break;
-            case 3:
-                ExportEntry?.Invoke(entry!, false);
+            case 2:
+                OpenEntryWithDefaultApp?.Invoke(entry!);
                 break;
             case 4:
+                ExportEntry?.Invoke(entry!, false);
+                break;
+            case 5:
                 ExportEntry?.Invoke(entry!, true);
                 break;
-            case 6:
+            case 7:
                 ShowAssetInfo?.Invoke(entry!);
                 break;
-            case 7:
+            case 8:
                 ShowPackageMetadata?.Invoke();
                 break;
-            case 8:
+            case 9:
                 VerifyPackage?.Invoke();
                 break;
-            case 10:
+            case 11:
                 BookmarkEntry?.Invoke(entry!);
                 break;
-            case 11:
+            case 12:
                 ui.Window.SetClipboard(entry!.GetFileName());
                 break;
-            case 12:
+            case 13:
                 ui.Window.SetClipboard(entry!.GetFullPath());
                 break;
         }

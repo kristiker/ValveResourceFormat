@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using SkiaSharp;
 using ValvePak;
@@ -396,6 +398,24 @@ internal sealed class ViewerApp : UiApp
             PendingConsoleLines.Enqueue(line);
             Wake();
         });
+    }
+
+    /// <summary>Writes a file to the temp folder and opens it with the app the system associates with it.</summary>
+    private void OpenWithDefaultApp(PackageTree package, PackageEntry entry)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"Source 2 Viewer - {Path.GetFileName(package.Path)} - {entry.GetFileName()}");
+
+        try
+        {
+            package.Package!.ReadEntry(entry, out var output, validateCrc: entry.CRC32 > 0);
+            File.WriteAllBytes(path, output);
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or Win32Exception)
+        {
+            ConsoleLines.Add($"Failed to open {entry.GetFullPath()}: {e.Message}");
+            SelectedTab = 0;
+        }
     }
 
     private void ShowOpenDialog(Ui ui)
@@ -984,6 +1004,7 @@ internal sealed class ViewerApp : UiApp
             OpenEntry = entry => OpenEntry(package, entry),
             ExportEntry = (entry, decompile) => ExportEntry(package, entry, decompile),
             OpenEntryWithoutViewer = entry => OpenEntry(package, entry, withViewer: false),
+            OpenEntryWithDefaultApp = entry => OpenWithDefaultApp(package, entry),
             ShowAssetInfo = entry => ShowText(entry.GetFileName() + " info", "Info", () => AssetInfo.Describe(package.Path, entry)),
             VerifyPackage = () => ShowText(Path.GetFileName(package.Path) + " verify", "VPKMetadata", () => AssetInfo.VerifyPackage(package.Package!)),
             BookmarkEntry = entry =>
