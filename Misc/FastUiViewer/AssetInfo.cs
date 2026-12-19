@@ -190,6 +190,85 @@ internal static class AssetInfo
         }
     }
 
+    /// <summary>
+    /// The searchable user data of the tools asset info: values by key per file path, and the filter keys with up to
+    /// 100 of their values each.
+    /// </summary>
+    public sealed record SearchData(Dictionary<string, Dictionary<string, string>> Files, string[] Keys, Dictionary<string, string[]> Values)
+    {
+        /// <summary>Whether <paramref name="entry"/> has <paramref name="key"/>, equal to <paramref name="value"/> unless null.</summary>
+        public bool Matches(PackageEntry entry, string key, string? value)
+        {
+            var filePath = entry.GetFullPath();
+
+            // The tools asset info lists source paths, without the compiled suffix
+            if (!Files.TryGetValue(filePath, out var data)
+                && (!filePath.EndsWith(GameFileLoader.CompiledFileSuffix, StringComparison.Ordinal)
+                    || !Files.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(filePath.AsSpan(0, filePath.Length - GameFileLoader.CompiledFileSuffix.Length), out data)))
+            {
+                return false;
+            }
+
+            return data.TryGetValue(key, out var found) && (value == null || found == value);
+        }
+    }
+
+    /// <summary>Builds the search data of the tools asset info next to the package, or returns null when there is none.</summary>
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(ToolsInfo.File))]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The serialized file type and its nested types are kept by DynamicDependency")]
+    public static SearchData? LoadSearchData(string packagePath)
+    {
+        var toolsInfo = ToolsInfos.GetOrAdd(packagePath, static path => new Lazy<ToolsInfo?>(() => LoadToolsInfo(path))).Value;
+
+        if (toolsInfo == null)
+        {
+            return null;
+        }
+
+        var files = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        var values = new Dictionary<string, SortedSet<string>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (filePath, file) in toolsInfo.Files)
+        {
+            if (file.SearchableUserData.Count == 0)
+            {
+                continue;
+            }
+
+            var data = new Dictionary<string, string>(file.SearchableUserData.Count, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var (key, value) in file.SearchableUserData)
+            {
+                var text = Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
+                data[key] = text;
+
+                if (!values.TryGetValue(key, out var seen))
+                {
+                    seen = new SortedSet<string>(NumericComparer);
+                    values[key] = seen;
+                }
+
+                if (seen.Count < 100)
+                {
+                    seen.Add(text);
+                }
+            }
+
+            files[filePath] = data;
+        }
+
+        if (values.Count == 0)
+        {
+            return null;
+        }
+
+        var keys = values.Keys.Order(NumericComparer).ToArray();
+        return new SearchData(files, keys, values.ToDictionary(static pair => pair.Key, static pair => pair.Value.ToArray(), StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Orders text with numbers by their value, ignoring case.</summary>
+    public static readonly StringComparer NumericComparer = StringComparer.Create(CultureInfo.InvariantCulture, CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
+
     private static ToolsInfo? LoadToolsInfo(string packagePath)
     {
         var folder = Path.GetDirectoryName(packagePath);

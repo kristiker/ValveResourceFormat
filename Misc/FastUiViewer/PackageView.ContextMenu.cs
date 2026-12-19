@@ -24,6 +24,7 @@ internal sealed partial class PackageView
         Bookmark,
         CopyName,
         CopyPath,
+        CopyUrl,
         SearchInFolder,
         CreateFolder,
         AddFolder,
@@ -121,6 +122,7 @@ internal sealed partial class PackageView
         AddMenuItem("Add to bookmarks", MenuCommand.Bookmark);
         AddMenuItem("Copy name", MenuCommand.CopyName);
         AddMenuItem("Copy path", MenuCommand.CopyPath);
+        AddMenuItem("Copy URL", MenuCommand.CopyUrl);
         OpenContextMenu(ui);
     }
 
@@ -162,6 +164,7 @@ internal sealed partial class PackageView
         AddMenuSeparator();
         AddMenuItem("Copy name", MenuCommand.CopyName);
         AddMenuItem("Copy path", MenuCommand.CopyPath);
+        AddMenuItem("Copy URL", MenuCommand.CopyUrl);
         OpenContextMenu(ui);
     }
 
@@ -261,6 +264,10 @@ internal sealed partial class PackageView
             case MenuCommand.CopyPath:
                 var path = entry?.GetFullPath() ?? folder!.FullPath;
                 ui.Window.SetClipboard(path);
+                break;
+            case MenuCommand.CopyUrl:
+                var innerPath = entry?.GetFullPath() ?? folder!.FullPath;
+                ui.Window.SetClipboard(Tree.GetLink(innerPath.Length == 0 ? null : innerPath));
                 break;
             case MenuCommand.SearchInFolder:
                 SelectFolder(folder!);

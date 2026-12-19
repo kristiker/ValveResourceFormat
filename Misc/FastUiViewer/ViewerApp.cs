@@ -143,6 +143,7 @@ internal sealed class ViewerApp : UiApp
         new("Close all tabs to left"),
         MenuItem.Separator,
         new("Copy path"),
+        new("Copy URL"),
     ];
 
     // Files from a package can be exported, and scenes with sound muted
@@ -437,6 +438,9 @@ internal sealed class ViewerApp : UiApp
             case "Copy path":
                 ui.Window.SetClipboard(TabPath(tab));
                 break;
+            case "Copy URL":
+                ui.Window.SetClipboard(TabUrl(tab));
+                break;
             case "Export as is":
                 ExportEntry(tab.Owner!, tab.File!.Entry!, false);
                 break;
@@ -728,6 +732,17 @@ internal sealed class ViewerApp : UiApp
 
     /// <summary>Path of the package or file a tab shows, empty for the console.</summary>
     private static string TabPath(Tab tab) => tab.Package?.Path ?? tab.File?.Path ?? string.Empty;
+
+    /// <summary>The vpk: link to a file opened from a package, otherwise the tab's path made portable.</summary>
+    private static string TabUrl(Tab tab)
+    {
+        if (tab.Owner is { } owner && tab.File?.Entry is { } entry)
+        {
+            return owner.GetLink(entry.GetFullPath());
+        }
+
+        return PackageTree.GetDisplayPath(TabPath(tab));
+    }
 
     /// <summary>Closes tabs from <paramref name="start"/> up to but not including <paramref name="end"/>.</summary>
     private void CloseTabs(int start, int end)

@@ -25,6 +25,25 @@ internal sealed partial class PackageView
     private bool OnlyInFolder;
     private string? FindError;
 
+    private string[] ExtensionOptions = [AnyExtension];
+    private int ExtensionIndex;
+    private bool ExtensionOpen;
+
+    // Asset info filter, loaded on a thread the first time the find bar opens
+    private volatile AssetInfo.SearchData? FilterData;
+    private volatile bool FilterDataLoaded;
+    private bool FilterDataRequested;
+    private string[] FilterKeyOptions = [AnyAssetInfo];
+    private int FilterKeyIndex;
+    private bool FilterKeyOpen;
+    private string[] FilterValueOptions = [AnyValue];
+    private int FilterValueIndex;
+    private bool FilterValueOpen;
+
+    private const string AnyExtension = "Any extension";
+    private const string AnyAssetInfo = "Any asset info";
+    private const string AnyValue = "Any value";
+
     private volatile SearchResult? PendingResult;
     private CancellationTokenSource? SearchCancel;
     private int SearchProgress;
@@ -46,6 +65,29 @@ internal sealed partial class PackageView
         FindOpen = true;
         FocusFind = true;
         ClosePreview();
+
+        var selected = ExtensionOptions[ExtensionIndex];
+        ExtensionOptions = [AnyExtension, .. Tree.Package!.Entries?.Keys.Order(AssetInfo.NumericComparer) ?? Enumerable.Empty<string>()];
+        ExtensionIndex = Math.Max(0, Array.IndexOf(ExtensionOptions, selected));
+
+        if (FilterDataRequested)
+        {
+            return;
+        }
+
+        FilterDataRequested = true;
+        var path = Tree.Path;
+        var thread = new Thread(() =>
+        {
+            FilterData = AssetInfo.LoadSearchData(path);
+            FilterDataLoaded = true;
+            Wake?.Invoke();
+        })
+        {
+            IsBackground = true,
+            Name = "AssetSearchData",
+        };
+        thread.Start();
     }
 
     /// <summary>Opens the find bar and searches file names for <paramref name="text"/>.</summary>
@@ -127,6 +169,8 @@ internal sealed partial class PackageView
             Sidebar.Checkbox(ui, "Only in this folder", ref OnlyInFolder);
         }
 
+        BuildFilters(ui);
+
         if (Searching)
         {
             ui.Text(string.Create(CultureInfo.InvariantCulture, $"Searching {Volatile.Read(ref SearchProgress):N0} of {SearchTotal:N0} files\u2026")).TextColor(Theme.ContrastSoft);
@@ -143,6 +187,40 @@ internal sealed partial class PackageView
         }
     }
 
+    private void BuildFilters(Ui ui)
+    {
+        using var row = ui.Node().ExpandWidth().Gap(6).AlignContentY(0.5f).Enter();
+        Sidebar.DropdownField(ui, ExtensionOptions, default, ref ExtensionIndex, ref ExtensionOpen, 200);
+
+        if (!FilterDataLoaded)
+        {
+            ui.SetFont(Sidebar.SmallFont);
+            ui.Text("Loading asset info\u2026").TextColor(Theme.ContrastSoft);
+            return;
+        }
+
+        if (FilterData is not { } data)
+        {
+            return;
+        }
+
+        if (FilterKeyOptions.Length == 1)
+        {
+            FilterKeyOptions = [AnyAssetInfo, .. data.Keys];
+        }
+
+        if (Sidebar.DropdownField(ui, FilterKeyOptions, default, ref FilterKeyIndex, ref FilterKeyOpen, 220))
+        {
+            FilterValueIndex = 0;
+            FilterValueOptions = FilterKeyIndex == 0 ? [AnyValue] : [AnyValue, .. data.Values[FilterKeyOptions[FilterKeyIndex]]];
+        }
+
+        if (FilterKeyIndex > 0)
+        {
+            Sidebar.DropdownField(ui, FilterValueOptions, default, ref FilterValueIndex, ref FilterValueOpen, 220);
+        }
+    }
+
     private void StartSearch()
     {
         var query = new PackageSearchQuery(FindText, (PackageSearchType)FindType, MatchCase, WholeWord, UseRegex, AllWords);
@@ -154,8 +232,41 @@ internal sealed partial class PackageView
         }
 
         var folder = OnlyInFolder && SelectedFolder.Parent != null ? SelectedFolder : null;
-        var candidates = new List<PackageEntry>();
-        CollectFiles(folder ?? Tree.Root, candidates);
+        var extension = ExtensionIndex > 0 ? ExtensionOptions[ExtensionIndex] : null;
+        var filterKey = FilterKeyIndex > 0 && FilterData != null ? FilterKeyOptions[FilterKeyIndex] : null;
+        var filterValue = FilterValueIndex > 0 ? FilterValueOptions[FilterValueIndex] : null;
+
+        // An empty search lists all files only when something narrows them down
+        if (query.Text.Length == 0 && folder == null && extension == null && filterKey == null)
+        {
+            return;
+        }
+
+        var all = new List<PackageEntry>();
+        CollectFiles(folder ?? Tree.Root, all);
+        var candidates = new List<PackageEntry>(all.Count);
+
+        foreach (var entry in all)
+        {
+            if ((extension == null || entry.TypeName == extension) && (filterKey == null || FilterData!.Matches(entry, filterKey, filterValue)))
+            {
+                candidates.Add(entry);
+            }
+        }
+
+        var filters = new StringBuilder();
+
+        if (extension != null)
+        {
+            filters.Append(", ").Append(extension);
+        }
+
+        if (filterKey != null)
+        {
+            filters.Append(", ").Append(filterKey).Append(" = ").Append(filterValue ?? "any");
+        }
+
+        var filterText = filters.ToString();
 
         ClosePreview();
         SearchCancel?.Dispose();
@@ -167,7 +278,7 @@ internal sealed partial class PackageView
         var token = SearchCancel.Token;
         var package = Tree.Package!;
         var progress = new Progress(this);
-        var thread = new Thread(() => RunSearch(package, candidates, query, folder, progress, token))
+        var thread = new Thread(() => RunSearch(package, candidates, query, folder, filterText, progress, token))
         {
             IsBackground = true,
             Name = "PackageSearch",
@@ -175,7 +286,7 @@ internal sealed partial class PackageView
         thread.Start();
     }
 
-    private void RunSearch(Package package, List<PackageEntry> candidates, PackageSearchQuery query, PackageFolder? folder, Progress progress, CancellationToken token)
+    private void RunSearch(Package package, List<PackageEntry> candidates, PackageSearchQuery query, PackageFolder? folder, string filterText, Progress progress, CancellationToken token)
     {
         var (matches, notSearched) = PackageSearch.Find(package, candidates, query, progress, token);
         matches.Sort(static (a, b) => string.Compare(a.GetFullPath(), b.GetFullPath(), StringComparison.OrdinalIgnoreCase));
@@ -189,12 +300,21 @@ internal sealed partial class PackageView
         }
 
         var summary = new StringBuilder();
-        summary.Append(SearchTypeNames[(int)query.Type]).Append(" \"").Append(query.Text).Append('"');
+        if (query.Text.Length > 0)
+        {
+            summary.Append(SearchTypeNames[(int)query.Type]).Append(" \"").Append(query.Text).Append('"');
+        }
+        else
+        {
+            summary.Append("All files");
+        }
 
         if (folder != null)
         {
             summary.Append(" in ").Append(folder.FullPath);
         }
+
+        summary.Append(filterText);
 
         summary.Append(CultureInfo.InvariantCulture, $": {matches.Count:N0} found");
 

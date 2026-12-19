@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using ValvePak;
+using ValveResourceFormat.IO;
 
 namespace FastUi;
 
@@ -176,6 +177,17 @@ internal sealed class PackageTree
 
     /// <summary>Full path of the package file, or only a file name for a new package that was never saved.</summary>
     public string Path { get; }
+
+    /// <summary>The vpk: link to the package, or to a file or folder inside it when <paramref name="innerPath"/> is set.</summary>
+    public string GetLink(string? innerPath)
+    {
+        var link = VpkLink.Create([GetDisplayPath(Path)]);
+        return innerPath == null ? link : link + ":" + VpkLink.EscapePath(innerPath);
+    }
+
+    /// <summary>A path on disk as a portable steam: path when it is inside an installed Steam app.</summary>
+    public static string GetDisplayPath(string path)
+        => System.IO.Path.IsPathRooted(path) ? GameFolderLocator.GetSteamAppPath(path) ?? path : path;
 
     /// <summary>File a package was read from, which its file name leaves the extension and _dir suffix off.</summary>
     public static string FilePath(Package package) => package.FileName + (package.IsDirVPK ? "_dir.vpk" : ".vpk");
