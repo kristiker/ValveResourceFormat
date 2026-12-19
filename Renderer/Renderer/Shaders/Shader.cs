@@ -268,6 +268,7 @@ namespace ValveResourceFormat.Renderer.Shaders
             {
                 IsLoaded = true;
 
+                GLEnvironment.WaitForProgramLink(Program);
                 GL.GetProgram(Program, GetProgramParameterName.LinkStatus, out var linkStatus);
                 IsValid = linkStatus == 1;
                 FailureLog = IsValid ? null : GetFailureLog();
