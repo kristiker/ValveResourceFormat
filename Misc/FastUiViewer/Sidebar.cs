@@ -315,7 +315,7 @@ internal static class Sidebar
     /// <summary>Starts a row of buttons sharing its width, for two or three short labels.</summary>
     public static NodeScope ButtonRow(Ui ui) => ui.Node().ExpandWidth().Gap(6).Enter();
 
-    private static void Label(Ui ui, string text)
+    public static void Label(Ui ui, string text)
     {
         ui.SetFont(SmallFont);
         ui.Text(text).TextColor(Theme.ContrastSoft);

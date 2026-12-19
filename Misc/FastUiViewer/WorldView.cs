@@ -8,6 +8,7 @@ using ValveResourceFormat.Renderer.Editor.Entities;
 using ValveResourceFormat.Renderer.Input;
 using ValveResourceFormat.Renderer.World;
 using ValveResourceFormat.ResourceTypes;
+using ValveResourceFormat.Utils;
 
 namespace FastUi;
 
@@ -56,6 +57,14 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
     private volatile SimulationState Simulation;
     private bool ShowToolsBeforePlay;
     private float Exposure;
+
+    // Saved camera names, read again after a change
+    private volatile string[]? SavedCameras;
+    private int SavedCamera;
+    private bool SavedCameraOpen;
+
+    // getpos text from the render thread, put on the clipboard by the UI thread
+    private volatile string? PendingClipboard;
     private volatile string ExposureText = string.Empty;
 
     protected override bool HasOcclusionDebug => true;
@@ -242,16 +251,7 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
             return;
         }
 
-        if (choices.Cameras.Length > 1)
-        {
-            using var section = Sidebar.Section(ui, "CAMERA");
-
-            if (Sidebar.Dropdown(ui, "Map Camera", choices.Cameras, ref Camera, ref CameraOpen) && Camera > 0)
-            {
-                var matrix = World!.CameraMatrices[Camera - 1];
-                Post(() => SetCamera(matrix));
-            }
-        }
+        BuildCamera(ui, choices);
 
         using (Sidebar.Section(ui, "WORLD"))
         {
@@ -271,6 +271,129 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
         }
 
         BuildLayers(ui, "WORLD LAYERS");
+    }
+
+    private void BuildCamera(Ui ui, Choices choices)
+    {
+        if (PendingClipboard is { } text)
+        {
+            PendingClipboard = null;
+            ui.Window.SetClipboard(text);
+        }
+
+        using var section = Sidebar.Section(ui, "CAMERA");
+
+        SavedCameras ??= AppSettings.SavedCameraNames;
+
+        if (SavedCameras.Length > 0)
+        {
+            SavedCamera = Math.Min(SavedCamera, SavedCameras.Length - 1);
+            Sidebar.Dropdown(ui, "Saved Cameras", SavedCameras, ref SavedCamera, ref SavedCameraOpen);
+        }
+
+        using (Sidebar.ButtonRow(ui))
+        {
+            if (Sidebar.Button(ui, "Save"))
+            {
+                Post(SaveCamera);
+            }
+
+            if (SavedCameras.Length > 0 && Sidebar.Button(ui, "Delete"))
+            {
+                AppSettings.DeleteCamera(SavedCameras[SavedCamera]);
+                SavedCameras = null;
+            }
+
+            if (SavedCameras is { Length: > 0 } && Sidebar.Button(ui, "Restore") && AppSettings.GetCamera(SavedCameras[SavedCamera]) is { } values)
+            {
+                Post(() => RestoreCamera(values));
+            }
+        }
+
+        Sidebar.Label(ui, "Clipboard");
+
+        using (Sidebar.ButtonRow(ui))
+        {
+            if (Sidebar.Button(ui, "setpos") && ui.Window.GetClipboard() is { } clipboard)
+            {
+                Post(() => SetPositionFromText(clipboard));
+            }
+
+            if (Sidebar.Button(ui, "getpos"))
+            {
+                Post(CopyPosition);
+            }
+        }
+
+        if (choices.Cameras.Length > 1 && Sidebar.Dropdown(ui, "Map Camera", choices.Cameras, ref Camera, ref CameraOpen) && Camera > 0)
+        {
+            var matrix = World!.CameraMatrices[Camera - 1];
+            Post(() => SetCamera(matrix));
+        }
+    }
+
+    private void SaveCamera()
+    {
+        var camera = Renderer.Camera;
+
+        // Saved pitch is positive upwards, as Source 2 Viewer stores it
+        AppSettings.SaveCamera(camera.Location, -camera.Pitch, camera.Yaw);
+        SavedCameras = null;
+        Thread.WakeUi();
+    }
+
+    private void RestoreCamera(float[] values)
+    {
+        PlayerInput.SaveCameraForTransition();
+        PlayerInput.Camera.SetLocationPitchYaw(new Vector3(values[0], values[1], values[2]), -values[3], values[4]);
+    }
+
+    private void CopyPosition()
+    {
+        var location = Renderer.Camera.Location;
+        var angles = Renderer.Camera.GetQAngle();
+        PendingClipboard = string.Create(CultureInfo.InvariantCulture, $"setpos {location.X:F6} {location.Y:F6} {location.Z:F6}; setang {angles.X:F6} {angles.Y:F6} {angles.Z:F6}");
+        Thread.WakeUi();
+    }
+
+    /// <summary>Moves the camera to the position and angles of console setpos and setang commands.</summary>
+    private void SetPositionFromText(string text)
+    {
+        Span<float> position = stackalloc float[3];
+        Span<float> angles = stackalloc float[2];
+
+        if (ReadCommand(text, "setpos", position) < 3)
+        {
+            Console.WriteLine("WorldView [Error]: Failed to find setpos in clipboard text.");
+            return;
+        }
+
+        ReadCommand(text, "setang", angles);
+
+        PlayerInput.SaveCameraForTransition(exitWalkMode: false);
+        PlayerInput.Camera.SetLocation(new Vector3(position[0], position[1], position[2]));
+        PlayerInput.Camera.SetFromQAngle(new Vector3(angles[0], angles[1], 0));
+    }
+
+    /// <summary>Reads the numbers after a console command or its _exact variant; returns how many were read.</summary>
+    private static int ReadCommand(string text, string command, Span<float> values)
+    {
+        var start = text.IndexOf(command, StringComparison.Ordinal);
+
+        if (start < 0)
+        {
+            values.Clear();
+            return 0;
+        }
+
+        var arguments = text.AsSpan(start + command.Length);
+
+        if (arguments.StartsWith("_exact", StringComparison.Ordinal))
+        {
+            arguments = arguments["_exact".Length..];
+        }
+
+        return ValueParsing.ParseFloatArray(arguments, values);
     }
 
     private void BuildExposure(Ui ui)

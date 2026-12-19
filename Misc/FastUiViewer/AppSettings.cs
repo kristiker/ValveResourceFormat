@@ -32,6 +32,60 @@ internal static class AppSettings
     /// <summary>Most recently opened first.</summary>
     public static IReadOnlyList<string> RecentFiles => Recent;
 
+    /// <summary>Saved camera positions by name: location, pitch positive upwards, and yaw.</summary>
+    private static readonly List<(string Name, float[] Values)> Cameras = [];
+    private static readonly Lock CamerasLock = new();
+
+    /// <summary>Names of the saved cameras, in the order they were saved.</summary>
+    public static string[] SavedCameraNames
+    {
+        get
+        {
+            lock (CamerasLock)
+            {
+                return [.. Cameras.Select(static camera => camera.Name)];
+            }
+        }
+    }
+
+    /// <summary>Saves a camera under a name made from its location, unique among the saved ones.</summary>
+    public static void SaveCamera(Vector3 location, float pitch, float yaw)
+    {
+        var name = string.Create(CultureInfo.InvariantCulture, $"Camera at {location.X:F0} {location.Y:F0} {location.Z:F0}");
+
+        lock (CamerasLock)
+        {
+            var unique = name;
+
+            for (var i = 1; Cameras.Exists(camera => camera.Name == unique); i++)
+            {
+                unique = string.Create(CultureInfo.InvariantCulture, $"{name} (#{i})");
+            }
+
+            Cameras.Add((unique, [location.X, location.Y, location.Z, pitch, yaw]));
+        }
+
+        Save();
+    }
+
+    public static float[]? GetCamera(string name)
+    {
+        lock (CamerasLock)
+        {
+            return Cameras.Find(camera => camera.Name == name).Values;
+        }
+    }
+
+    public static void DeleteCamera(string name)
+    {
+        lock (CamerasLock)
+        {
+            Cameras.RemoveAll(camera => camera.Name == name);
+        }
+
+        Save();
+    }
+
     static AppSettings()
     {
         string[] lines;
@@ -61,6 +115,7 @@ internal static class AppSettings
         switch (key)
         {
             case "recent": Recent.Add(value); break;
+            case "camera": AddCameraLine(value); break;
             case "explorer_on_start": OpenExplorerOnStart = ValueParsing.ParseBool(value, OpenExplorerOnStart); break;
             case "quick_preview": QuickFilePreview = ValueParsing.ParseBool(value, QuickFilePreview); break;
             case "autoplay_sounds": AutoPlaySounds = ValueParsing.ParseBool(value, AutoPlaySounds); break;
@@ -72,6 +127,24 @@ internal static class AppSettings
             case "viewmodel_fov": ViewmodelFieldOfView = Math.Clamp(ValueParsing.ParseFloat(value, ViewmodelFieldOfView), 40, 80); break;
             case "mouse_sensitivity": MouseSensitivity = Math.Clamp(ValueParsing.ParseFloat(value, MouseSensitivity), 0, 8); break;
             case "volume": Volume = Math.Clamp(ValueParsing.ParseFloat(value, Volume), 0, 1); break;
+        }
+    }
+
+    // A camera line is "x y z pitch yaw|name"
+    private static void AddCameraLine(string value)
+    {
+        var separator = value.IndexOf('|', StringComparison.Ordinal);
+
+        if (separator < 0)
+        {
+            return;
+        }
+
+        var values = new float[5];
+
+        if (ValueParsing.ParseVector(value.AsSpan(0, separator), values) == values.Length)
+        {
+            Cameras.Add((value[(separator + 1)..], values));
         }
     }
 
@@ -112,6 +185,14 @@ internal static class AppSettings
         };
 
         lines.AddRange(Recent.Select(static path => "recent=" + path));
+
+        lock (CamerasLock)
+        {
+            foreach (var (name, values) in Cameras)
+            {
+                lines.Add("camera=" + string.Join(' ', values.Select(static value => value.ToString(CultureInfo.InvariantCulture))) + "|" + name);
+            }
+        }
 
         try
         {
