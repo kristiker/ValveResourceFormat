@@ -175,6 +175,11 @@ internal abstract partial class SceneView : RenderView
     {
         BuildSceneSidebar(ui);
 
+        if (DebugInfo is { } debug)
+        {
+            BuildToolsVisibility(ui, debug);
+        }
+
         if (ShowsSceneControls)
         {
             using (Sidebar.Section(ui, "RENDER"))
@@ -206,6 +211,11 @@ internal abstract partial class SceneView : RenderView
                 var grid = ShowGrid;
                 Post(() => ToolsPass!.ShowGrid = grid);
             }
+        }
+
+        if (ShowsSceneControls)
+        {
+            BuildDebug(ui);
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using ValvePak;
 using ValveResourceFormat;
 using ValveResourceFormat.Blocks;
@@ -41,6 +42,10 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
     private volatile Choices? Loaded;
     private int Camera;
     private bool CameraOpen;
+    private float Exposure;
+    private volatile string ExposureText = string.Empty;
+
+    protected override bool HasOcclusionDebug => true;
 
     public override string TabName => resource.ResourceType == ResourceType.Map ? "MAP" : "WORLD";
 
@@ -70,6 +75,9 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
 
         // Showing helpers also decides what a selected entity shows, so it is listed even while nothing needs it
         ListLayers((layer, _) => World.DefaultEnabledLayers.Contains(layer), HammerEntityVisuals.HelpersLayer);
+        ListToolsVisibility();
+        Exposure = Renderer.Postprocess.CurrentExposure / 10;
+        ExposureText = FormatExposure(Renderer.Postprocess.CurrentExposure);
 
         var shown = Toggles.Where(toggle => toggle.Shown(Renderer)).ToArray();
 
@@ -110,6 +118,8 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
 
         using (Sidebar.Section(ui, "WORLD"))
         {
+            BuildExposure(ui);
+
             for (var i = 0; i < choices.Toggles.Length; i++)
             {
                 using var id = ui.PushId(i);
@@ -125,4 +135,24 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
 
         BuildLayers(ui, "WORLD LAYERS");
     }
+
+    private void BuildExposure(Ui ui)
+    {
+        if (!Sidebar.SliderContinuous(ui, "Exposure", ExposureText, ref Exposure))
+        {
+            return;
+        }
+
+        var exposure = Exposure * 10;
+        ExposureText = FormatExposure(exposure);
+
+        // Auto exposure is turned off too, in case it slows things down while debugging
+        Post(() =>
+        {
+            Renderer.Postprocess.CustomExposure = exposure;
+            Renderer.Postprocess.State = Renderer.Postprocess.State with { ExposureSettings = Renderer.Postprocess.State.ExposureSettings with { AutoExposureEnabled = false } };
+        });
+    }
+
+    private static string FormatExposure(float exposure) => exposure.ToString("0.00", CultureInfo.InvariantCulture);
 }

@@ -10,6 +10,10 @@ internal abstract partial class SceneView
 
     private volatile LayerList? Layers;
 
+    // Layers and choices last applied, on the render thread, for reapplying when tools are shown or hidden
+    private WorldLayer[] AppliedLayers = [];
+    private bool[] AppliedEnabled = [];
+
     /// <summary>
     /// Lists the layers the scene's nodes are on, plus <paramref name="extra"/>, and applies which start enabled.
     /// Call at the end of <see cref="LoadScene"/>. Layers that have no nodes yet stay enabled and unlisted.
@@ -45,14 +49,20 @@ internal abstract partial class SceneView
 
     private void ApplyLayers(WorldLayer[] layers, bool[] enabled)
     {
+        AppliedLayers = layers;
+        AppliedEnabled = enabled;
+
         foreach (var scene in Renderer.Scenes)
         {
             for (var i = 0; i < layers.Length; i++)
             {
-                scene.SetLayersEnabled([layers[i]], enabled[i]);
+                var shown = enabled[i] && (Tools.ShowTools || !layers[i].IsToolsOnly);
+                scene.SetLayersEnabled([layers[i]], shown);
             }
         }
     }
+
+    private void ReapplyLayers() => ApplyLayers(AppliedLayers, AppliedEnabled);
 
     /// <summary>Builds the layer checkboxes under <paramref name="title"/>, if the scene has layers.</summary>
     protected void BuildLayers(Ui ui, string title)
