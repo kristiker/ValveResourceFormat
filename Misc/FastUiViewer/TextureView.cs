@@ -11,7 +11,7 @@ using ValveResourceFormat.TextureDecoders;
 namespace FastUi;
 
 /// <summary>Texture viewer decoding on the GPU with the renderer's texture_decode shader, with pan and cursor-anchored zoom.</summary>
-internal sealed class TextureView : RenderView
+internal sealed partial class TextureView : RenderView
 {
     private const float MinScale = 1f / 64;
     private const float MaxScale = 64;
@@ -168,6 +168,7 @@ internal sealed class TextureView : RenderView
         }
 
         InfoRows = [.. info];
+        LoadSpriteSheet(data);
     }
 
     public override string TabName => Resource.ResourceType == ResourceType.PostProcessing ? "LUT" : "TEXTURE";
@@ -236,6 +237,8 @@ internal sealed class TextureView : RenderView
                 Invalidate();
             }
         }
+
+        BuildSpriteSheet(ui);
     }
 
     /// <summary>Size of the image laid out for display, with split channels side by side along its shorter axis.</summary>
@@ -244,7 +247,7 @@ internal sealed class TextureView : RenderView
         get
         {
             var count = 1 << (int)ChannelOptions[ChannelIndex].Split;
-            var size = ImageSize;
+            var size = ImageSize * SpriteCropScale;
 
             if (Projection == (int)CubemapProjection.Equirectangular)
             {
@@ -395,6 +398,7 @@ internal sealed class TextureView : RenderView
         RenderDepth = DepthIndex;
         RenderCubeFace = CubeFace;
         RenderProjection = (CubemapProjection)Projection;
+        SnapshotSprites();
         RenderLinear = FilteringIndex == 1;
     }
 
@@ -441,6 +445,9 @@ internal sealed class TextureView : RenderView
         shader.SetUniform("g_bVisualizeTiling", false);
         shader.SetUniform("g_nChannelSplitMode", (int)RenderSplit);
         shader.SetUniform("g_nCubemapProjectionType", (int)RenderProjection);
+        shader.SetUniform("g_nSpriteSheetMode", (int)RenderSpriteDisplay);
+        shader.SetUniform("g_vSpriteFrameMinMax", RenderFrameRect);
+        shader.SetUniform("g_vSpriteCroppedMinMax", RenderCroppedRect);
         shader.SetUniform("g_nDecodeFlags", (int)DecodeFlags);
 
         GL.BindVertexArray(context.MeshBufferCache.EmptyVAO);
