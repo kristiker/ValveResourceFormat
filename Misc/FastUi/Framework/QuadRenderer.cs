@@ -125,15 +125,15 @@ internal sealed class DrawList
 
     /// <summary>
     /// Draws a region of an external GL 2D texture holding premultiplied colour, with <paramref name="uv"/> as
-    /// (left, top, right, bottom). Batches break wherever the texture changes.
+    /// (left, top, right, bottom). <paramref name="opaque"/> ignores the texture's alpha. Batches break wherever the texture changes.
     /// </summary>
-    public void Texture(float x, float y, float width, float height, uint texture, Vector4 uv, uint tint = 0xFFFFFFFF)
+    public void Texture(float x, float y, float width, float height, uint texture, Vector4 uv, uint tint = 0xFFFFFFFF, bool opaque = false)
     {
         SetTexture(texture);
         ref var instance = ref Next();
         instance.Rect = new Vector4(x, y, x + width, y + height);
         instance.Uv = uv;
-        instance.Shape = new Vector4(0, 0, 0, ExternalTextureLayer);
+        instance.Shape = new Vector4(0, 0, opaque ? 1 : 0, ExternalTextureLayer);
         instance.ColorTop = tint;
         instance.ColorBottom = tint;
         SetTexture(0);
@@ -330,6 +330,11 @@ internal sealed unsafe class QuadRenderer
         {
             // Premultiplied texel: white for shapes, white coverage for glyphs, colour for images
             vec4 texel = vShape.w < 0.0 ? texture(uExternal, vUv) : texture(uAtlas, vec3(vUv, vShape.w));
+
+            if (vShape.w < 0.0 && vShape.z > 0.5)
+            {
+                texel.a = 1.0;
+            }
             float coverage = 1.0;
 
             float radius = vShape.x;
@@ -434,8 +439,29 @@ internal sealed unsafe class QuadRenderer
         Fences[segment] = 0;
     }
 
+    /// <summary>Restores the state this renderer assumes, which other GL code in the context (such as an embedded 3D renderer) may have changed.</summary>
+    private static void ResetState()
+    {
+        Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
+        Gl.ClipControl(Gl.LOWER_LEFT, Gl.NEGATIVE_ONE_TO_ONE);
+        Gl.Disable(Gl.DEPTH_TEST);
+        Gl.Disable(Gl.STENCIL_TEST);
+        Gl.Disable(Gl.CULL_FACE);
+        Gl.Disable(Gl.DEPTH_CLAMP);
+        Gl.Disable(Gl.POLYGON_OFFSET_FILL);
+        Gl.Disable(Gl.SAMPLE_ALPHA_TO_COVERAGE);
+        Gl.Disable(Gl.FRAMEBUFFER_SRGB);
+        Gl.DepthMask(0);
+        Gl.ColorMask(1, 1, 1, 1);
+        Gl.PolygonMode(Gl.FRONT_AND_BACK, Gl.FILL);
+        Gl.BlendEquation(Gl.FUNC_ADD);
+        Gl.BindSampler(0, 0);
+        Gl.BindSampler(1, 0);
+    }
+
     public void Render(DrawList list, int width, int height, uint clearColor)
     {
+        ResetState();
         Gl.Viewport(0, 0, width, height);
         Gl.Disable(Gl.SCISSOR_TEST);
         Gl.ClearColor((clearColor & 0xFF) / 255f, ((clearColor >> 8) & 0xFF) / 255f, ((clearColor >> 16) & 0xFF) / 255f, 1f);
@@ -555,4 +581,7 @@ internal static class Rgba
     public static uint Hex(uint rgb, byte alpha = 255) => ((rgb >> 16) & 0xFF) | (rgb & 0xFF00) | ((rgb & 0xFF) << 16) | ((uint)alpha << 24);
 
     public static uint WithAlpha(uint color, float alpha) => (color & 0x00FFFFFF) | ((uint)(((color >> 24) & 0xFF) * alpha) << 24);
+
+    /// <summary>Red, green and blue from 0 to 1.</summary>
+    public static Vector3 ToVector3(uint color) => new Vector3(color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF) / 255f;
 }

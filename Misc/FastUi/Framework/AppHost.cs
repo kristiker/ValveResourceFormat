@@ -217,6 +217,9 @@ internal static unsafe class AppHost
         while (!App.IsReady && GLFW.GetTime() < deadline)
         {
             GLFW.WaitEventsTimeout(0.05);
+
+            // Views may only start loading once built, such as file tabs whose viewer is made on first build
+            RunFrame(force: false);
         }
     }
 
@@ -605,6 +608,20 @@ internal static unsafe class AppHost
 
             Moving = true;
             StartDrag();
+        }
+
+        public SharedGlContext CreateSharedContext()
+        {
+            // The window hints from the main window still apply, so the context matches and the window stays hidden
+            var window = GLFW.CreateWindow(1, 1, string.Empty, null, MainWindow);
+
+            if (window == null)
+            {
+                throw new InvalidOperationException("Failed to create a shared GL context.");
+            }
+
+            var handle = (nint)window;
+            return new SharedGlContext(() => GLFW.MakeContextCurrent((Window*)handle), () => GLFW.DestroyWindow((Window*)handle));
         }
     }
 

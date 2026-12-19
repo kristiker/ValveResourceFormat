@@ -13,4 +13,19 @@ internal interface IHostWindow
 
     /// <summary>Moves the window with the cursor until the mouse button is released. Call from a press handler.</summary>
     void BeginMove();
+
+    /// <summary>
+    /// Creates a GL context that shares textures, buffers and sync objects with the window's, for rendering on another thread.
+    /// Call from the main thread.
+    /// </summary>
+    SharedGlContext CreateSharedContext();
+}
+
+/// <summary>A hidden GL context in the window's share group; make it current on the thread that renders with it.</summary>
+internal sealed class SharedGlContext(Action makeCurrent, Action destroy) : IDisposable
+{
+    public void MakeCurrent() => makeCurrent();
+
+    /// <summary>Destroys the context. Call from the main thread after the rendering thread released it.</summary>
+    public void Dispose() => destroy();
 }
