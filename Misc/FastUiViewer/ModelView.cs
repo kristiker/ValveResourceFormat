@@ -6,6 +6,7 @@ using ValveResourceFormat.Renderer.SceneNodes;
 using ValveResourceFormat.ResourceTypes;
 using ValveResourceFormat.ResourceTypes.ModelAnimation;
 using ValveResourceFormat.ResourceTypes.ModelData;
+using ValveResourceFormat.Serialization.KeyValues;
 
 namespace FastUi;
 
@@ -109,12 +110,74 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
         return fileLoader.LoadFileCompiled(referenced)?.DataBlock as PhysAggregateData;
     }
 
+    // Animation graph tabs, built on the render thread and taken once by the file view
+    private volatile List<ContentTab>? LateTabs;
+
+    public override List<ContentTab>? TakeLateTabs() => Interlocked.Exchange(ref LateTabs, null);
+
+    /// <summary>A graph tab for each animation graph the model binds, AG2 through its refs and AG1 through its keyvalues.</summary>
+    private List<ContentTab> CreateAnimGraphTabs(GameFileLoader fileLoader)
+    {
+        var paths = new List<string>();
+
+        void AddPath(string? path)
+        {
+            if (!string.IsNullOrEmpty(path) && !paths.Contains(path))
+            {
+                paths.Add(path);
+            }
+        }
+
+        if (model.Data.GetArray("m_animGraph2Refs") is { } graphRefs)
+        {
+            foreach (var graphRef in graphRefs)
+            {
+                AddPath(graphRef.GetStringProperty("m_hGraph"));
+            }
+        }
+
+        if (model.Data.ContainsKey("m_refAnimGraph"))
+        {
+            AddPath(model.Data.GetStringProperty("m_refAnimGraph"));
+        }
+
+        AddPath(model.KeyValues.GetStringProperty("anim_graph_resource"));
+
+        var tabs = new List<ContentTab>();
+
+        foreach (var path in paths)
+        {
+            GraphView graph;
+            string baseName;
+
+            switch (fileLoader.LoadFileCompiled(path)?.DataBlock)
+            {
+                case AnimGraph ag1:
+                    graph = new AnimGraph1View(ag1.Data, Package, PackagePath, Thread.WakeUi);
+                    baseName = "AG1 ANIMATION GRAPH";
+                    break;
+                case BinaryKV3 ag2:
+                    graph = new AnimGraph2View(ag2.Data, Thread.WakeUi);
+                    baseName = "AG2 ANIMATION GRAPH";
+                    break;
+                default:
+                    continue;
+            }
+
+            var name = paths.Count > 1 ? $"{baseName} ({Path.GetFileNameWithoutExtension(path)})" : baseName;
+            tabs.Add(new ContentTab(name, null) { Viewer = graph });
+        }
+
+        return tabs;
+    }
+
     protected override void LoadScene(GameFileLoader fileLoader)
     {
         InitializeSoundPlayer();
 
         Node = new ModelSceneNode(Scene, model);
         Scene.Add(Node, true);
+        LateTabs = CreateAnimGraphTabs(fileLoader);
 
         if (FindPhysics(fileLoader) is { } physics)
         {
