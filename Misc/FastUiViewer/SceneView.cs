@@ -568,7 +568,14 @@ internal abstract partial class SceneView : RenderView
         // Taking the cursor needs it over the view, but keeping it does not, so a fast look keeps it
         var capture = WantsMouseLook && !MouseReleased && (CursorCaptured || node.OnHover());
 
-        if (capture && !CursorCaptured)
+        // A mouse drag past the click slop looks with a hidden cursor; touch stays absolute
+        if (Looking && !input.Touch && (CursorCaptured || Vector2.DistanceSquared(mouse, PressMouse) >= 9))
+        {
+            capture = true;
+        }
+
+        // The cursor keeps its position into a drag capture, but may have jumped since walking took it last
+        if (capture && !CursorCaptured && !Looking)
         {
             LastMouse = mouse;
         }
