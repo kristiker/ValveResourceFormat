@@ -8,6 +8,7 @@ using ValveResourceFormat.Renderer.Editor.Collision;
 using ValveResourceFormat.Renderer.Editor.Entities;
 using ValveResourceFormat.Renderer.Editor.Picking;
 using ValveResourceFormat.Renderer.Input;
+using ValveResourceFormat.Renderer.PostProcess;
 using ValveResourceFormat.Renderer.SceneNodes;
 using ValveResourceFormat.Renderer.World;
 using ValveResourceFormat.ResourceTypes;
@@ -529,6 +530,81 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
         }
 
         BuildLayers(ui, "WORLD LAYERS");
+    }
+
+    protected override void BuildSceneSidebarEnd(Ui ui)
+    {
+        if (Loaded != null)
+        {
+            BuildDepthOfField(ui);
+        }
+    }
+
+    /// <summary>A depth of field setting: its label, how to read and write it, and its range.</summary>
+    private sealed record DofField(string Label, Func<DOFRenderer, float> Get, Action<DOFRenderer, float> Set, float Max);
+
+    private static readonly DofField[] DofFields =
+    [
+        new("Far blurry", static dof => dof.FarBlurry, static (dof, value) => dof.FarBlurry = value, 10000),
+        new("Far crisp", static dof => dof.FarCrisp, static (dof, value) => dof.FarCrisp = value, 10000),
+
+        // Stored negative, in front of the focal plane
+        new("Near blurry", static dof => -dof.NearBlurry, static (dof, value) => dof.NearBlurry = -value, 100),
+        new("Near crisp", static dof => dof.NearCrisp, static (dof, value) => dof.NearCrisp = value, 1000),
+        new("Max Blur Size", static dof => dof.MaxBlurSize, static (dof, value) => dof.MaxBlurSize = value, 100),
+        new("Radius Scale", static dof => dof.RadScale, static (dof, value) => dof.RadScale = value, 1),
+        new("Focal Distance", static dof => dof.FocalDistance, static (dof, value) => dof.FocalDistance = value, 10000),
+    ];
+
+    private bool DofEnabled;
+
+    // Published by the render thread, which owns the renderer the values are read from
+    private volatile string[]? DofTexts;
+
+    private void BuildDepthOfField(Ui ui)
+    {
+        using var section = Sidebar.Section(ui, "DEPTH OF FIELD");
+
+        if (Sidebar.Checkbox(ui, "Enabled", ref DofEnabled))
+        {
+            var enabled = DofEnabled;
+            Post(() =>
+            {
+                Renderer.Postprocess.DOF.Enabled = enabled;
+                DofTexts ??= ReadDofTexts(Renderer.Postprocess.DOF);
+                Thread.WakeUi();
+            });
+        }
+
+        if (!DofEnabled || DofTexts is not { } texts)
+        {
+            return;
+        }
+
+        for (var i = 0; i < DofFields.Length; i++)
+        {
+            using var id = ui.PushId(i);
+            using var row = Sidebar.LabeledRow(ui, DofFields[i].Label);
+
+            if (Sidebar.NumberField(ui, ref texts[i], Size.Expand()) && ValueParsing.TryParseFloat(texts[i], out var value))
+            {
+                var field = DofFields[i];
+                var clamped = Math.Clamp(value, 0, field.Max);
+                Post(() => field.Set(Renderer.Postprocess.DOF, clamped));
+            }
+        }
+    }
+
+    private static string[] ReadDofTexts(DOFRenderer dof)
+    {
+        var texts = new string[DofFields.Length];
+
+        for (var i = 0; i < DofFields.Length; i++)
+        {
+            texts[i] = DofFields[i].Get(dof).ToString(CultureInfo.InvariantCulture);
+        }
+
+        return texts;
     }
 
     private void BuildCamera(Ui ui, Choices choices)

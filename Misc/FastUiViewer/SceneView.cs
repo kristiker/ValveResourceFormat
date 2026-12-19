@@ -247,6 +247,11 @@ internal abstract partial class SceneView : RenderView
     {
     }
 
+    /// <summary>Adds sections below all the others.</summary>
+    protected virtual void BuildSceneSidebarEnd(Ui ui)
+    {
+    }
+
     protected sealed override void BuildSidebar(Ui ui)
     {
         BuildSceneSidebar(ui);
@@ -293,6 +298,8 @@ internal abstract partial class SceneView : RenderView
         {
             BuildDebug(ui);
         }
+
+        BuildSceneSidebarEnd(ui);
     }
 
     /// <summary>H or Delete hides the selection or shows it again, U shows all it hid, Escape clears it, Tab cycles performance displays.</summary>
