@@ -41,6 +41,8 @@ internal abstract partial class SceneView : RenderView
     // Where the left button went down, to tell a click from a drag that looks around
     private Vector2 PressMouse;
 
+    private CrosshairRenderer? Crosshair;
+
     /// <summary>Draws object ids for clicks, created on the render thread when the scene loads.</summary>
     private volatile ScenePicker? Picker;
 
@@ -90,7 +92,7 @@ internal abstract partial class SceneView : RenderView
     private RendererContext? Context;
     private GraphicsContext? Graphics;
     private Framebuffer? SceneFramebuffer;
-    private TextRenderer? Text;
+    protected TextRenderer? Text { get; private set; }
     private UserInput? Input;
     private long LastFrame;
 
@@ -282,6 +284,8 @@ internal abstract partial class SceneView : RenderView
 
     private void SetRenderMode(string name)
     {
+        CubemapsMode = name == "Cubemaps";
+        ApplyCubemapColors();
         Renderer.Settings.RenderMode = RenderModes.GetShaderId(name);
         Picker!.Texture.SetRenderMode(name);
         Renderer.Postprocess.Enabled = Renderer.Settings.RenderMode == 0;
@@ -435,6 +439,11 @@ internal abstract partial class SceneView : RenderView
         Invalidate();
     }
 
+    /// <summary>Queues text drawn over the viewport, on the render thread before the text renderer draws.</summary>
+    protected virtual void AddOverlayText(Camera camera)
+    {
+    }
+
     /// <summary>Handles a resolved pick on the render thread, at the end of the frame that drew it.</summary>
     protected virtual void OnPicked(PickResult result)
     {
@@ -483,6 +492,7 @@ internal abstract partial class SceneView : RenderView
 
         SelectionVisuals = new SelectionVisuals(Selection, EntityVisuals, Tools, Context);
         Picker = new ScenePicker(Context, OnPicked);
+        Crosshair = new CrosshairRenderer(Context);
         ToolsPass = new ToolsPass(Context, SceneFramebuffer) { ShowGrid = ShowsSceneControls };
 
         var shadowResolution = AppSettings.ShadowResolution;
@@ -624,6 +634,12 @@ internal abstract partial class SceneView : RenderView
         Renderer.Render(renderContext);
         toolsPass.Render(Renderer, SelectionVisuals, OverlayShapes, Text!);
         toolsPass.Present(target);
+        if (input.ShowCrosshair)
+        {
+            Crosshair!.Render(camera);
+        }
+
+        AddOverlayText(camera);
         AddDebugText(camera);
         Text!.Render(camera);
         Picker.DispatchResults();

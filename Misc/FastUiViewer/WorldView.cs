@@ -138,6 +138,7 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
         var movement = PlayerInput.PlayerMovement;
 
         movement.AutoBunnyHop = isKzMap;
+        ShowSpeed = isKzMap;
         movement.CompactHull = fileLoader.GameInfo.Game is Game.Hlvr or Game.Steamtours or Game.Vr;
         movement.AirAccelerate = isKzMap ? PlayerMovement.AirAccelerateMovementMaps : PlayerMovement.AirAccelerateCompetitive;
 
@@ -172,9 +173,36 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
             Post(() => PlayerInput.SetWalkMode(walk));
         }
 
+    }
+
+    protected override void AddOverlayText(Camera camera)
+    {
         if (Simulation != SimulationState.Stopped)
         {
-            ui.Text(playing ? "PLAY MODE" : "PLAY MODE (PAUSED)").TextColor(PlayModeColor);
+            var text = Simulation == SimulationState.Playing ? "PLAY MODE" : "PLAY MODE (PAUSED)";
+            Text!.AddTextRelative(new TextRenderer.TextRenderRequest
+            {
+                X = 0.5f,
+                Y = 0.03f,
+                Scale = 14f,
+                Color = PlayModeColor,
+                Text = text,
+                CenterHorizontal = true,
+            }, camera);
+        }
+
+        if (ShowSpeed && Walking)
+        {
+            var speed = PlayerInput.Velocity.AsVector2().Length();
+            Text!.AddTextRelative(new TextRenderer.TextRenderRequest
+            {
+                X = 0.5f,
+                Y = 0.85f,
+                Scale = 12f,
+                Color = Color32.Yellow,
+                Text = SpeedText.Format($"Speed: {speed:0.0} u/s"),
+                CenterHorizontal = true,
+            }, camera);
         }
     }
 
@@ -187,7 +215,11 @@ internal sealed class WorldView(RenderThread thread, Package? package, string pa
         }
     }
 
-    private static readonly uint PlayModeColor = Rgba.Hex(0x5ADC5A);
+    private static readonly Color32 PlayModeColor = new(90, 220, 90);
+
+    // Movement maps show the player's horizontal speed while walking
+    private bool ShowSpeed;
+    private readonly TextRenderer.TextBuffer SpeedText = new("Speed: 100000.0 u/s");
 
     // On the render thread, which owns the entity world and the scene
     private void ApplySimulation(SimulationState request)

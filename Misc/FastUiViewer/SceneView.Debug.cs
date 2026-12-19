@@ -29,6 +29,14 @@ internal abstract partial class SceneView
 
     private static readonly string[] LightProbeGridModes = ["Off", "Closest", "Closest and keep", "All"];
     private static readonly string[] PerfDisplayNames = ["Off", "Stats", "Timings", "Allocations"];
+    private static readonly string[] CubemapColorNames = ["Off", "Reflections and markers", "Markers only"];
+
+    // Cubemap debug colors show only in the Cubemaps render mode; the choice is kept for when it is chosen again
+    private volatile bool CubemapsMode;
+    private volatile EnvMapDebugColorsMode CubemapColors;
+    private volatile bool HasCubemapEntities;
+    private int CubemapColorIndex;
+    private bool CubemapColorOpen;
 
     private enum PerfDisplay
     {
@@ -253,6 +261,12 @@ internal abstract partial class SceneView
             }
         }
 
+        if (CubemapsMode && HasCubemapEntities && Sidebar.Dropdown(ui, "Cubemap Debug Colors", CubemapColorNames, ref CubemapColorIndex, ref CubemapColorOpen))
+        {
+            CubemapColors = (EnvMapDebugColorsMode)CubemapColorIndex;
+            Post(ApplyCubemapColors);
+        }
+
         if (HasOcclusionDebug && Sidebar.Checkbox(ui, "Show Occluded Bounds", ref ShowOccludedBounds))
         {
             var show = ShowOccludedBounds;
@@ -294,6 +308,17 @@ internal abstract partial class SceneView
         Renderer.PerfStats.Allocations.Capture = perf == PerfDisplay.Allocations;
         Renderer.PerfStats.MarkFrameBegin();
         HasVoxelVisibility = Scene.VoxelVisibility != null;
+    }
+
+    private void ApplyCubemapColors()
+    {
+        var mode = CubemapsMode ? CubemapColors : EnvMapDebugColorsMode.Off;
+        HasCubemapEntities = Renderer.Scenes.Any(static scene => scene.LightingInfo.EnvMaps.Exists(static envMap => envMap.EntityData != null));
+
+        foreach (var scene in Renderer.Scenes)
+        {
+            scene.LightingDebug.EnvMapColors = mode;
+        }
     }
 
     /// <summary>Queues the vis debug and performance text, before the text renderer draws.</summary>
