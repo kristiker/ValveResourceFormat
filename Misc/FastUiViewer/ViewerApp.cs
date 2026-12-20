@@ -2041,18 +2041,41 @@ internal sealed partial class ViewerApp : UiApp
 
     private void BuildStatusBar(Ui ui)
     {
-        using var bar = ui.Node().ExpandWidth().Height(30).PaddingX(12).Gap(6).AlignContentY(0.5f).Enter();
-        ui.Text(StatusText(Tabs[SelectedTab])).ExpandWidth();
+        const float BarPadding = 12;
+        const float Gap = 6;
+        const string UpdateText = "Update available";
 
-        foreach (var (keys, action) in KeyHintsFor(Tabs[SelectedTab]))
+        var barNode = ui.Node().ExpandWidth().Height(30).PaddingX(BarPadding).Gap(Gap).AlignContentY(0.5f);
+        using var bar = barNode.Enter();
+        var title = StatusText(Tabs[SelectedTab]);
+        var hints = KeyHintsFor(Tabs[SelectedTab]);
+        ui.Text(title).ExpandWidth();
+
+        // The title keeps its width, and hints that would crowd it drop off from the right
+        var room = (barNode.Rect.Width - Font.Measure(title) - Font.Measure(AboutView.ShortVersion)) / ui.Scale;
+        room -= (2 * BarPadding) + 10 + (2 * Gap);
+
+        if (UpdateCheck.IsUpdateAvailable)
         {
+            room -= (Font.Measure(UpdateText) / ui.Scale) + 20 + Gap;
+        }
+
+        foreach (var (keys, action) in hints)
+        {
+            room -= ((Font.Measure(keys) + Font.Measure(action)) / ui.Scale) + 12 + (2 * Gap);
+
+            if (room < 0)
+            {
+                break;
+            }
+
             ui.Text(keys).Padding(5, 1).Border(Theme.Border, 1, 3).Background(Theme.AppSoft, 3);
             ui.Text(action).MarginLeft(2).TextColor(Theme.ContrastSoft);
         }
 
         if (UpdateCheck.IsUpdateAvailable)
         {
-            var update = ui.Text("Update available").MarginLeft(10).Padding(5, 1).TextColor(Theme.Contrast).Background(Theme.Accent, 3);
+            var update = ui.Text(UpdateText).MarginLeft(10).Padding(5, 1).TextColor(Theme.Contrast).Background(Theme.Accent, 3);
 
             if (update.OnClick())
             {
