@@ -184,8 +184,10 @@ internal static unsafe partial class AppHost
         const uint QuerySystemGestureStatus = 0x02CC;
         const nint NoPressAndHoldOrFlicks = 0x01 | 0x08 | 0x10 | 0x100 | 0x10000;
         const uint Timer = 0x0113;
-        const uint EnterSizeMove = 0x0231;
-        const uint ExitSizeMove = 0x0232;
+        const uint NonClientLeftDown = 0x00A1;
+        const uint SystemCommand = 0x0112;
+        const nint SizeCommand = 0xF000;
+        const nint MoveCommand = 0xF010;
 
         switch (message)
         {
@@ -201,17 +203,10 @@ internal static unsafe partial class AppHost
             case QuerySystemGestureStatus:
                 return NoPressAndHoldOrFlicks;
 
-            // The move and size loop blocks the main loop until release, so a timer keeps frames coming.
-            // The default 15.6 ms system tick would hold it near 64 Hz, so 1 ms resolution lets it reach the 10 ms minimum.
-            case EnterSizeMove:
-                _ = TimeBeginPeriod(1);
-                _ = SetTimer(window, SizeMoveTimer, 1, 0);
-                break;
-
-            case ExitSizeMove:
-                _ = KillTimer(window, SizeMoveTimer);
-                _ = TimeEndPeriod(1);
-                break;
+            // A press on the frame blocks in the move and size loop until release, held still or not
+            case NonClientLeftDown:
+            case SystemCommand when (wParam & 0xFFF0) is SizeCommand or MoveCommand:
+                return CallWithFrameTimer(window, message, wParam, lParam);
 
             case Timer when wParam == SizeMoveTimer:
                 RunWindowFrames();
@@ -233,6 +228,22 @@ internal static unsafe partial class AppHost
         }
 
         return CallWindowProc(GlfwWindowProc, window, message, wParam, lParam);
+    }
+
+    /// <summary>
+    /// Forwards a message that can block in the move and size loop, with a timer running frames meanwhile. The default
+    /// 15.6 ms system tick would hold the timer near 64 Hz, so 1 ms resolution lets it reach its 10 ms minimum.
+    /// </summary>
+    private static nint CallWithFrameTimer(nint window, uint message, nint wParam, nint lParam)
+    {
+        _ = TimeBeginPeriod(1);
+        _ = SetTimer(window, SizeMoveTimer, 1, 0);
+
+        var result = CallWindowProc(GlfwWindowProc, window, message, wParam, lParam);
+
+        _ = KillTimer(window, SizeMoveTimer);
+        _ = TimeEndPeriod(1);
+        return result;
     }
 
     /// <summary>Clips a maximized window to its monitor's work area, which Windows overhangs by the frame thickness.</summary>
