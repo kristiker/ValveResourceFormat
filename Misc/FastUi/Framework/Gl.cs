@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 
 namespace FastUi;
@@ -12,20 +11,16 @@ internal static unsafe class Gl
     public const uint BLEND = 0x0BE2;
     public const uint SCISSOR_TEST = 0x0C11;
     public const uint ONE = 1;
-    public const uint ONE_MINUS_SRC_ALPHA = 0x0303;
     public const uint ONE_MINUS_SRC1_COLOR = 0x88FA;
     public const uint TRIANGLE_STRIP = 0x0005;
     public const uint FLOAT = 0x1406;
-    public const uint UNSIGNED_INT = 0x1405;
     public const uint UNSIGNED_BYTE = 0x1401;
     public const uint VERTEX_SHADER = 0x8B31;
     public const uint FRAGMENT_SHADER = 0x8B30;
     public const uint COMPILE_STATUS = 0x8B81;
     public const uint LINK_STATUS = 0x8B82;
     public const uint TEXTURE_2D_ARRAY = 0x8C1A;
-    public const uint R8 = 0x8229;
     public const uint RGBA8 = 0x8058;
-    public const uint RED = 0x1903;
     public const uint RGBA = 0x1908;
     public const uint TEXTURE_MIN_FILTER = 0x2801;
     public const uint TEXTURE_MAG_FILTER = 0x2800;
@@ -43,9 +38,6 @@ internal static unsafe class Gl
     public const uint SYNC_FLUSH_COMMANDS_BIT = 0x0001;
     public const ulong TIMEOUT_IGNORED = ulong.MaxValue;
     public const uint TIMEOUT_EXPIRED = 0x911B;
-    public const uint WAIT_FAILED = 0x911D;
-    public const uint RENDERER = 0x1F01;
-    public const uint VERSION = 0x1F02;
 
     public static delegate* unmanaged<float, float, float, float, void> ClearColor;
     public static delegate* unmanaged<uint, void> Clear;
@@ -55,7 +47,6 @@ internal static unsafe class Gl
     public static delegate* unmanaged<uint, void> Disable;
     public static delegate* unmanaged<uint, uint, void> BlendFunc;
     public static delegate* unmanaged<uint, int, void> PixelStorei;
-    public static delegate* unmanaged<uint, byte*> GetString;
     public static delegate* unmanaged<int, int, int, int, uint, uint, void*, void> ReadPixels;
 
     public static delegate* unmanaged<uint, uint> CreateShader;
@@ -83,7 +74,6 @@ internal static unsafe class Gl
     public static delegate* unmanaged<uint, void> BindVertexArray;
     public static delegate* unmanaged<uint, uint, uint, nint, int, void> VertexArrayVertexBuffer;
     public static delegate* unmanaged<uint, uint, int, uint, byte, uint, void> VertexArrayAttribFormat;
-    public static delegate* unmanaged<uint, uint, int, uint, uint, void> VertexArrayAttribIFormat;
     public static delegate* unmanaged<uint, uint, uint, void> VertexArrayAttribBinding;
     public static delegate* unmanaged<uint, uint, void> EnableVertexArrayAttrib;
     public static delegate* unmanaged<uint, uint, uint, void> VertexArrayBindingDivisor;
@@ -113,7 +103,6 @@ internal static unsafe class Gl
         Disable = (delegate* unmanaged<uint, void>)Get("glDisable");
         BlendFunc = (delegate* unmanaged<uint, uint, void>)Get("glBlendFunc");
         PixelStorei = (delegate* unmanaged<uint, int, void>)Get("glPixelStorei");
-        GetString = (delegate* unmanaged<uint, byte*>)Get("glGetString");
         ReadPixels = (delegate* unmanaged<int, int, int, int, uint, uint, void*, void>)Get("glReadPixels");
 
         CreateShader = (delegate* unmanaged<uint, uint>)Get("glCreateShader");
@@ -141,7 +130,6 @@ internal static unsafe class Gl
         BindVertexArray = (delegate* unmanaged<uint, void>)Get("glBindVertexArray");
         VertexArrayVertexBuffer = (delegate* unmanaged<uint, uint, uint, nint, int, void>)Get("glVertexArrayVertexBuffer");
         VertexArrayAttribFormat = (delegate* unmanaged<uint, uint, int, uint, byte, uint, void>)Get("glVertexArrayAttribFormat");
-        VertexArrayAttribIFormat = (delegate* unmanaged<uint, uint, int, uint, uint, void>)Get("glVertexArrayAttribIFormat");
         VertexArrayAttribBinding = (delegate* unmanaged<uint, uint, uint, void>)Get("glVertexArrayAttribBinding");
         EnableVertexArrayAttrib = (delegate* unmanaged<uint, uint, void>)Get("glEnableVertexArrayAttrib");
         VertexArrayBindingDivisor = (delegate* unmanaged<uint, uint, uint, void>)Get("glVertexArrayBindingDivisor");
@@ -161,8 +149,6 @@ internal static unsafe class Gl
         WaitSync = (delegate* unmanaged<nint, uint, ulong, void>)Get("glWaitSync");
         Flush = (delegate* unmanaged<void>)Get("glFlush");
     }
-
-    public static string GetStringValue(uint name) => Marshal.PtrToStringUTF8((nint)GetString(name)) ?? string.Empty;
 
     private static void* Get(string name)
     {
