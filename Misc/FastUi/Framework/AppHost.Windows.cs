@@ -183,6 +183,9 @@ internal static unsafe partial class AppHost
         const uint Gesture = 0x0119;
         const uint QuerySystemGestureStatus = 0x02CC;
         const nint NoPressAndHoldOrFlicks = 0x01 | 0x08 | 0x10 | 0x100 | 0x10000;
+        const uint Timer = 0x0113;
+        const uint EnterSizeMove = 0x0231;
+        const uint ExitSizeMove = 0x0232;
 
         switch (message)
         {
@@ -197,6 +200,19 @@ internal static unsafe partial class AppHost
             // A resting finger would otherwise wait for press and hold, and a quick swipe would flick
             case QuerySystemGestureStatus:
                 return NoPressAndHoldOrFlicks;
+
+            // The move and size loop blocks the main loop until release, so a timer keeps frames coming
+            case EnterSizeMove:
+                _ = SetTimer(window, SizeMoveTimer, 1, 0);
+                break;
+
+            case ExitSizeMove:
+                _ = KillTimer(window, SizeMoveTimer);
+                break;
+
+            case Timer when wParam == SizeMoveTimer:
+                RunWindowFrames();
+                return 0;
 
             // GLFW rewrites the style when leaving fullscreen, which would drop the frame styles again
             case StyleChanging when wParam == StyleIndex:
@@ -233,6 +249,9 @@ internal static unsafe partial class AppHost
         rect->Bottom = Math.Min(rect->Bottom, info.Work.Bottom);
     }
 
+    /// <summary>Timer id that runs frames during the move and size loop.</summary>
+    private const nint SizeMoveTimer = 1;
+
     /// <summary>Whether a title bar drag waits for <see cref="RunSystemMove"/>.</summary>
     private static bool SystemMovePending;
 
@@ -240,8 +259,8 @@ internal static unsafe partial class AppHost
     private static bool HasSystemMove => GlfwWindowProc != 0;
 
     /// <summary>
-    /// Hands a requested title bar drag to the system move loop, outside a frame since the loop draws frames through the
-    /// refresh callback. Blocks until the button is released.
+    /// Hands a requested title bar drag to the system move loop, outside a frame since the loop draws frames through
+    /// <see cref="SizeMoveTimer"/>. Blocks until the button is released.
     /// </summary>
     private static void RunSystemMove()
     {
@@ -422,6 +441,15 @@ internal static unsafe partial class AppHost
     [LibraryImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static partial short GetAsyncKeyState(int key);
+
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial nuint SetTimer(nint window, nint id, uint milliseconds, nint callback);
+
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool KillTimer(nint window, nint id);
 
     [LibraryImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

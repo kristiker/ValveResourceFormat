@@ -230,8 +230,6 @@ internal static unsafe partial class AppHost
             return 0;
         }
 
-        var wantsFrame = true;
-
         while (true)
         {
             if (GLFW.WindowShouldClose(MainWindow))
@@ -246,7 +244,7 @@ internal static unsafe partial class AppHost
 
             var timedFrameAt = Math.Min(TimedFrameAt, NextChildTimedFrame());
 
-            if (wantsFrame)
+            if (WantsFrame)
             {
                 GLFW.PollEvents();
             }
@@ -259,13 +257,7 @@ internal static unsafe partial class AppHost
                 GLFW.WaitEvents();
             }
 
-            // Every window builds on input to any, as a dialog's controls can change the main window and the reverse
-            var build = wantsFrame || InputArrived || Interlocked.Exchange(ref BuildRequested, 0) != 0 || GLFW.GetTime() >= timedFrameAt;
-            InputArrived = false;
-
-            // Children first, so what their controls change shows in the main window this frame
-            wantsFrame = RunChildFrames(build);
-            wantsFrame |= RunMainFrame(build);
+            RunWindowFrames();
             UpdateRefreshRate();
             TrackRestoredBounds();
             UpdateWindowFrame();
@@ -741,6 +733,23 @@ internal static unsafe partial class AppHost
     /// is set or its size changed, else presents the last built UI over the new images. Returns true when another
     /// frame is wanted.
     /// </summary>
+    /// <summary>Whether the last frame asked for another without waiting for input.</summary>
+    private static bool WantsFrame = true;
+
+    /// <summary>Builds and presents every window that has input, a request or a due timed frame.</summary>
+    private static void RunWindowFrames()
+    {
+        var timedFrameAt = Math.Min(TimedFrameAt, NextChildTimedFrame());
+
+        // Every window builds on input to any, as a dialog's controls can change the main window and the reverse
+        var build = WantsFrame || InputArrived || Interlocked.Exchange(ref BuildRequested, 0) != 0 || GLFW.GetTime() >= timedFrameAt;
+        InputArrived = false;
+
+        // Children first, so what their controls change shows in the main window this frame
+        WantsFrame = RunChildFrames(build);
+        WantsFrame |= RunMainFrame(build);
+    }
+
     private static bool RunMainFrame(bool build)
     {
         var newImages = false;
