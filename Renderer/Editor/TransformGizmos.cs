@@ -36,16 +36,16 @@ internal sealed class TransformGizmos
     public Gizmo? ActiveGizmo { get; private set; }
 
     // Lines of one gizmo at a time, reused so hovering and drawing allocate nothing
-    private readonly List<(int Handle, Vector3 From, Vector3 To)> lines = [];
+    private readonly List<(int Handle, Vector3 From, Vector3 To)> Lines = [];
 
-    private int hoveredHandle = NoHandle;
-    private int activeHandle = NoHandle;
-    private (Vector3 Position, Quaternion Rotation, Vector3 Hit, Vector2 Mouse) dragStart;
+    private int HoveredHandle = NoHandle;
+    private int ActiveHandle = NoHandle;
+    private (Vector3 Position, Quaternion Rotation, Vector3 Hit, Vector2 Mouse) DragStart;
 
     public void UpdateHover(Camera camera, Vector2 mouse)
     {
         HoveredGizmo = null;
-        hoveredHandle = NoHandle;
+        HoveredHandle = NoHandle;
 
         var bestDistance = PickDistanceInPixels;
 
@@ -59,7 +59,7 @@ internal sealed class TransformGizmos
                 {
                     bestDistance = distance;
                     HoveredGizmo = gizmo;
-                    hoveredHandle = handle;
+                    HoveredHandle = handle;
                 }
             }
         }
@@ -73,9 +73,9 @@ internal sealed class TransformGizmos
         }
 
         ActiveGizmo = HoveredGizmo;
-        activeHandle = hoveredHandle;
-        dragStart = (ActiveGizmo.Position, ActiveGizmo.Rotation, ActiveGizmo.Position, mouse);
-        dragStart.Hit = DragPoint(camera, mouse) ?? ActiveGizmo.Position;
+        ActiveHandle = HoveredHandle;
+        DragStart = (ActiveGizmo.Position, ActiveGizmo.Rotation, ActiveGizmo.Position, mouse);
+        DragStart.Hit = DragPoint(camera, mouse) ?? ActiveGizmo.Position;
         return true;
     }
 
@@ -88,40 +88,40 @@ internal sealed class TransformGizmos
 
         var point = DragPoint(camera, mouse);
 
-        if (activeHandle <= MoveScreen)
+        if (ActiveHandle <= MoveScreen)
         {
             if (point is { } hit)
             {
-                ActiveGizmo.Position = dragStart.Position + (hit - dragStart.Hit);
+                ActiveGizmo.Position = DragStart.Position + (hit - DragStart.Hit);
             }
 
             return;
         }
 
-        var axis = Axes[activeHandle - Rotate];
+        var axis = Axes[ActiveHandle - Rotate];
 
         // A ring seen edge on has no usable plane, so the horizontal mouse travel turns it instead
-        var angle = (mouse.X - dragStart.Mouse.X) * 0.01f;
+        var angle = (mouse.X - DragStart.Mouse.X) * 0.01f;
 
         if (point is { } ringHit && MathF.Abs(Vector3.Dot(axis, camera.ScreenPointToDirection(mouse))) >= 0.1f)
         {
-            var from = dragStart.Hit - dragStart.Position;
-            var to = ringHit - dragStart.Position;
+            var from = DragStart.Hit - DragStart.Position;
+            var to = ringHit - DragStart.Position;
             angle = MathF.Atan2(Vector3.Dot(axis, Vector3.Cross(from, to)), Vector3.Dot(from, to));
         }
 
-        ActiveGizmo.Rotation = Quaternion.Normalize(Quaternion.Concatenate(dragStart.Rotation, Quaternion.CreateFromAxisAngle(axis, angle)));
+        ActiveGizmo.Rotation = Quaternion.Normalize(Quaternion.Concatenate(DragStart.Rotation, Quaternion.CreateFromAxisAngle(axis, angle)));
     }
 
     public void EndDrag()
     {
         ActiveGizmo = null;
-        activeHandle = NoHandle;
+        ActiveHandle = NoHandle;
     }
 
     public void Draw(ToolRenderContext context, Camera camera)
     {
-        var (highlighted, highlightedHandle) = ActiveGizmo != null ? (ActiveGizmo, activeHandle) : (HoveredGizmo, hoveredHandle);
+        var (highlighted, highlightedHandle) = ActiveGizmo != null ? (ActiveGizmo, ActiveHandle) : (HoveredGizmo, HoveredHandle);
 
         context.PushRenderMode(ToolRenderMode.WireframeNoZ);
 
@@ -129,9 +129,20 @@ internal sealed class TransformGizmos
         {
             foreach (var (handle, from, to) in CollectLines(camera, gizmo))
             {
-                var color = gizmo == highlighted && handle == highlightedHandle
-                    ? Color32.Yellow
-                    : handle == MoveScreen ? Color32.White : AxisColors[handle % Rotate];
+                Color32 color;
+
+                if (gizmo == highlighted && handle == highlightedHandle)
+                {
+                    color = Color32.Yellow;
+                }
+                else if (handle == MoveScreen)
+                {
+                    color = Color32.White;
+                }
+                else
+                {
+                    color = AxisColors[handle % Rotate];
+                }
 
                 context.DrawLine(from, to, color);
             }
@@ -143,14 +154,14 @@ internal sealed class TransformGizmos
     // The lines a gizmo is drawn with and picked by, each with the handle it belongs to
     private List<(int Handle, Vector3 From, Vector3 To)> CollectLines(Camera camera, Gizmo gizmo)
     {
-        lines.Clear();
+        Lines.Clear();
 
         var center = gizmo.Position;
         var depth = Vector3.Dot(center - camera.Location, camera.Forward);
 
         if (!gizmo.Visible || !gizmo.HasValue || depth <= 0f || camera.WindowSize.Y <= 0f)
         {
-            return lines;
+            return Lines;
         }
 
         // World units covering a fixed number of pixels here, so the handles keep their screen size
@@ -158,7 +169,7 @@ internal sealed class TransformGizmos
 
         for (var axis = 0; axis < 3; axis++)
         {
-            lines.Add((axis, center, center + (Axes[axis] * size)));
+            Lines.Add((axis, center, center + (Axes[axis] * size)));
 
             if (!gizmo.AllowRotation)
             {
@@ -173,18 +184,18 @@ internal sealed class TransformGizmos
             {
                 var (sin, cos) = MathF.SinCos(i * MathF.Tau / RingSegments);
                 var point = center + (u * cos) + (v * sin);
-                lines.Add((Rotate + axis, previous, point));
+                Lines.Add((Rotate + axis, previous, point));
                 previous = point;
             }
         }
 
         var right = camera.Right * size * 0.06f;
         var up = camera.Up * size * 0.06f;
-        lines.Add((MoveScreen, center - right - up, center + right - up));
-        lines.Add((MoveScreen, center + right - up, center + right + up));
-        lines.Add((MoveScreen, center + right + up, center - right + up));
-        lines.Add((MoveScreen, center - right + up, center - right - up));
-        return lines;
+        Lines.Add((MoveScreen, center - right - up, center + right - up));
+        Lines.Add((MoveScreen, center + right - up, center + right + up));
+        Lines.Add((MoveScreen, center + right + up, center - right + up));
+        Lines.Add((MoveScreen, center - right + up, center - right - up));
+        return Lines;
     }
 
     // Point under the cursor on the active handle's axis, on the screen plane or on the plane of its ring
@@ -192,11 +203,11 @@ internal sealed class TransformGizmos
     {
         var origin = camera.Location;
         var direction = camera.ScreenPointToDirection(mouse);
-        var start = dragStart.Position;
+        var start = DragStart.Position;
 
-        if (activeHandle < MoveScreen)
+        if (ActiveHandle < MoveScreen)
         {
-            var axis = Axes[activeHandle];
+            var axis = Axes[ActiveHandle];
             var along = Vector3.Dot(axis, direction);
             var denominator = 1f - (along * along);
 
@@ -209,7 +220,7 @@ internal sealed class TransformGizmos
             return start + (axis * (((along * Vector3.Dot(direction, toStart)) - Vector3.Dot(axis, toStart)) / denominator));
         }
 
-        var normal = activeHandle == MoveScreen ? camera.Forward : Axes[activeHandle - Rotate];
+        var normal = ActiveHandle == MoveScreen ? camera.Forward : Axes[ActiveHandle - Rotate];
         var facing = Vector3.Dot(normal, direction);
         var distance = MathF.Abs(facing) < 1e-5f ? -1f : Vector3.Dot(normal, start - origin) / facing;
         return distance < 0f ? null : origin + (direction * distance);
