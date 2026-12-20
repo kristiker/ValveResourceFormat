@@ -91,7 +91,18 @@ internal sealed partial class ViewerApp : UiApp
     ];
 
     // Key hints of the viewer in the selected tab, shown in the status bar in place of the app hints
-    private static readonly (string Keys, string Action)[] TextureKeyHints = [("Drag", "Pan"), ("Scroll", "Zoom")];
+    private static readonly (string Keys, string Action)[] TextureKeyHints =
+    [
+        ("Arrows", "Pan"),
+        ("Scroll", "Zoom"),
+        ("Ctrl+Scroll", "Pan H"),
+        ("Shift+Scroll", "Pan V"),
+        ("Ctrl+0", "Reset zoom"),
+        ("Ctrl+\u00B1", "Zoom"),
+        ("Ctrl+C", "Copy"),
+        ("Ctrl+S", "Save"),
+        ("F11", "Fullscreen"),
+    ];
 
     private static readonly (string Keys, string Action)[] SceneKeyHints =
     [
@@ -114,7 +125,15 @@ internal sealed partial class ViewerApp : UiApp
     ];
 
     private static readonly (string Keys, string Action)[] MaterialKeyHints = [("Drag", "Orbit"), ("Shift", "Pan"), ("Scroll", "Zoom")];
-    private static readonly (string Keys, string Action)[] GraphKeyHints = [("Drag", "Pan"), ("Scroll", "Zoom"), ("Home", "Fit")];
+    private static readonly (string Keys, string Action)[] GraphKeyHints =
+    [
+        ("Drag", "Pan"),
+        ("Scroll", "Zoom"),
+        ("Shift+Click", "Multi-select"),
+        ("Ctrl+Drag", "Move connected"),
+        ("Right click", "Menu"),
+        ("Ctrl+0", "Fit"),
+    ];
 
     private static readonly (string Keys, string Action)[] SoundKeyHints =
     [

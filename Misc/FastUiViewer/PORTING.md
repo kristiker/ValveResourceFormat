@@ -30,8 +30,11 @@ Gaps in ported tools, compared to Source 2 Viewer:
 
 ## Viewers
 
-Sidebars matched to Source 2 Viewer: map, model, particle, material. Not compared yet: texture,
-animation graph, navmesh and the other viewers.
+Sidebars matched to Source 2 Viewer: map, model, particle, material, texture, animation graph, navmesh.
+Not compared yet: the other viewers.
+
+- Graphs have no Ctrl+C copy, Ctrl+S save or F11 fullscreen, which Source 2 Viewer has through its texture viewer.
+- Material parameters go one level deeper than Source 2 Viewer: the shader's groups are shown under each heading.
 
 ## Per-frame allocations
 

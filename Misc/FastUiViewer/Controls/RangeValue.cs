@@ -31,9 +31,17 @@ internal sealed class RangeValue
     public string Text;
 
     /// <summary>Builds the label, slider and field; returns true when the value changed.</summary>
-    public bool Build(Ui ui, string label)
+    public bool Build(Ui ui, string label, bool enabled = true, Size? labelColumn = null)
     {
-        using var row = Sidebar.LabeledRow(ui, label);
+        using var row = Sidebar.LabeledRow(ui, label, enabled, labelColumn);
+
+        if (!enabled)
+        {
+            Sidebar.DisabledSlider(ui);
+            Sidebar.ReadOnlyField(ui, Text, FieldWidth);
+            return false;
+        }
+
         var position = Max > Min ? (Value - Min) / (Max - Min) : 0;
         var changed = false;
 

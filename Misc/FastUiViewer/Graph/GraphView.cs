@@ -432,7 +432,7 @@ internal abstract partial class GraphView : IResourceViewer
             OpenContextMenu(HitTest(graphPoint).Node, mouse);
         }
 
-        if (hovered && !ui.KeysTaken && input.Keys.Contains(UiKey.Home))
+        if (hovered && !ui.KeysTaken && (input.Keys.Contains(UiKey.Home) || input.CtrlPressed(UiKey.Zero)))
         {
             NeedsFit = true;
         }
@@ -701,7 +701,7 @@ internal abstract partial class GraphView : IResourceViewer
 
         using var controls = Sidebar.BeginControls(ui);
 
-        using (Sidebar.Section(ui, "Graph"))
+        using (ui.Node().ExpandWidth().FlowDir(Axis.Y).Enter())
         {
             foreach (var line in StatsLines)
             {
@@ -762,7 +762,7 @@ internal abstract partial class GraphView : IResourceViewer
         ui.Text("seconds when the graph opens.").TextColor(Theme.ContrastSoft);
         ui.SetFont(Sidebar.BodyFont);
 
-        if (Sidebar.Button(ui, "Reduce Visual Graph Complexity") && !Working)
+        if (Sidebar.Button(ui, "Reduce Graph Complexity") && !Working)
         {
             RunWork("Reducing visual complexity\u2026", Document.ReduceVisualComplexity);
         }

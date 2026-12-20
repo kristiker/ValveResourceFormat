@@ -87,7 +87,11 @@ internal static class Sidebar
     /// Starts a line with <paramref name="label"/> on the left at its own width; the control built in the returned
     /// scope fills the rest of the line.
     /// </summary>
-    public static NodeScope LabeledRow(Ui ui, string label)
+    /// <remarks>
+    /// With <paramref name="labelColumn"/> the label is right aligned in a column of that width and cut with an
+    /// ellipsis, so the controls of consecutive rows line up.
+    /// </remarks>
+    public static NodeScope LabeledRow(Ui ui, string label, bool enabled = true, Size? labelColumn = null)
     {
         var row = ui.Node().ExpandWidth().Height(ControlHeight).Gap(8).AlignContentY(0.5f).Enter();
         ui.SetFont(SmallFont);
@@ -95,9 +99,34 @@ internal static class Sidebar
         ControlProbe.LabelRow(label);
 #endif
 
-        ui.Text(label).TextColor(Theme.ContrastSoft);
+        var text = ui.Text(label).TextColor(enabled ? Theme.ContrastSoft : Theme.Disabled);
+
+        if (labelColumn is { } width)
+        {
+            text.Width(width).TextAlign(1);
+        }
 
         return row;
+    }
+
+    /// <summary>Label column of rows whose controls line up, such as material parameters.</summary>
+    public static readonly Size AlignedLabelColumn = Size.Percent(42);
+
+    /// <summary>A heading inside a section, over the rows and groups under it.</summary>
+    public static void Heading(Ui ui, string text)
+    {
+        ui.SetFont(SmallFont);
+
+        using var heading = ui.Node().ExpandWidth().FlowDir(Axis.Y).PaddingTop(8).Gap(2).Enter();
+        ui.Text(text).TextColor(Theme.Contrast);
+        ui.Node().ExpandWidth().Height(1).Background(Theme.Border);
+    }
+
+    /// <summary>A label grouping the rows under it, nested below a <see cref="Heading"/>.</summary>
+    public static void Subheading(Ui ui, string text)
+    {
+        ui.SetFont(SmallFont);
+        ui.Text(text).PaddingTop(4).PaddingLeft(8).TextColor(Theme.Contrast);
     }
 
     /// <summary>
@@ -217,9 +246,9 @@ internal static class Sidebar
     /// A label beside a box showing the selected option, which opens the options in a list over the view; returns true
     /// when the selection changed. The caller keeps <paramref name="open"/> between frames.
     /// </summary>
-    public static bool Dropdown(Ui ui, string label, ReadOnlySpan<string> options, ref int selected, ref bool open, bool enabled = true)
+    public static bool Dropdown(Ui ui, string label, ReadOnlySpan<string> options, ref int selected, ref bool open, bool enabled = true, Size? labelColumn = null)
     {
-        using var row = LabeledRow(ui, label);
+        using var row = LabeledRow(ui, label, labelColumn: labelColumn);
 
         if (enabled)
         {
@@ -706,6 +735,18 @@ internal static class Sidebar
     public static NodeScope ButtonRow(Ui ui) => ui.Node().ExpandWidth().Gap(6).Enter();
 
     /// <summary>A text field for a number; returns true when the text changed.</summary>
+    /// <summary>A number shown in a field that cannot be edited.</summary>
+    public static void ReadOnlyField(Ui ui, string text, Size width)
+    {
+        ui.SetFont(SmallFont);
+
+        using var field = ui.Node().Width(width).Height(ControlHeight).PaddingX(6).AlignContentY(0.5f).Clip().Border(Theme.Border, 1, 4).Enter();
+        ui.Text(text).TextColor(Theme.Disabled);
+    }
+
+    /// <summary>A slider track that cannot be dragged.</summary>
+    public static void DisabledSlider(Ui ui) => DisabledSliderBar(ui, ui.Node().ExpandWidth().Height(18));
+
     public static bool NumberField(Ui ui, ref string text, Size width)
     {
         ui.SetFont(SmallFont);

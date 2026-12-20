@@ -42,17 +42,21 @@ internal sealed partial class TextureView
 
     private void BuildSave(Ui ui)
     {
-        using var section = Sidebar.Section(ui, "Export");
-
         if (SvgData != null)
         {
+            using var section = Sidebar.Section(ui, "Export");
             BuildSvgSave(ui, SvgData);
             return;
         }
 
-        if (Sidebar.Button(ui, "Save to disk"))
+        using (ui.Node().ExpandWidth().Gap(8).AlignContentY(0.5f).Enter())
         {
-            SaveToDisk(ui);
+            if (Sidebar.Button(ui, "Save to disk\u2026"))
+            {
+                SaveToDisk(ui);
+            }
+
+            Sidebar.Label(ui, "or Ctrl-C to copy");
         }
 
         if (SaveStatus is { } status)

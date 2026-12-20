@@ -457,6 +457,14 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             {
                 BuildSidebar(ui);
             }
+
+            if (GetSidebarFooter() is { } footer)
+            {
+                using (ui.Node().ExpandWidth().Padding(10, 8).Enter())
+                {
+                    Sidebar.Label(ui, footer);
+                }
+            }
         }
 
         if (SidebarOnLeft)
@@ -562,6 +570,9 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
     /// <summary>Builds the controls in the sidebar, on the UI thread.</summary>
     protected abstract void BuildSidebar(Ui ui);
+
+    /// <summary>Line pinned under the sidebar controls, such as the zoom or the move speed, or null for none.</summary>
+    protected virtual string? GetSidebarFooter() => null;
 
     /// <summary>Reads input on the UI thread, calling <see cref="Invalidate"/> when the view changed.</summary>
     protected abstract void HandleInput(Ui ui, Node node);

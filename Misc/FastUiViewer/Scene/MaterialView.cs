@@ -44,11 +44,14 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
         Color,
     }
 
-    /// <summary>A material parameter; parameters only the shader has are shown but not editable.</summary>
+    /// <summary>A material parameter; parameters the shader does not have are shown but not editable.</summary>
     private sealed class ParamRow(string key, string name, ParamKind kind, bool editable, int count, float[] min, float[] max, float[] values)
     {
         public string Key => key;
         public string Name => name;
+
+        /// <summary>Group within the heading, as the shader declares it, or empty.</summary>
+        public string Group { get; init; } = string.Empty;
         public ParamKind Kind => kind;
         public bool Editable => editable;
         public int Count => count;
@@ -61,8 +64,6 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
 
         public ColorPicker? Picker { get; } = kind == ParamKind.Color ? new ColorPicker(new Vector3(values[0], values[1], values[2])) : null;
 
-        /// <summary>Values of a parameter that is not editable, which never change.</summary>
-        public string ValueText { get; } = string.Join(' ', values.Take(count).Select(FormatValue));
     }
 
     private sealed record ParamGroup(string Heading, ParamRow[] Rows);
@@ -229,6 +230,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
         foreach (var name in names)
         {
             var inMaterial = material.FloatParams.ContainsKey(name) || material.IntParams.ContainsKey(name) || material.VectorParams.ContainsKey(name);
+            var inShader = shaderParams.FloatParams.ContainsKey(name) || shaderParams.IntParams.ContainsKey(name) || shaderParams.VectorParams.ContainsKey(name);
             var description = descriptions.GetValueOrDefault(name);
 
             // Parameters only the shader has are listed when its features describe them
@@ -237,7 +239,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
                 continue;
             }
 
-            if (CreateRow(material, shaderParams, name, inMaterial, description) is { } row)
+            if (CreateRow(material, shaderParams, name, inShader, description) is { } row)
             {
                 rows.Add((row, description));
             }
@@ -257,11 +259,12 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
     private static ParamRow? CreateRow(RenderMaterial material, RenderMaterial shaderParams, string name, bool editable, VfxVariableDescription? description)
     {
         var displayName = NormalizeParameterName(name);
+        var group = description?.UiGroup.Group ?? string.Empty;
 
         if (material.FloatParams.TryGetValue(name, out var floatValue) || shaderParams.FloatParams.TryGetValue(name, out floatValue))
         {
             var (min, max) = FloatRange(description, floatValue);
-            return new ParamRow(name, displayName, ParamKind.Float, editable, 1, [min], [max], [floatValue]);
+            return new ParamRow(name, displayName, ParamKind.Float, editable, 1, [min], [max], [floatValue]) { Group = group };
         }
 
         if (material.IntParams.TryGetValue(name, out var intValue) || shaderParams.IntParams.TryGetValue(name, out intValue))
@@ -270,7 +273,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
 
             if (material.Shader.IsBooleanParameter(name) || (name.StartsWith("F_", StringComparison.OrdinalIgnoreCase) && value is 0 or 1))
             {
-                return new ParamRow(name, displayName, ParamKind.Bool, editable, 1, [], [], [value]);
+                return new ParamRow(name, displayName, ParamKind.Bool, editable, 1, [], [], [value]) { Group = group };
             }
 
             var min = description?.IntMins[0] ?? Math.Min(value, 0);
@@ -282,7 +285,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
                 max = Math.Max(value, 1);
             }
 
-            return new ParamRow(name, displayName, ParamKind.Int, editable, 1, [min], [Math.Max(max, min + 1)], [Math.Clamp(value, min, max)]);
+            return new ParamRow(name, displayName, ParamKind.Int, editable, 1, [min], [Math.Max(max, min + 1)], [Math.Clamp(value, min, max)]) { Group = group };
         }
 
         if (!material.VectorParams.TryGetValue(name, out var vector) && !shaderParams.VectorParams.TryGetValue(name, out vector))
@@ -292,11 +295,11 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
 
         if (description?.UiType == UiType.Color)
         {
-            return new ParamRow(name, displayName, ParamKind.Color, editable, 3, [], [], [vector.X, vector.Y, vector.Z, 1]);
+            return new ParamRow(name, displayName, ParamKind.Color, editable, 3, [], [], [vector.X, vector.Y, vector.Z, 1]) { Group = group };
         }
 
         var count = Math.Clamp(material.Shader.GetRegisterSize(name), 1, 4);
-        return new ParamRow(name, displayName, ParamKind.Vector, editable, count, [], [], [vector.X, vector.Y, vector.Z, vector.W]);
+        return new ParamRow(name, displayName, ParamKind.Vector, editable, count, [], [], [vector.X, vector.Y, vector.Z, vector.W]) { Group = group };
     }
 
     /// <summary>Slider range of a float, widened to include its value; an unusable range starts at 0 to 1.</summary>
@@ -428,51 +431,59 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
                 OpenFile?.Invoke(loaded.ShaderPath);
             }
 
-            if (loaded.PreviewNames.Length > 1 && Sidebar.Dropdown(ui, "Render Mesh", loaded.PreviewNames, ref PreviewIndex, ref PreviewOpen))
+            if (loaded.PreviewNames.Length > 1 && Sidebar.Dropdown(ui, "Render Mesh", loaded.PreviewNames, ref PreviewIndex, ref PreviewOpen, labelColumn: Sidebar.AlignedLabelColumn))
             {
                 Post(Enum.Parse<PreviewObject>(loaded.PreviewNames[PreviewIndex]), SetPreview);
             }
 
             BuildRenderColor(ui);
-
-            // Parameters without a group follow the render mesh, as in Source 2 Viewer
-            for (var i = 0; i < loaded.Groups.Length; i++)
-            {
-                if (loaded.Groups[i].Heading.Length == 0)
-                {
-                    using var id = ui.PushId(i);
-                    BuildParameters(ui, loaded.Groups[i]);
-                }
-            }
         }
+
+        if (loaded.Groups.Length == 0)
+        {
+            return;
+        }
+
+        // Parameters without a heading come first, then each heading with its groups nested under it
+        using var parameters = Sidebar.Section(ui, "Parameters");
 
         for (var i = 0; i < loaded.Groups.Length; i++)
         {
             var group = loaded.Groups[i];
+            using var id = ui.PushId(i);
 
-            if (group.Heading.Length == 0)
+            if (group.Heading.Length > 0)
             {
-                continue;
+                Sidebar.Heading(ui, group.Heading);
             }
 
-            using var id = ui.PushId(i);
-            using var section = Sidebar.Section(ui, group.Heading);
             BuildParameters(ui, group);
         }
     }
 
     private void BuildParameters(Ui ui, ParamGroup group)
     {
+        var shownGroup = string.Empty;
+
         for (var j = 0; j < group.Rows.Length; j++)
         {
+            var row = group.Rows[j];
+
+            // Rows are sorted by group, so a new name starts the next group
+            if (row.Group.Length > 0 && row.Group != shownGroup)
+            {
+                shownGroup = row.Group;
+                Sidebar.Subheading(ui, shownGroup);
+            }
+
             using var rowId = ui.PushId(j);
-            BuildParameter(ui, group.Rows[j]);
+            BuildParameter(ui, row);
         }
     }
 
     private void BuildRenderColor(Ui ui)
     {
-        if (RenderColor.Build(ui, "Render Color"))
+        if (RenderColor.Build(ui, "Render Color", labelColumn: Sidebar.AlignedLabelColumn))
         {
             Post(new Vector4(RenderColor.Color, 1), tint =>
             {
@@ -486,16 +497,10 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
 
     private void BuildParameter(Ui ui, ParamRow row)
     {
-        if (!row.Editable)
-        {
-            Sidebar.Info(ui, row.Name, row.ValueText);
-            return;
-        }
-
         switch (row.Kind)
         {
             case ParamKind.Bool:
-                if (Sidebar.Checkbox(ui, row.Name, ref row.Checked))
+                if (BuildCheckbox(ui, row))
                 {
                     Post(row.Key, row.Checked ? 1 : 0, SetInt);
                 }
@@ -503,7 +508,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
                 break;
 
             case ParamKind.Float or ParamKind.Int:
-                if (row.Range!.Build(ui, row.Name))
+                if (row.Range!.Build(ui, row.Name, row.Editable, Sidebar.AlignedLabelColumn))
                 {
                     Post((row.Key, row.Kind, row.Range.Value), scalar => SetScalar(scalar.Key, scalar.Kind, scalar.Value));
                 }
@@ -511,7 +516,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
                 break;
 
             case ParamKind.Color:
-                if (row.Picker!.Build(ui, row.Name))
+                if (row.Picker!.Build(ui, row.Name, row.Editable, Sidebar.AlignedLabelColumn))
                 {
                     Post(row.Key, new Vector4(row.Picker.Color, 1), (key, color) => PreviewMaterial!.VectorParams[key] = color);
                 }
@@ -529,16 +534,29 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
         }
     }
 
+    /// <summary>The name in the label column and the box in the control column; returns true when toggled.</summary>
+    private static bool BuildCheckbox(Ui ui, ParamRow row)
+    {
+        using var line = Sidebar.LabeledRow(ui, row.Name, row.Editable, Sidebar.AlignedLabelColumn);
+        return Sidebar.Checkbox(ui, string.Empty, ref row.Checked, row.Editable);
+    }
+
     /// <summary>A number field per component; returns true when a typed value parsed.</summary>
     private static bool BuildVectorFields(Ui ui, ParamRow row)
     {
         var changed = false;
 
-        using var fields = Sidebar.LabeledRow(ui, row.Name);
+        using var fields = Sidebar.LabeledRow(ui, row.Name, row.Editable, Sidebar.AlignedLabelColumn);
 
         for (var i = 0; i < row.Count; i++)
         {
             using var id = ui.PushId(i);
+
+            if (!row.Editable)
+            {
+                Sidebar.ReadOnlyField(ui, row.Texts[i], Size.Expand());
+                continue;
+            }
 
             if (Sidebar.NumberField(ui, ref row.Texts[i], Size.Expand()) && ValueParsing.TryParseFloat(row.Texts[i], out var value))
             {

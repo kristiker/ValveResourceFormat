@@ -29,13 +29,13 @@ internal sealed class ColorPicker(Vector3 color)
     public bool Open { get; private set; }
 
     /// <summary>Builds the swatch row, and the picker while open; returns true when the color changed.</summary>
-    public bool Build(Ui ui, string label)
+    public bool Build(Ui ui, string label, bool enabled = true, Size? labelColumn = null)
     {
-        using (Sidebar.LabeledRow(ui, label))
+        using (Sidebar.LabeledRow(ui, label, enabled, labelColumn))
         {
             var swatch = ui.Node(Size.Expand(), 20).Background(Rgba.FromVector3(Color), 4).Border(Theme.Border, 1, 4);
 
-            if (swatch.OnClick())
+            if (enabled && swatch.OnClick())
             {
                 Toggle();
             }

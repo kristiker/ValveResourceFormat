@@ -121,6 +121,10 @@ internal sealed class VisibilityView(RenderThread thread, Package? package, stri
 
     protected override bool UsesDefaultLighting => false;
 
+    protected override bool HasWireframeControl => false;
+
+    protected override bool HasDisplayControls => false;
+
     protected override void LoadScene(GameFileLoader fileLoader)
     {
         Scene.Add(new VisibilitySceneNode(Scene, visibility) { Layers = [WorldLayer.VisibilityClusters] }, false);
@@ -133,6 +137,10 @@ internal sealed class BombDamageView(RenderThread thread, Package? package, stri
     public override string TabName => "BOMB DAMAGE";
 
     protected override bool UsesDefaultLighting => false;
+
+    protected override bool HasWireframeControl => false;
+
+    protected override bool HasDisplayControls => false;
 
     protected override void LoadScene(GameFileLoader fileLoader)
     {
@@ -150,6 +158,10 @@ internal sealed class NavMeshView(RenderThread thread, Package? package, string 
 
     protected override bool UsesDefaultLighting => false;
 
+    protected override bool HasWireframeControl => false;
+
+    protected override bool HasDisplayControls => false;
+
     protected override void LoadScene(GameFileLoader fileLoader)
     {
         NavMeshSceneNode.AddNavNodesToScene(navMesh, Scene, NavHullNames.Read(fileLoader, navMesh.GenerationParams?.HullPresetName));
@@ -165,6 +177,10 @@ internal sealed class NavSpaceView(RenderThread thread, Package? package, string
     public override string TabName => "NAV SPACE";
 
     protected override bool UsesDefaultLighting => false;
+
+    protected override bool HasWireframeControl => false;
+
+    protected override bool HasDisplayControls => false;
 
     protected override void LoadScene(GameFileLoader fileLoader)
     {

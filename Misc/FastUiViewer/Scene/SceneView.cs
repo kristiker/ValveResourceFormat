@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Diagnostics;
+using System.Globalization;
 using OpenTK.Graphics.OpenGL;
 using ValvePak;
 using ValveResourceFormat;
@@ -163,6 +164,21 @@ internal abstract partial class SceneView : RenderView
         Input!.SaveCameraForTransition();
         Input.Camera.SetFromTransformMatrix(transform);
     }
+
+    // Sidebar footer, written by the render thread when the wheel changes the speed or orbit distance
+    private volatile string? MoveSpeedText;
+
+    protected override string? GetSidebarFooter() => MoveSpeedText;
+
+    private void UpdateMoveSpeedText(UserInput input)
+    {
+        MoveSpeedText = input.OrbitMode
+            ? string.Create(CultureInfo.InvariantCulture, $"Orbit distance: {input.OrbitDistance:0.0} (scroll to change)")
+            : FormatMoveSpeed(input.MoveSpeed);
+        Thread.WakeUi();
+    }
+
+    private static string FormatMoveSpeed(float speed) => string.Create(CultureInfo.InvariantCulture, $"Move speed: {speed:0} u/s (scroll to change)");
 
     /// <summary>Advances state the renderer does not update itself, on the render thread before the scene updates.</summary>
     protected virtual void UpdateScene(float frameTime)
@@ -822,6 +838,7 @@ internal abstract partial class SceneView : RenderView
         Input.PhysicsWorld = Renderer.EntitySystem.PhysicsWorld;
         PlaceCamera(Input.Camera);
         Input.SetMoveSpeedRange(Scene.GetNodeBounds().Size.MaxComponent());
+        MoveSpeedText = FormatMoveSpeed(Input.MoveSpeed);
         Renderer.Camera.CopyFrom(Input.Camera);
         Context.ShaderLoader.LinkLoadedShaders();
 
@@ -923,6 +940,7 @@ internal abstract partial class SceneView : RenderView
         if (RenderWheel != 0 && !input.WalkMode)
         {
             input.OnMouseWheel(RenderWheel * 120);
+            UpdateMoveSpeedText(input);
         }
 
         input.MouseSensitivity = AppSettings.MouseSensitivity;

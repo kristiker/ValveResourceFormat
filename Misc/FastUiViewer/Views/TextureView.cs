@@ -18,6 +18,12 @@ internal sealed partial class TextureView : RenderView
 {
     private const float MinScale = 1f / 64;
     private const float MaxScale = 64;
+
+    /// <summary>Pixels a Shift or Ctrl wheel notch pans the image.</summary>
+    private const float WheelPanStep = 50;
+
+    /// <summary>Pixels per second the arrow keys pan the image.</summary>
+    private const float ArrowPanSpeed = 300;
     private const float ZoomStep = 1.2f;
 
     /// <summary>Channel split modes of texture_decode: none, RGB beside alpha, and each channel apart.</summary>
@@ -86,6 +92,13 @@ internal sealed partial class TextureView : RenderView
     // UI thread state, in framebuffer pixels: the image pixel at view pixel p is (p + Position) / Scale
     private Vector2 Position;
     private float Scale = 1;
+
+    // Footer text, made again only when the zoom changes
+    private string? ZoomText;
+    private float ZoomTextScale;
+
+    // Timestamp of the last arrow key pan frame, 0 while no arrow is held
+    private long ArrowPanTime;
     private bool Fitted = true;
 
     /// <summary>Whether an image smaller than the view was moved off centre, after which it stays where it was left.</summary>
@@ -176,25 +189,19 @@ internal sealed partial class TextureView : RenderView
 
         for (var i = 0; i < MipCount; i++)
         {
-            var width = Math.Max(1, data.ActualWidth >> i);
-            var height = Math.Max(1, data.ActualHeight >> i);
-            MipNames[i] = string.Create(CultureInfo.InvariantCulture, $"{width} x {height}");
+            var width = MathUtils.MipLevelSize(data.Width, i);
+            var height = MathUtils.MipLevelSize(data.Height, i);
+            MipNames[i] = string.Create(CultureInfo.InvariantCulture, $"{width}x{height}");
         }
 
         ChannelIndex = Array.IndexOf(ChannelOptions, (GetDefaultChannels(resource, data, preview: false), ChannelSplitting.None));
         DecodeFlags = data.RetrieveCodecFromResourceEditInfo();
         ForceSoftwareDecode = data.IsRawAnyImage;
         SoftwareDecode = ForceSoftwareDecode;
-        var info = new List<(string, string)>
-        {
-            ("Size", MipNames[0]),
-            ("Format", data.Format.ToString()),
-            ("Mip levels", MipCount.ToString(CultureInfo.InvariantCulture)),
-        };
+        InfoRows = [("Size", MipNames[0]), ("Format", data.Format.ToString())];
 
         if (data.Depth > 1)
         {
-            info.Add(("Depth", data.Depth.ToString(CultureInfo.InvariantCulture)));
             Depth = data.Depth;
             DepthNames = CreateDepthNames(data.Depth);
         }
@@ -207,12 +214,6 @@ internal sealed partial class TextureView : RenderView
             FilteringIndex = 1;
         }
 
-        if (data.Flags != 0)
-        {
-            info.Add(("Flags", data.Flags.ToString()));
-        }
-
-        InfoRows = [.. info];
         LoadSpriteSheet(data);
     }
 
@@ -223,7 +224,7 @@ internal sealed partial class TextureView : RenderView
         Name = tabName;
         ImageSize = new Vector2(bitmap.Width, bitmap.Height);
         MipCount = 1;
-        MipNames = [string.Create(CultureInfo.InvariantCulture, $"{bitmap.Width} x {bitmap.Height}")];
+        MipNames = [string.Create(CultureInfo.InvariantCulture, $"{bitmap.Width}x{bitmap.Height}")];
         ChannelIndex = Array.IndexOf(ChannelOptions, (ChannelMapping.RGBA, ChannelSplitting.None));
         InfoRows = [("Size", MipNames[0]), ("Format", bitmap.ColorType.ToString())];
     }
@@ -475,6 +476,88 @@ internal sealed partial class TextureView : RenderView
         Position = Vector2.Round(new Vector2(x, y));
     }
 
+    private void PanBy(Vector2 delta)
+    {
+        StartZoomEase();
+        Position += delta;
+        MovedFromOrigin |= !IsZoomedIn;
+        Fitted = false;
+    }
+
+    /// <summary>Moves the image while arrow keys are held, faster with Shift or Ctrl; returns whether it moved.</summary>
+    private bool PanWithArrowKeys(Ui ui)
+    {
+        var input = ui.Input;
+        var direction = Vector2.Zero;
+
+        if (!ui.TextFocused && !ui.KeysTaken)
+        {
+            if (input.IsHeld(UiKey.Up))
+            {
+                direction.Y -= 1;
+            }
+
+            if (input.IsHeld(UiKey.Down))
+            {
+                direction.Y += 1;
+            }
+
+            if (input.IsHeld(UiKey.Left))
+            {
+                direction.X -= 1;
+            }
+
+            if (input.IsHeld(UiKey.Right))
+            {
+                direction.X += 1;
+            }
+        }
+
+        if (direction == Vector2.Zero)
+        {
+            ArrowPanTime = 0;
+            return false;
+        }
+
+        var now = Stopwatch.GetTimestamp();
+
+        // The first frame of a press has no previous frame to time against
+        var frameTime = 1f / 60;
+
+        if (ArrowPanTime != 0)
+        {
+            frameTime = MathF.Min((float)Stopwatch.GetElapsedTime(ArrowPanTime, now).TotalSeconds, 0.1f);
+        }
+
+        ArrowPanTime = now;
+
+        var speed = ArrowPanSpeed;
+
+        if (input.Shift)
+        {
+            speed *= 4;
+        }
+        else if (input.Ctrl)
+        {
+            speed *= 2;
+        }
+
+        PanBy(direction * speed * frameTime);
+        ui.RequestFrame();
+        return true;
+    }
+
+    protected override string? GetSidebarFooter()
+    {
+        if (Scale != ZoomTextScale)
+        {
+            ZoomTextScale = Scale;
+            ZoomText = string.Create(CultureInfo.InvariantCulture, $"Zoom: {Scale * 100:0.0}% (scroll to change)");
+        }
+
+        return ZoomText;
+    }
+
     protected override void HandleInput(Ui ui, Node node)
     {
         var rect = node.Rect;
@@ -519,6 +602,30 @@ internal sealed partial class TextureView : RenderView
         }
 
         var wheel = node.OnHover() ? ui.Input.WheelY : 0;
+
+        // Shift scrolls the image vertically and Ctrl horizontally
+        if (wheel != 0 && (ui.Input.Shift || ui.Input.Ctrl))
+        {
+            var step = ui.Input.Alt ? 2 * WheelPanStep : WheelPanStep;
+            step *= -MathF.Sign(wheel);
+
+            if (ui.Input.Shift)
+            {
+                PanBy(new Vector2(0, step));
+            }
+            else
+            {
+                PanBy(new Vector2(step, 0));
+            }
+
+            wheel = 0;
+            changed = true;
+        }
+
+        if (PanWithArrowKeys(ui))
+        {
+            changed = true;
+        }
 
         if (!ui.TextFocused && node.OnHover())
         {
