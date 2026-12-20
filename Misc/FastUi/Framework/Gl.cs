@@ -11,7 +11,6 @@ internal static unsafe class Gl
     public const uint COLOR_BUFFER_BIT = 0x4000;
     public const uint BLEND = 0x0BE2;
     public const uint SCISSOR_TEST = 0x0C11;
-    public const uint FRAMEBUFFER_SRGB = 0x8DB9;
     public const uint ONE = 1;
     public const uint ONE_MINUS_SRC_ALPHA = 0x0303;
     public const uint ONE_MINUS_SRC1_COLOR = 0x88FA;
@@ -47,18 +46,6 @@ internal static unsafe class Gl
     public const uint WAIT_FAILED = 0x911D;
     public const uint RENDERER = 0x1F01;
     public const uint VERSION = 0x1F02;
-    public const uint FRAMEBUFFER = 0x8D40;
-    public const uint DEPTH_TEST = 0x0B71;
-    public const uint STENCIL_TEST = 0x0B90;
-    public const uint CULL_FACE = 0x0B44;
-    public const uint DEPTH_CLAMP = 0x864F;
-    public const uint POLYGON_OFFSET_FILL = 0x8037;
-    public const uint SAMPLE_ALPHA_TO_COVERAGE = 0x809E;
-    public const uint FRONT_AND_BACK = 0x0408;
-    public const uint FILL = 0x1B02;
-    public const uint FUNC_ADD = 0x8006;
-    public const uint LOWER_LEFT = 0x8CA1;
-    public const uint NEGATIVE_ONE_TO_ONE = 0x935E;
 
     public static delegate* unmanaged<float, float, float, float, void> ClearColor;
     public static delegate* unmanaged<uint, void> Clear;
@@ -68,13 +55,6 @@ internal static unsafe class Gl
     public static delegate* unmanaged<uint, void> Disable;
     public static delegate* unmanaged<uint, uint, void> BlendFunc;
     public static delegate* unmanaged<uint, int, void> PixelStorei;
-    public static delegate* unmanaged<uint, uint, void> BindFramebuffer;
-    public static delegate* unmanaged<uint, uint, void> ClipControl;
-    public static delegate* unmanaged<byte, void> DepthMask;
-    public static delegate* unmanaged<byte, byte, byte, byte, void> ColorMask;
-    public static delegate* unmanaged<uint, uint, void> PolygonMode;
-    public static delegate* unmanaged<uint, void> BlendEquation;
-    public static delegate* unmanaged<uint, uint, void> BindSampler;
     public static delegate* unmanaged<uint, byte*> GetString;
     public static delegate* unmanaged<int, int, int, int, uint, uint, void*, void> ReadPixels;
 
@@ -133,13 +113,6 @@ internal static unsafe class Gl
         Disable = (delegate* unmanaged<uint, void>)Get("glDisable");
         BlendFunc = (delegate* unmanaged<uint, uint, void>)Get("glBlendFunc");
         PixelStorei = (delegate* unmanaged<uint, int, void>)Get("glPixelStorei");
-        BindFramebuffer = (delegate* unmanaged<uint, uint, void>)Get("glBindFramebuffer");
-        ClipControl = (delegate* unmanaged<uint, uint, void>)Get("glClipControl");
-        DepthMask = (delegate* unmanaged<byte, void>)Get("glDepthMask");
-        ColorMask = (delegate* unmanaged<byte, byte, byte, byte, void>)Get("glColorMask");
-        PolygonMode = (delegate* unmanaged<uint, uint, void>)Get("glPolygonMode");
-        BlendEquation = (delegate* unmanaged<uint, void>)Get("glBlendEquation");
-        BindSampler = (delegate* unmanaged<uint, uint, void>)Get("glBindSampler");
         GetString = (delegate* unmanaged<uint, byte*>)Get("glGetString");
         ReadPixels = (delegate* unmanaged<int, int, int, int, uint, uint, void*, void>)Get("glReadPixels");
 

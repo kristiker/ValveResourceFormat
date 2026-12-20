@@ -583,29 +583,9 @@ internal sealed unsafe class QuadRenderer
         Fences[segment] = 0;
     }
 
-    /// <summary>Restores the state this renderer assumes, which other GL code in the context (such as an embedded 3D renderer) may have changed.</summary>
-    private static void ResetState()
-    {
-        Gl.BindFramebuffer(Gl.FRAMEBUFFER, 0);
-        Gl.ClipControl(Gl.LOWER_LEFT, Gl.NEGATIVE_ONE_TO_ONE);
-        Gl.Disable(Gl.DEPTH_TEST);
-        Gl.Disable(Gl.STENCIL_TEST);
-        Gl.Disable(Gl.CULL_FACE);
-        Gl.Disable(Gl.DEPTH_CLAMP);
-        Gl.Disable(Gl.POLYGON_OFFSET_FILL);
-        Gl.Disable(Gl.SAMPLE_ALPHA_TO_COVERAGE);
-        Gl.Disable(Gl.FRAMEBUFFER_SRGB);
-        Gl.DepthMask(0);
-        Gl.ColorMask(1, 1, 1, 1);
-        Gl.PolygonMode(Gl.FRONT_AND_BACK, Gl.FILL);
-        Gl.BlendEquation(Gl.FUNC_ADD);
-        Gl.BindSampler(0, 0);
-        Gl.BindSampler(1, 0);
-    }
-
     public void Render(DrawList list, int width, int height, uint clearColor)
     {
-        ResetState();
+        // Other state stays at the context defaults, as nothing else draws in a UI context
         Gl.Viewport(0, 0, width, height);
         Gl.Disable(Gl.SCISSOR_TEST);
         Gl.ClearColor((clearColor & 0xFF) / 255f, ((clearColor >> 8) & 0xFF) / 255f, ((clearColor >> 16) & 0xFF) / 255f, 1f);
