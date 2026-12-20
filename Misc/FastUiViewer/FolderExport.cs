@@ -120,7 +120,7 @@ internal sealed class FolderExport : IDisposable
 
             List<string> options = [DoNotExport, firstType];
 
-            if (firstType is "vmdl" or "vmesh" or "vmap" or "vwrld" or "vwnod" or "vnmclip" or "vnmskel")
+            if (GltfModelExporter.CanExport(resourceType))
             {
                 options.Add("gltf");
                 options.Add("glb");

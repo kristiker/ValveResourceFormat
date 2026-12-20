@@ -53,8 +53,7 @@ internal static class Exporter
         var extension = FileExtract.GetExtension(resourceType);
         var filter = $"{extension} file\0*.{extension}\0";
 
-        if (resourceType is ResourceType.Mesh or ResourceType.Model or ResourceType.NmClip or ResourceType.NmSkeleton or ResourceType.EntityLump
-            or ResourceType.PhysicsCollisionMesh or ResourceType.WorldNode or ResourceType.World or ResourceType.Map)
+        if (GltfModelExporter.CanExport(resourceType))
         {
             filter += "glTF\0*.gltf\0glTF Binary\0*.glb\0";
         }

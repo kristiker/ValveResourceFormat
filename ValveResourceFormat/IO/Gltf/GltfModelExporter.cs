@@ -120,7 +120,10 @@ namespace ValveResourceFormat.IO
         /// <summary>
         /// Determines whether the specified resource can be exported to glTF.
         /// </summary>
-        public static bool CanExport(Resource resource) => resource.ResourceType
+        public static bool CanExport(Resource resource) => CanExport(resource.ResourceType);
+
+        /// <summary>Whether resources of <paramref name="type"/> can be exported to glTF.</summary>
+        public static bool CanExport(ResourceType type) => type
             is ResourceType.Mesh
             or ResourceType.Model
             or ResourceType.NmClip
