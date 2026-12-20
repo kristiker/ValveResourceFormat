@@ -697,7 +697,7 @@ internal readonly struct Node(Ui ui, Box box)
         }
 
         box.Flags |= BoxFlags.Clickable;
-        return ui.IsHot(box) && ui.Input.MousePressed;
+        return ui.Reported(ui.IsHot(box) && ui.Input.MousePressed);
     }
 
     public bool OnClick() => ui.IsClicked(box);
@@ -706,13 +706,13 @@ internal readonly struct Node(Ui ui, Box box)
     public bool OnRightClick()
     {
         box.Flags |= BoxFlags.Hoverable;
-        return ui.IsHot(box) && ui.Input.RightPressed;
+        return ui.Reported(ui.IsHot(box) && ui.Input.RightPressed);
     }
 
     public bool OnDoubleClick()
     {
         box.Flags |= BoxFlags.Clickable;
-        return ui.IsHot(box) && ui.Input.DoubleClick;
+        return ui.Reported(ui.IsHot(box) && ui.Input.DoubleClick);
     }
 
     /// <summary>
@@ -1530,7 +1530,14 @@ internal sealed class Ui
             ActiveKey = box.Key;
         }
 
-        return Input.MouseReleased && ActiveKey == box.Key;
+        return Reported(Input.MouseReleased && ActiveKey == box.Key);
+    }
+
+    /// <summary>Builds once more after an interaction a node reports, as its handler may change state drawn earlier this frame.</summary>
+    internal bool Reported(bool interaction)
+    {
+        WantsAnotherFrame |= interaction;
+        return interaction;
     }
 
     private Box Create(ulong site)
