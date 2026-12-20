@@ -482,7 +482,8 @@ internal sealed partial class TextureView : RenderView
         var mouse = new Vector2(ui.Input.MouseX - rect.X, ui.Input.MouseY - rect.Y);
         var changed = false;
 
-        if (size != ViewSize)
+        // A tab shown again is not laid out for its first frame, which must not recentre the image
+        if (size.X > 0 && size.Y > 0 && size != ViewSize)
         {
             ViewSize = size;
             changed = Fitted;
