@@ -52,6 +52,13 @@ internal abstract partial class SceneView : RenderView
     // Escape or leaving the view hands the cursor back until the view is clicked
     private bool MouseReleased;
     private bool CursorCaptured;
+    private uint LastInputFrame;
+
+    /// <summary>Frame number when a view last held the captured cursor.</summary>
+    private static uint CapturedFrame;
+
+    /// <summary>Whether a view held the captured cursor last frame, so app shortcuts leave its keys alone.</summary>
+    public static bool HasCapturedKeys(Ui ui) => CapturedFrame != 0 && CapturedFrame + 1 >= ui.FrameNumber;
 
     /// <summary>Whether walking or mouse look aims with the mouse, published by the render thread.</summary>
     private volatile bool WantsMouseLook;
@@ -579,11 +586,13 @@ internal abstract partial class SceneView : RenderView
             MouseReleased = false;
         }
 
-        // Losing the window hands the cursor back until the view is clicked
-        if (!ui.WindowFocused)
+        // Losing the window or being hidden hands the cursor back until the view is clicked
+        if (!ui.WindowFocused || (CursorCaptured && LastInputFrame + 1 != ui.FrameNumber))
         {
             MouseReleased = true;
         }
+
+        LastInputFrame = ui.FrameNumber;
 
         if (Looking && (input.CapturedDelta != Vector2.Zero || Vector2.DistanceSquared(mouse, PressMouse) >= 9))
         {
@@ -632,6 +641,7 @@ internal abstract partial class SceneView : RenderView
         if (capture)
         {
             ui.CaptureCursor();
+            CapturedFrame = ui.FrameNumber;
         }
 
         var keys = TrackedKeys.None;

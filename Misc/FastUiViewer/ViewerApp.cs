@@ -439,7 +439,7 @@ internal sealed partial class ViewerApp : UiApp
         ui.SetTextColor(Theme.Contrast);
         ui.FocusRingColor = Theme.Accent;
         ui.CurrentNode.FlowDir(Axis.Y);
-        HandleTabSwitchKeys(ui.Input);
+        HandleTabSwitchKeys(ui);
 
         if (RenderView.FullscreenView is { } fullscreen)
         {
@@ -597,9 +597,11 @@ internal sealed partial class ViewerApp : UiApp
     }
 
     /// <summary>Switches tabs with Ctrl+PageUp and Ctrl+PageDown, before lists and sliders read the Page keys.</summary>
-    private void HandleTabSwitchKeys(InputState input)
+    private void HandleTabSwitchKeys(Ui ui)
     {
-        if (!input.CtrlPressed(UiKey.PageUp) && !input.CtrlPressed(UiKey.PageDown))
+        var input = ui.Input;
+
+        if (SceneView.HasCapturedKeys(ui) || (!input.CtrlPressed(UiKey.PageUp) && !input.CtrlPressed(UiKey.PageDown)))
         {
             return;
         }
@@ -616,6 +618,12 @@ internal sealed partial class ViewerApp : UiApp
         foreach (var path in input.Dropped)
         {
             OpenFromDisk(path);
+        }
+
+        // Walking holds Ctrl to crouch, so a captured view keeps every key
+        if (SceneView.HasCapturedKeys(ui))
+        {
+            return;
         }
 
         if (input.CtrlPressed(UiKey.Tab))
