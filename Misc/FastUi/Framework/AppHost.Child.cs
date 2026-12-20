@@ -117,15 +117,12 @@ internal static unsafe partial class AppHost
             Build = build;
             Modal = modal;
 
-            GLFW.WindowHint(WindowHintBool.Visible, false);
+            SetContextHints();
             GLFW.WindowHint(WindowHintBool.Decorated, true);
             GLFW.WindowHint(WindowHintBool.Resizable, false);
             GLFW.WindowHint(WindowHintBool.ScaleToMonitor, true);
 
             Handle = GLFW.CreateWindow((int)width, (int)height, title, null, MainWindow);
-
-            // The main window's hints stay in effect for windows GLFW creates later
-            GLFW.DefaultWindowHints();
 
             if (Handle == null)
             {

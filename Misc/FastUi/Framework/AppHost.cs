@@ -416,8 +416,10 @@ internal static unsafe partial class AppHost
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{collections} gen0 collections, last frame {PreviousList.Count} quads in {PreviousList.Batches.Count} draws"));
     }
 
-    private static void CreateWindow()
+    /// <summary>Resets the GLFW window hints to a hidden window with the OpenGL 4.6 core context every window and shared context uses.</summary>
+    private static void SetContextHints()
     {
+        GLFW.DefaultWindowHints();
         GLFW.WindowHint(WindowHintClientApi.ClientApi, ClientApi.OpenGlApi);
         GLFW.WindowHint(WindowHintInt.ContextVersionMajor, 4);
         GLFW.WindowHint(WindowHintInt.ContextVersionMinor, 6);
@@ -426,6 +428,11 @@ internal static unsafe partial class AppHost
         GLFW.WindowHint(WindowHintInt.DepthBits, 0);
         GLFW.WindowHint(WindowHintInt.StencilBits, 0);
         GLFW.WindowHint(WindowHintBool.Visible, false);
+    }
+
+    private static void CreateWindow()
+    {
+        SetContextHints();
         GLFW.WindowHint(WindowHintBool.ScaleToMonitor, true);
         GLFW.WindowHint(WindowHintBool.Decorated, !App.CustomTitleBar);
 
@@ -1029,7 +1036,7 @@ internal static unsafe partial class AppHost
 
         public SharedGlContext CreateSharedContext()
         {
-            // The window hints from the main window still apply, so the context matches and the window stays hidden
+            SetContextHints();
             var window = GLFW.CreateWindow(1, 1, string.Empty, null, MainWindow);
 
             if (window == null)
