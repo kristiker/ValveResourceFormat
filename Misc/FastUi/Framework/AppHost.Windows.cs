@@ -184,6 +184,8 @@ internal static unsafe partial class AppHost
         const uint QuerySystemGestureStatus = 0x02CC;
         const nint NoPressAndHoldOrFlicks = 0x01 | 0x08 | 0x10 | 0x100 | 0x10000;
         const uint Timer = 0x0113;
+        const uint Sizing = 0x0214;
+        const uint Moving = 0x0216;
         const uint NonClientLeftDown = 0x00A1;
         const uint SystemCommand = 0x0112;
         const nint SizeCommand = 0xF000;
@@ -206,10 +208,19 @@ internal static unsafe partial class AppHost
             // A press on the frame blocks in the move and size loop until release, held still or not
             case NonClientLeftDown:
             case SystemCommand when (wParam & 0xFFF0) is SizeCommand or MoveCommand:
-                return CallWithFrameTimer(window, message, wParam, lParam);
+                return CallWithSizeMoveFrames(window, message, wParam, lParam);
 
             case Timer when wParam == SizeMoveTimer:
-                RunWindowFrames();
+                PostSizeMoveFrame(window);
+                return 0;
+
+            // The window moving means the loop took the input, so the next frame can run
+            case Sizing or Moving:
+                PostSizeMoveFrame(window);
+                break;
+
+            case SizeMoveFrame:
+                RunSizeMoveFrame(window);
                 return 0;
 
             // GLFW rewrites the style when leaving fullscreen, which would drop the frame styles again
@@ -230,20 +241,67 @@ internal static unsafe partial class AppHost
         return CallWindowProc(GlfwWindowProc, window, message, wParam, lParam);
     }
 
+    /// <summary>Window message that runs one frame inside the move and size loop.</summary>
+    private const uint SizeMoveFrame = 0x8001;
+
+    /// <summary>Depth of messages blocking in the move and size loop, 0 outside it.</summary>
+    private static int SizeMoveDepth;
+
+    /// <summary>Whether a <see cref="SizeMoveFrame"/> message waits in the queue.</summary>
+    private static bool SizeMoveFramePosted;
+
     /// <summary>
-    /// Forwards a message that can block in the move and size loop, with a timer running frames meanwhile. The default
-    /// 15.6 ms system tick would hold the timer near 64 Hz, so 1 ms resolution lets it reach its 10 ms minimum.
+    /// Forwards a message that can block in the move and size loop, running frames meanwhile from a chain of posted
+    /// messages. Window timers tick at most every 15.6 ms, so the timer only restarts a chain that stopped.
     /// </summary>
-    private static nint CallWithFrameTimer(nint window, uint message, nint wParam, nint lParam)
+    private static nint CallWithSizeMoveFrames(nint window, uint message, nint wParam, nint lParam)
     {
-        _ = TimeBeginPeriod(1);
+        SizeMoveDepth++;
         _ = SetTimer(window, SizeMoveTimer, 1, 0);
+        PostSizeMoveFrame(window);
 
         var result = CallWindowProc(GlfwWindowProc, window, message, wParam, lParam);
 
         _ = KillTimer(window, SizeMoveTimer);
-        _ = TimeEndPeriod(1);
+        SizeMoveDepth--;
         return result;
+    }
+
+    private static void PostSizeMoveFrame(nint window)
+    {
+        if (SizeMoveDepth > 0 && !SizeMoveFramePosted)
+        {
+            SizeMoveFramePosted = PostMessage(window, SizeMoveFrame, 0, 0);
+        }
+    }
+
+    /// <summary>
+    /// Runs a frame and posts the next one, waiting for the next composition when nothing was presented so the chain
+    /// keeps to the refresh rate. Pending input ends the chain, since posted messages go first and would starve the drag.
+    /// </summary>
+    private static void RunSizeMoveFrame(nint window)
+    {
+        const uint AnyInput = 0x0407;
+
+        SizeMoveFramePosted = false;
+
+        if (SizeMoveDepth == 0)
+        {
+            return;
+        }
+
+        var presented = PresentCount;
+        RunWindowFrames();
+
+        if (PresentCount == presented)
+        {
+            _ = DwmFlush();
+        }
+
+        if ((GetQueueStatus(AnyInput) >> 16) == 0)
+        {
+            PostSizeMoveFrame(window);
+        }
     }
 
     /// <summary>Clips a maximized window to its monitor's work area, which Windows overhangs by the frame thickness.</summary>
@@ -465,13 +523,13 @@ internal static unsafe partial class AppHost
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool KillTimer(nint window, nint id);
 
-    [LibraryImport("winmm.dll", EntryPoint = "timeBeginPeriod")]
+    [LibraryImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint TimeBeginPeriod(uint milliseconds);
+    private static partial uint GetQueueStatus(uint flags);
 
-    [LibraryImport("winmm.dll", EntryPoint = "timeEndPeriod")]
+    [LibraryImport("dwmapi.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint TimeEndPeriod(uint milliseconds);
+    private static partial int DwmFlush();
 
     [LibraryImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
