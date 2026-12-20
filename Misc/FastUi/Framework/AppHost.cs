@@ -329,7 +329,7 @@ internal static unsafe partial class AppHost
 
     private static void TrackRestoredBounds()
     {
-        if (GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Maximized) || GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Iconified) || ((GlfwHostWindow)Ui.Window).IsFullscreen)
+        if (GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Maximized) || GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Iconified) || Ui.Window.IsFullscreen)
         {
             return;
         }
@@ -475,7 +475,7 @@ internal static unsafe partial class AppHost
         CursorPosCallback = (_, x, y) =>
         {
             InputArrived = true;
-            var (scaleX, scaleY) = FramebufferScale();
+            var (scaleX, scaleY) = FramebufferScale(MainWindow);
 
             // Hold the captured cursor where it was taken, so it cannot hover the sidebar or the resize border
             if (CursorCaptured)
@@ -502,7 +502,7 @@ internal static unsafe partial class AppHost
             Ui.Input.MouseY = (float)y * scaleY;
         };
 
-        MouseButtonCallback = (_, button, action, mods) =>
+        MouseButtonCallback = (_, button, action, _) =>
         {
             InputArrived = true;
 
@@ -560,27 +560,8 @@ internal static unsafe partial class AppHost
 
         KeyCallback = (_, key, _, action, mods) => ApplyKey(Ui.Input, key, action, mods);
 
-        CharCallback = (_, codepoint) =>
-        {
-            InputArrived = true;
-
-            // Characters outside the BMP are rare in paths and searches, so they are dropped
-            if (codepoint is >= 32 and < 0xFFFF)
-            {
-                Ui.Input.Typed.Add((char)codepoint);
-            }
-        };
-
-        FocusCallback = (_, focused) =>
-        {
-            InputArrived = true;
-            Ui.WindowFocused = focused;
-
-            if (!focused)
-            {
-                Ui.Input.ReleaseAll();
-            }
-        };
+        CharCallback = (_, codepoint) => ApplyChar(Ui.Input, codepoint);
+        FocusCallback = (_, focused) => ApplyFocus(Ui, focused);
 
         IconifyCallback = (_, iconified) =>
         {
@@ -617,6 +598,37 @@ internal static unsafe partial class AppHost
     }
 
     /// <summary>Applies a GLFW key event to the input of a window: modifiers, held keys and pressed keys.</summary>
+    private static void ApplyChar(InputState input, uint codepoint)
+    {
+        InputArrived = true;
+
+        // Characters outside the BMP are rare in paths and searches, so they are dropped
+        if (codepoint is >= 32 and < 0xFFFF)
+        {
+            input.Typed.Add((char)codepoint);
+        }
+    }
+
+    private static void ApplyFocus(Ui ui, bool focused)
+    {
+        InputArrived = true;
+        ui.WindowFocused = focused;
+
+        if (!focused)
+        {
+            ui.Input.ReleaseAll();
+        }
+    }
+
+    private static Cursor* StandardCursor(UiCursor cursor) => cursor switch
+    {
+        UiCursor.Hand => HandCursor,
+        UiCursor.ResizeHorizontal => ResizeEWCursor,
+        UiCursor.ResizeVertical => ResizeNSCursor,
+        UiCursor.Text => TextCursor,
+        _ => null,
+    };
+
     private static void ApplyKey(InputState input, Keys key, InputAction action, KeyModifiers mods)
     {
         InputArrived = true;
@@ -703,13 +715,6 @@ internal static unsafe partial class AppHost
         {
             input.Keys.Add(uiKey);
         }
-    }
-
-    private static (float X, float Y) FramebufferScale()
-    {
-        GLFW.GetWindowSize(MainWindow, out var windowWidth, out var windowHeight);
-        GLFW.GetFramebufferSize(MainWindow, out var width, out var height);
-        return windowWidth == 0 || windowHeight == 0 ? (1, 1) : ((float)width / windowWidth, (float)height / windowHeight);
     }
 
     /// <summary>Saves the next frame of the window as an image; call on the UI thread.</summary>
@@ -852,14 +857,7 @@ internal static unsafe partial class AppHost
 
         if (cursor == null)
         {
-            cursor = Ui.WantedCursor switch
-            {
-                UiCursor.Hand => HandCursor,
-                UiCursor.ResizeHorizontal => ResizeEWCursor,
-                UiCursor.ResizeVertical => ResizeNSCursor,
-                UiCursor.Text => TextCursor,
-                _ => null,
-            };
+            cursor = StandardCursor(Ui.WantedCursor);
         }
 
         if (cursor != ShownCursor)

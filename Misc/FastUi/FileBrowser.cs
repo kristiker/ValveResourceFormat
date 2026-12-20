@@ -251,8 +251,7 @@ internal sealed class FileBrowser : UiApp
         }
 
         // Only rows near the view become nodes; spacers stand in for the rest
-        var first = Math.Max(0, (int)(list.ScrollOffset / rowPixels) - OverscanRows);
-        var last = Math.Min(entries.Length, first + (int)MathF.Ceiling(list.Rect.Height / rowPixels) + OverscanRows * 2);
+        var (first, last) = Ui.VisibleRows(list, entries.Length, RowHeight, OverscanRows);
 
         using (list.Enter())
         {
@@ -312,20 +311,19 @@ internal sealed class FileBrowser : UiApp
 
     private void HandleKeys(FileEntry[] entries, Node list)
     {
-        var pageRows = Math.Max(1, (int)(list.Rect.Height / Ui.Px(RowHeight)) - 1);
+        var pageRows = ListKeys.PageRows(Ui, list, RowHeight);
 
         foreach (var key in Ui.Input.Keys)
         {
-            var previous = Selected;
+            if (ListKeys.TryMove(key, Selected, entries.Length, pageRows, out var target))
+            {
+                ScrollToSelection |= target != Selected;
+                Selected = target;
+                continue;
+            }
 
             switch (key)
             {
-                case UiKey.Up: Selected--; break;
-                case UiKey.Down: Selected++; break;
-                case UiKey.PageUp: Selected -= pageRows; break;
-                case UiKey.PageDown: Selected += pageRows; break;
-                case UiKey.Home: Selected = 0; break;
-                case UiKey.End: Selected = entries.Length - 1; break;
                 case UiKey.Enter:
                     if (Selected < entries.Length)
                     {
@@ -343,9 +341,6 @@ internal sealed class FileBrowser : UiApp
                 case UiKey.Back: GoBack(); return;
                 case UiKey.Forward: GoForward(); return;
             }
-
-            Selected = Math.Clamp(Selected, 0, Math.Max(0, entries.Length - 1));
-            ScrollToSelection |= previous != Selected;
         }
     }
 

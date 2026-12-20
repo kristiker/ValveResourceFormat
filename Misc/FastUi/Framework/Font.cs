@@ -277,15 +277,7 @@ internal sealed unsafe class Font
                 "/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
             ];
 
-        foreach (var candidate in candidates)
-        {
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        return FindSystemFont();
+        return FirstExisting(candidates) ?? FindSystemFont();
     }
 
     /// <summary>Finds a UI font installed on this system.</summary>
@@ -303,14 +295,8 @@ internal sealed unsafe class Font
                 "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
             ];
 
-        foreach (var candidate in candidates)
-        {
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        throw new FileNotFoundException("No UI font found, tried: " + string.Join(", ", candidates));
+        return FirstExisting(candidates) ?? throw new FileNotFoundException("No UI font found, tried: " + string.Join(", ", candidates));
     }
+
+    private static string? FirstExisting(string[] candidates) => Array.Find(candidates, File.Exists);
 }

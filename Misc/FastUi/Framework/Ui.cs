@@ -335,8 +335,6 @@ internal sealed class Box
     /// <summary>How the node takes the keyboard, kept across frames so focus is known before the node is built.</summary>
     public FocusKind FocusKind;
 
-    private string? text;
-
     public Box(ulong key)
     {
         Key = key;
@@ -362,15 +360,15 @@ internal sealed class Box
 
     public string? Text
     {
-        get => text;
+        get;
         set
         {
-            if (ReferenceEquals(text, value) || text == value)
+            if (field == value)
             {
                 return;
             }
 
-            text = value;
+            field = value;
             Node.MeasureFunc = value is null ? null : MeasureTextFunc;
             Node.MarkDirty();
         }
@@ -383,7 +381,7 @@ internal sealed class Box
         var box = (Box)node.Context;
         var font = box.Font!;
         // Whole pixels, so layout rounding does not cut the text short
-        var measured = MathF.Ceiling(font.Measure(box.text));
+        var measured = MathF.Ceiling(font.Measure(box.Text));
 
         if (widthMode != MeasureMode.Undefined)
         {
@@ -798,7 +796,7 @@ internal sealed class Ui
     private ulong ActiveKey;
     private ulong ScrollKey;
 
-    /// <summary>Node last pressed in scrolling content, its scroll box, and its top in framebuffer pixels when pressed; 0 when none.</summary>
+    /// <summary>Node last pressed in scrolling content, the scroll box holding it, and the node top in framebuffer pixels when pressed; 0 when none.</summary>
     private ulong AnchorKey;
     private ulong AnchorScrollKey;
     private int AnchorY;
@@ -1350,7 +1348,7 @@ internal sealed class Ui
             typed = true;
         }
 
-        var changed = !ReferenceEquals(text, original) && text != original;
+        var changed = text != original;
 
         if (changed && before.Text != text && !(typed && LastEditTyped))
         {
@@ -1542,15 +1540,9 @@ internal sealed class Ui
 
     private Box Create(ulong site)
     {
-        var key = NextKey(site);
-        ref var box = ref CollectionsMarshal.GetValueRefOrAddDefault(Boxes, key, out var exists);
+        var box = GetOrCreate(NextKey(site));
 
-        if (!exists)
-        {
-            box = NewBox(key);
-        }
-
-        if (box!.LastFrame == Frame)
+        if (box.LastFrame == Frame)
         {
             throw new InvalidOperationException("Node key collision; wrap the call in PushId.");
         }
@@ -1860,14 +1852,19 @@ internal sealed class Ui
         box.ContentHeight = contentBottom + node.LayoutPadding(PhysicalEdge.Bottom);
     }
 
-    private void UpdateHot()
+    private void ClearHot()
     {
-        var previousHot = HotKey;
         HotKey = 0;
         HotIsClickable = false;
         HotFocusKey = 0;
         ScrollKey = 0;
         ScrollbarKey = 0;
+    }
+
+    private void UpdateHot()
+    {
+        var previousHot = HotKey;
+        ClearHot();
         var window = new RectI(0, 0, RootWidth, RootHeight);
         FindHot(Root, window);
 
@@ -1878,11 +1875,7 @@ internal sealed class Ui
                 continue;
             }
 
-            HotKey = 0;
-            HotIsClickable = false;
-            HotFocusKey = 0;
-            ScrollKey = 0;
-            ScrollbarKey = 0;
+            ClearHot();
             FindHotIn(child, window);
         }
 

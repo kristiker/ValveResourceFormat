@@ -105,7 +105,7 @@ internal static unsafe partial class AppHost
 
         public Window* Handle { get; }
 
-        public Ui Ui { get; }
+        private Ui Ui { get; }
 
         public bool IsOpen { get; private set; } = true;
 
@@ -155,25 +155,8 @@ internal static unsafe partial class AppHost
                 Ui.Input.WheelY += (float)y;
             };
             KeyCallback = (_, key, _, action, mods) => ApplyKey(Ui.Input, key, action, mods);
-            CharCallback = (_, codepoint) =>
-            {
-                InputArrived = true;
-
-                if (codepoint is >= 32 and < 0xFFFF)
-                {
-                    Ui.Input.Typed.Add((char)codepoint);
-                }
-            };
-            FocusCallback = (_, focused) =>
-            {
-                InputArrived = true;
-                Ui.WindowFocused = focused;
-
-                if (!focused)
-                {
-                    Ui.Input.ReleaseAll();
-                }
-            };
+            CharCallback = (_, codepoint) => ApplyChar(Ui.Input, codepoint);
+            FocusCallback = (_, focused) => ApplyFocus(Ui, focused);
             RefreshCallback = _ =>
             {
                 RunFrame(force: true);
@@ -285,14 +268,7 @@ internal static unsafe partial class AppHost
 
         private void UpdateChildCursor()
         {
-            var cursor = Ui.WantedCursor switch
-            {
-                UiCursor.Hand => HandCursor,
-                UiCursor.ResizeHorizontal => ResizeEWCursor,
-                UiCursor.ResizeVertical => ResizeNSCursor,
-                UiCursor.Text => TextCursor,
-                _ => null,
-            };
+            var cursor = StandardCursor(Ui.WantedCursor);
 
             if (cursor != ShownCursor)
             {

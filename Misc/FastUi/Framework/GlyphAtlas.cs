@@ -32,18 +32,19 @@ internal sealed unsafe class GlyphAtlas
         PendingUploads.Add((0, 0, 0, WhiteSize, WhiteSize, white));
     }
 
-    public static Vector4 GetUv(in Glyph glyph)
+    public static Vector4 GetUv(in Glyph glyph) => ToUv(glyph.AtlasX, glyph.AtlasY, glyph.Width, glyph.Height);
+
+    private static Vector4 ToUv(int x, int y, int width, int height)
     {
         const float InvSize = 1f / Size;
-        return new Vector4(glyph.AtlasX * InvSize, glyph.AtlasY * InvSize, (glyph.AtlasX + glyph.Width) * InvSize, (glyph.AtlasY + glyph.Height) * InvSize);
+        return new Vector4(x * InvSize, y * InvSize, (x + width) * InvSize, (y + height) * InvSize);
     }
 
     /// <summary>Places a premultiplied RGBA bitmap, see <see cref="Add"/>.</summary>
     public AtlasImage AddImage(int width, int height, byte[] pixels)
     {
-        const float InvSize = 1f / Size;
         var (x, y, layer) = Add(width, height, pixels);
-        return new AtlasImage(new Vector4(x * InvSize, y * InvSize, (x + width) * InvSize, (y + height) * InvSize), layer, width, height);
+        return new AtlasImage(ToUv(x, y, width, height), layer, width, height);
     }
 
     /// <summary>Reserves space for a premultiplied RGBA bitmap and queues its upload.</summary>

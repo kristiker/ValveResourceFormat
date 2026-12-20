@@ -13,12 +13,12 @@ internal sealed class DirectoryListing
     private const int PublishEvery = 2048;
 
     private FileEntry[] Snapshot = [];
-    private volatile bool done;
-    private volatile bool cancelled;
+    private volatile bool Finished;
+    private volatile bool Cancelled;
 
     public string Path { get; }
     public string? Error { get; private set; }
-    public bool Done => done;
+    public bool Done => Finished;
     public FileEntry[] Entries => Volatile.Read(ref Snapshot);
 
     private DirectoryListing(string path)
@@ -39,7 +39,7 @@ internal sealed class DirectoryListing
         return listing;
     }
 
-    public void Cancel() => cancelled = true;
+    public void Cancel() => Cancelled = true;
 
     private void Run(Action wake)
     {
@@ -58,7 +58,7 @@ internal sealed class DirectoryListing
 
             foreach (var entry in enumerable)
             {
-                if (cancelled)
+                if (Cancelled)
                 {
                     return;
                 }
@@ -79,7 +79,7 @@ internal sealed class DirectoryListing
 
         entries.Sort(Compare);
         Volatile.Write(ref Snapshot, [.. entries]);
-        done = true;
+        Finished = true;
         wake();
     }
 

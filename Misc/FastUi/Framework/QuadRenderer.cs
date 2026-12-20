@@ -179,7 +179,7 @@ internal sealed class DrawList
     }
 
     /// <summary>Layer value that makes the shader sample the batch's external texture instead of the atlas.</summary>
-    public const float ExternalTextureLayer = -1;
+    private const float ExternalTextureLayer = -1;
 
     /// <summary>Layer value for an external texture whose alpha is ignored, such as a rendered view.</summary>
     private const float OpaqueExternalTextureLayer = -2;
@@ -283,17 +283,15 @@ internal sealed class DrawList
     {
         var penX = MathF.Round(x);
         var baseline = MathF.Round(y) + font.Ascender;
-        var limit = x + maxWidth;
         var truncated = font.Measure(text) > maxWidth;
         var previous = default(Glyph);
+        var ellipsis = default(Glyph);
+        var limit = float.MaxValue;
 
         if (truncated)
         {
-            limit -= font.GetGlyph('\u2026').Advance;
-        }
-        else
-        {
-            limit = float.MaxValue;
+            ellipsis = font.GetGlyph('\u2026');
+            limit = x + maxWidth - ellipsis.Advance;
         }
 
         foreach (var rune in text.EnumerateRunes())
@@ -314,7 +312,7 @@ internal sealed class DrawList
 
         if (truncated)
         {
-            GlyphAt(font, '\u2026', penX + font.GetKerning(previous, font.GetGlyph('\u2026')), baseline, color);
+            GlyphAt(font, '\u2026', penX + font.GetKerning(previous, ellipsis), baseline, color);
         }
     }
 
@@ -588,7 +586,8 @@ internal sealed unsafe class QuadRenderer
         // Other state stays at the context defaults, as nothing else draws in a UI context
         Gl.Viewport(0, 0, width, height);
         Gl.Disable(Gl.SCISSOR_TEST);
-        Gl.ClearColor((clearColor & 0xFF) / 255f, ((clearColor >> 8) & 0xFF) / 255f, ((clearColor >> 16) & 0xFF) / 255f, 1f);
+        var clear = Rgba.ToVector3(clearColor);
+        Gl.ClearColor(clear.X, clear.Y, clear.Z, 1f);
         Gl.Clear(Gl.COLOR_BUFFER_BIT);
 
         if (list.Count == 0)

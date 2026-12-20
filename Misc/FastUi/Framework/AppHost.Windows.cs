@@ -25,9 +25,6 @@ internal static unsafe partial class AppHost
     /// </summary>
     private static void AdoptSystemFrame()
     {
-        const uint FrameChanged = 0x0020;
-        const uint NoSizeMoveZOrderActivate = 0x0001 | 0x0002 | 0x0004 | 0x0010;
-
         if (!OperatingSystem.IsWindows() || !App.CustomTitleBar)
         {
             return;
@@ -38,7 +35,7 @@ internal static unsafe partial class AppHost
 
         var style = (uint)GetWindowLongPtr(window, StyleIndex);
         _ = SetWindowLongPtr(window, StyleIndex, (nint)(style | SystemFrameStyles));
-        _ = SetWindowPos(window, 0, 0, 0, 0, 0, FrameChanged | NoSizeMoveZOrderActivate);
+        _ = SetWindowPos(window, 0, 0, 0, 0, 0, FrameChangedNoSizeMove);
         EnableTouchGestures(window);
     }
 
