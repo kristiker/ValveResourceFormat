@@ -30,6 +30,8 @@ internal sealed class SkyboxView(RenderThread thread, Package? package, string p
 
     protected override bool ShowsSceneControls => false;
 
+    protected override bool UsesDefaultLighting => false;
+
     protected override void LoadScene(GameFileLoader fileLoader)
     {
         Renderer.LockedCullFrustum = Frustum.CreateEmpty();
@@ -54,7 +56,23 @@ internal sealed class WorldNodeView(RenderThread thread, Package? package, strin
 {
     public override string TabName => "WORLD NODE";
 
-    protected override void LoadScene(GameFileLoader fileLoader) => new WorldNodeLoader(Renderer.RendererContext, node, references).Load(Scene);
+    protected override void LoadScene(GameFileLoader fileLoader)
+    {
+        var lighting = Scene.LightingInfo;
+
+        // The default cubemap looks wrong on map geometry, so it keeps the flat reflection
+        foreach (var envMap in lighting.EnvMaps)
+        {
+            envMap.EnvMapTexture.Delete();
+        }
+
+        lighting.EnvMaps.Clear();
+        lighting.UseSceneBoundsForSunLightFrustum = false;
+        lighting.SunLightShadowCoverageScale = 2f;
+        Scene.PostProcessInfo.AddPostProcessVolume(new ScenePostProcessVolume(Scene) { HasBloom = true, IsMaster = true });
+
+        new WorldNodeLoader(Renderer.RendererContext, node, references).Load(Scene);
+    }
 }
 
 /// <summary>The models a smart prop places, including the choices of its groups.</summary>
@@ -101,6 +119,8 @@ internal sealed class VisibilityView(RenderThread thread, Package? package, stri
 {
     public override string TabName => "VISIBILITY";
 
+    protected override bool UsesDefaultLighting => false;
+
     protected override void LoadScene(GameFileLoader fileLoader)
     {
         Scene.Add(new VisibilitySceneNode(Scene, visibility) { Layers = [WorldLayer.VisibilityClusters] }, false);
@@ -111,6 +131,8 @@ internal sealed class VisibilityView(RenderThread thread, Package? package, stri
 internal sealed class BombDamageView(RenderThread thread, Package? package, string packagePath, BombDamage bombDamage) : SceneView(thread, package, packagePath)
 {
     public override string TabName => "BOMB DAMAGE";
+
+    protected override bool UsesDefaultLighting => false;
 
     protected override void LoadScene(GameFileLoader fileLoader)
     {
@@ -126,6 +148,8 @@ internal sealed class NavMeshView(RenderThread thread, Package? package, string 
 {
     public override string TabName => "NAV MESH";
 
+    protected override bool UsesDefaultLighting => false;
+
     protected override void LoadScene(GameFileLoader fileLoader)
     {
         NavMeshSceneNode.AddNavNodesToScene(navMesh, Scene, NavHullNames.Read(fileLoader, navMesh.GenerationParams?.HullPresetName));
@@ -139,6 +163,8 @@ internal sealed class NavMeshView(RenderThread thread, Package? package, string 
 internal sealed class NavSpaceView(RenderThread thread, Package? package, string packagePath, NavSpaceFile navSpace) : SceneView(thread, package, packagePath)
 {
     public override string TabName => "NAV SPACE";
+
+    protected override bool UsesDefaultLighting => false;
 
     protected override void LoadScene(GameFileLoader fileLoader)
     {

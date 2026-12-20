@@ -188,6 +188,9 @@ internal abstract partial class SceneView : RenderView
     /// <summary>Whether the view shows the grid and wireframe controls, which a flat material preview does not need.</summary>
     protected virtual bool ShowsSceneControls => true;
 
+    /// <summary>Whether the scene is lit by the default cubemap and sun, which only views of a single asset are.</summary>
+    protected virtual bool UsesDefaultLighting => true;
+
     protected override bool HasToolbar => true;
 
     protected override void BuildToolbar(Ui ui)
@@ -791,9 +794,10 @@ internal abstract partial class SceneView : RenderView
         Renderer.MainFramebuffer = SceneFramebuffer;
         Renderer.LoadRendererResources();
 
-        using (var stream = typeof(SceneView).Assembly.GetManifestResourceStream("default_cubemap.vtex_c")!)
-        using (var cubemap = new Resource { FileName = "vrf_default_cubemap.vtex_c" })
+        if (UsesDefaultLighting)
         {
+            using var stream = typeof(SceneView).Assembly.GetManifestResourceStream("default_cubemap.vtex_c")!;
+            using var cubemap = new Resource { FileName = "vrf_default_cubemap.vtex_c" };
             cubemap.Read(stream);
             Renderer.LoadDefaultLighting(Scene, cubemap);
         }

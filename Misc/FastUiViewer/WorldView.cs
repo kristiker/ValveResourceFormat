@@ -663,6 +663,9 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
 
     protected override bool PrewarmsRenderer => true;
 
+    // A map spawns its own cubemaps, which the default one would push out of the cubemap array
+    protected override bool UsesDefaultLighting => false;
+
     protected override bool HasMapTools => true;
 
     protected override bool HasToolsToggle => Loaded != null;
