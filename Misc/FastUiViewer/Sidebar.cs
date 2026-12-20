@@ -244,13 +244,13 @@ internal static class Sidebar
     /// Home, End and typed characters change the selection, Enter, Space, F4 and Alt+Down open or close the list, and Escape
     /// cancels it.
     /// </summary>
-    public static bool DropdownField(Ui ui, ReadOnlySpan<string> options, ReadOnlySpan<bool> headers, ref int selected, ref bool open, Size width)
+    public static bool DropdownField(Ui ui, ReadOnlySpan<string> options, ReadOnlySpan<bool> headers, ref int selected, ref bool open, Size width, float height = ControlHeight)
     {
         const float MaxListHeight = 420;
 
         ui.SetFont(SmallFont);
 
-        var field = ui.Node().Width(width).Height(ControlHeight).PaddingX(8).AlignContentY(0.5f).Background(Theme.AppSoft, 4);
+        var field = ui.Node().Width(width).Height(height).PaddingX(8).AlignContentY(0.5f).Background(Theme.AppSoft, 4);
         field.Border(open ? Theme.Accent : Theme.Border, 1, 4);
         var focused = field.Focusable(FocusKind.Keys);
         var changed = focused && HandleDropdownKeys(ui, options, headers, ref selected, ref open);

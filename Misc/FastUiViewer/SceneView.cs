@@ -193,6 +193,9 @@ internal abstract partial class SceneView : RenderView
 
     protected override bool HasToolbar => true;
 
+    /// <summary>Height of the toolbar's buttons and dropdown, in logical pixels.</summary>
+    private const float ToolbarHeight = 28;
+
     protected override void BuildToolbar(Ui ui)
     {
         // The view's own buttons sit centered over the viewport, whatever is at the sides
@@ -213,7 +216,7 @@ internal abstract partial class SceneView : RenderView
             return;
         }
 
-        if (Sidebar.DropdownField(ui, modes.Names, modes.Headers, ref RenderModeIndex, ref RenderModesOpen, 180))
+        if (Sidebar.DropdownField(ui, modes.Names, modes.Headers, ref RenderModeIndex, ref RenderModesOpen, 160, ToolbarHeight))
         {
             Post(modes.Names[RenderModeIndex], SetRenderMode);
         }
@@ -232,7 +235,7 @@ internal abstract partial class SceneView : RenderView
     /// <summary>A toolbar button with a label that stays highlighted while on; returns whether it was toggled.</summary>
     private static bool ToolbarToggle(Ui ui, string label, ref bool value)
     {
-        var button = ui.Node().Height(28).PaddingX(12).AlignContent(0.5f);
+        var button = ui.Node().Height(ToolbarHeight).PaddingX(12).AlignContent(0.5f);
         var clicked = button.OnClick();
 
         if (clicked)
@@ -261,7 +264,7 @@ internal abstract partial class SceneView : RenderView
     /// <summary>A toolbar button showing an icon; returns whether it was clicked.</summary>
     protected static bool ToolbarIcon(Ui ui, string icon, bool active = false)
     {
-        var button = ui.Node(28, 28).AlignContent(0.5f);
+        var button = ui.Node(ToolbarHeight, ToolbarHeight).AlignContent(0.5f);
 
         // Buttons float over the scene, so each keeps a background to stay readable
         if (active)
