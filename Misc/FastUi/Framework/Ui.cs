@@ -2099,9 +2099,19 @@ internal sealed class Ui
     {
         Box? preciseScrolled = null;
 
+        // A target past the end, such as the one ScrollToEnd sets, would swallow small wheel and pan steps
+        foreach (var box in BuiltThisFrame)
+        {
+            if ((box.Flags & BoxFlags.Scroll) != 0)
+            {
+                box.ScrollTarget = Math.Min(box.ScrollTarget, Math.Max(0, box.ContentHeight - box.Rect.Height));
+            }
+        }
+
         if (ScrollKey != 0 && Input.WheelY != 0 && Boxes.TryGetValue(ScrollKey, out var scrolled))
         {
             scrolled.ScrollTarget -= Input.WheelY * Px(60);
+            scrolled.SnapScroll = false;
 
             // Fractional notches come from touchpads and smooth wheels, which already move smoothly
             if (Input.WheelY != MathF.Round(Input.WheelY))
