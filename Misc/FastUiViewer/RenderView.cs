@@ -17,8 +17,8 @@ namespace FastUi;
 /// Two output buffers alternate: the UI shows the last finished one while the next renders. A frame is published once
 /// submitted, and the UI context waits for it on the GPU, so the next frame's CPU work overlaps this one's GPU work.
 /// A frame that runs on the GPU for more than a refresh past that is published only once complete instead, so the
-/// UI never presents late behind it. The UI hands back a fence for the buffer it stops showing, which the render
-/// thread waits on before drawing into it again, keeping it at most a frame ahead of the GPU. A frame shown in place
+/// UI never presents late behind it. The UI hands back a fence for the buffer it stops showing, which the GPU waits on
+/// before the render thread's next frame draws into it, so neither thread waits for the other. A frame shown in place
 /// of the last one presents without building the UI, see <see cref="LiveTexture"/>.
 /// </remarks>
 internal abstract unsafe partial class RenderView : RenderClient, IResourceViewer
@@ -602,8 +602,8 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
         if (releaseFence != 0)
         {
-            // Signals once the GPU finished the frame before last, so this thread runs at most a frame ahead of it
-            GL.ClientWaitSync(releaseFence, ClientWaitSyncFlags.None, long.MaxValue);
+            // On the GPU, which a wait on the CPU would leave idle while this frame is recorded
+            GL.WaitSync(releaseFence, WaitSyncFlags.None, unchecked((long)ulong.MaxValue));
             GL.DeleteSync(releaseFence);
         }
 
@@ -680,7 +680,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
     /// <summary>
     /// Updates <see cref="SlowFrames"/> from how long the frame last drawn into the buffer ran on the GPU past its
-    /// publishing, which completed before the buffer was handed back.
+    /// publishing, or has run so far when it has not completed yet.
     /// </summary>
     private void ReadFrameEnd(int slot)
     {
@@ -692,12 +692,17 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         FrameEndPending[slot] = false;
         GL.GetQueryObject(FrameEndQueries[slot], GetQueryObjectParam.QueryResultAvailable, out int available);
 
+        long end;
+
         if (available == 0)
         {
-            return;
+            GL.GetInteger64(GetPName.Timestamp, out end);
+        }
+        else
+        {
+            GL.GetQueryObject(FrameEndQueries[slot], GetQueryObjectParam.QueryResult, out end);
         }
 
-        GL.GetQueryObject(FrameEndQueries[slot], GetQueryObjectParam.QueryResult, out long end);
         SlowFrames = end - PublishTimes[slot] > AppHost.RefreshInterval * 1e9;
     }
 
