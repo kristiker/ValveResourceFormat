@@ -180,6 +180,14 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         var chrome = !fullscreen && !loading;
         var sidebar = chrome && HasRoomForSidebar(ui, rowNode.Rect.Width);
 
+        // Keep the sidebar's room while loading, so the first frame renders at the size it is shown at
+        var sidebarRoom = loading && !fullscreen && HasRoomForSidebar(ui, rowNode.Rect.Width);
+
+        if (SidebarOnLeft && sidebarRoom)
+        {
+            ui.Node().Width(CurrentSidebarWidth + DividerWidth).ExpandHeight();
+        }
+
         if (SidebarOnLeft && sidebar)
         {
             BuildSidebarColumn(ui);
@@ -193,12 +201,6 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 #endif
         HandleInput(ui, node);
         HandleViewKeys(ui, node, fullscreen);
-
-        if (loading)
-        {
-            using var loadingScope = node.Enter();
-            LoadingText.Build(ui, CreatedAt, LoadingName, LoadingExtension, LoadStatus);
-        }
 
         // The toolbar floats over the top of the viewport, which takes the cursor everywhere but on its controls
         if (HasToolbar && chrome)
@@ -223,6 +225,11 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             BuildSidebarColumn(ui);
         }
 
+        if (!SidebarOnLeft && sidebarRoom)
+        {
+            ui.Node().Width(CurrentSidebarWidth + DividerWidth).ExpandHeight();
+        }
+
         if (sidebar)
         {
             BuildDividerGrip(ui, rowNode.Rect);
@@ -244,6 +251,13 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         {
             // Not laid out yet, so build again once the node has a size to render at
             ui.RequestFrame();
+        }
+
+        if (loading)
+        {
+            // Centered on the whole tab, over the sidebar's room
+            using var loadingScope = ui.Node().Absolute(0, 0, 0, 0).Enter();
+            LoadingText.Build(ui, CreatedAt, LoadingName, LoadingExtension, LoadStatus);
         }
 
         if (!loading)
