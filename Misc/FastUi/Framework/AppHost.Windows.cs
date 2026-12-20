@@ -201,13 +201,16 @@ internal static unsafe partial class AppHost
             case QuerySystemGestureStatus:
                 return NoPressAndHoldOrFlicks;
 
-            // The move and size loop blocks the main loop until release, so a timer keeps frames coming
+            // The move and size loop blocks the main loop until release, so a timer keeps frames coming.
+            // The default 15.6 ms system tick would hold it near 64 Hz, so 1 ms resolution lets it reach the 10 ms minimum.
             case EnterSizeMove:
+                _ = TimeBeginPeriod(1);
                 _ = SetTimer(window, SizeMoveTimer, 1, 0);
                 break;
 
             case ExitSizeMove:
                 _ = KillTimer(window, SizeMoveTimer);
+                _ = TimeEndPeriod(1);
                 break;
 
             case Timer when wParam == SizeMoveTimer:
@@ -450,6 +453,14 @@ internal static unsafe partial class AppHost
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool KillTimer(nint window, nint id);
+
+    [LibraryImport("winmm.dll", EntryPoint = "timeBeginPeriod")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial uint TimeBeginPeriod(uint milliseconds);
+
+    [LibraryImport("winmm.dll", EntryPoint = "timeEndPeriod")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial uint TimeEndPeriod(uint milliseconds);
 
     [LibraryImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
