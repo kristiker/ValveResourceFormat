@@ -245,17 +245,21 @@ internal static unsafe partial class AppHost
     private const uint SizeMoveFrame = 0x8001;
 
     /// <summary>Depth of messages blocking in the move and size loop, 0 outside it.</summary>
-    private static int SizeMoveDepth;
+    private static volatile int SizeMoveDepth;
 
-    /// <summary>Whether a <see cref="SizeMoveFrame"/> message waits in the queue.</summary>
-    private static bool SizeMoveFramePosted;
+    /// <summary>Window in the move and size loop, for render threads to post frames to.</summary>
+    private static nint SizeMoveWindow;
+
+    /// <summary>1 while a <see cref="SizeMoveFrame"/> message waits in the queue, set from any thread.</summary>
+    private static int SizeMoveFramePosted;
 
     /// <summary>
-    /// Forwards a message that can block in the move and size loop, running frames meanwhile from a chain of posted
-    /// messages. Window timers tick at most every 15.6 ms, so the timer only restarts a chain that stopped.
+    /// Forwards a message that can block in the move and size loop, running frames meanwhile from posted messages.
+    /// Window timers tick at most every 15.6 ms, so the timer only restarts frames that stopped.
     /// </summary>
     private static nint CallWithSizeMoveFrames(nint window, uint message, nint wParam, nint lParam)
     {
+        SizeMoveWindow = window;
         SizeMoveDepth++;
         _ = SetTimer(window, SizeMoveTimer, 1, 0);
         PostSizeMoveFrame(window);
@@ -269,21 +273,22 @@ internal static unsafe partial class AppHost
 
     private static void PostSizeMoveFrame(nint window)
     {
-        if (SizeMoveDepth > 0 && !SizeMoveFramePosted)
+        if (SizeMoveDepth > 0 && Interlocked.Exchange(ref SizeMoveFramePosted, 1) == 0 && !PostMessage(window, SizeMoveFrame, 0, 0))
         {
-            SizeMoveFramePosted = PostMessage(window, SizeMoveFrame, 0, 0);
+            Volatile.Write(ref SizeMoveFramePosted, 0);
         }
     }
 
     /// <summary>
-    /// Runs a frame and posts the next one, waiting for the next composition when nothing was presented so the chain
-    /// keeps to the refresh rate. Pending input ends the chain, since posted messages go first and would starve the drag.
+    /// Runs a frame, then posts the next after a present, which vsync paces. Without a present, the next waits for a
+    /// render thread image, input or the timer. Pending input waits too, since posted messages go first and would
+    /// starve the drag.
     /// </summary>
     private static void RunSizeMoveFrame(nint window)
     {
         const uint AnyInput = 0x0407;
 
-        SizeMoveFramePosted = false;
+        Volatile.Write(ref SizeMoveFramePosted, 0);
 
         if (SizeMoveDepth == 0)
         {
@@ -293,12 +298,7 @@ internal static unsafe partial class AppHost
         var presented = PresentCount;
         RunWindowFrames();
 
-        if (PresentCount == presented)
-        {
-            _ = DwmFlush();
-        }
-
-        if ((GetQueueStatus(AnyInput) >> 16) == 0)
+        if (PresentCount != presented && (GetQueueStatus(AnyInput) >> 16) == 0)
         {
             PostSizeMoveFrame(window);
         }
@@ -526,10 +526,6 @@ internal static unsafe partial class AppHost
     [LibraryImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static partial uint GetQueueStatus(uint flags);
-
-    [LibraryImport("dwmapi.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int DwmFlush();
 
     [LibraryImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

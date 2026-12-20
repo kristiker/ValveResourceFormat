@@ -722,11 +722,22 @@ internal static unsafe partial class AppHost
     public static void RequestBuild()
     {
         Interlocked.Exchange(ref BuildRequested, 1);
-        GLFW.PostEmptyEvent();
+        WakeMainLoop();
     }
 
     /// <summary>Wakes the main loop to present the new images of <see cref="LiveTexture"/>s, from any thread.</summary>
-    public static void WakeToPresent() => GLFW.PostEmptyEvent();
+    public static void WakeToPresent() => WakeMainLoop();
+
+    private static void WakeMainLoop()
+    {
+        GLFW.PostEmptyEvent();
+
+        // The move and size loop never returns to the main loop, so it runs the frame instead
+        if (SizeMoveDepth > 0)
+        {
+            PostSizeMoveFrame(SizeMoveWindow);
+        }
+    }
 
     /// <summary>
     /// Takes the new images of the live textures on screen, then builds the main window when <paramref name="build"/>
