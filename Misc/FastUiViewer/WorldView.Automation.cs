@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FastUi.Automation;
 using ValveResourceFormat.Renderer.Entities;
+using ValveResourceFormat.Renderer.Utils;
 using ValveResourceFormat.Renderer.World;
 using ValveResourceFormat.ResourceTypes;
 using ValveResourceFormat.Utils;
@@ -37,7 +38,7 @@ internal sealed partial class WorldView
 
         AddEntities(world.Entities, null);
 
-        foreach (var group in OwnSceneSpawnGroups())
+        foreach (var group in Renderer.EntitySystem.SpawnGroupManager.OwnSceneGroups)
         {
             AddEntities(group.Entities, group);
         }
@@ -74,22 +75,10 @@ internal sealed partial class WorldView
         {
             var (data, group) = EntityTable[id];
             var instance = spawned.GetValueOrDefault(data);
-            rows.Add(new EntityRow(id, data, group, instance, EntityPosition(data, group, instance)));
+            rows.Add(new EntityRow(id, data, group, instance, EntitySystem.GetViewerOrigin(data, group, instance)));
         }
 
         return rows;
-    }
-
-    /// <summary>Where an entity renders; a 3D sky entity appears where its sky is seen.</summary>
-    private static Vector3 EntityPosition(EntityLump.Entity data, SpawnGroup? group, BaseEntity? instance)
-    {
-        if (instance != null)
-        {
-            return Vector3.Transform(instance.Transform.Translation, instance.Scene.ToViewerWorld);
-        }
-
-        var origin = data.GetVector3Property("origin");
-        return group == null ? origin : group.EntityOriginToWorld(origin);
     }
 
     private EntityRow RowById(int id)
@@ -362,12 +351,10 @@ internal sealed partial class WorldView
 
         if (Renderer.FindNode(row.Data) is { } node)
         {
-            return FrameCamera(node.BoundingBox.Transform(node.Scene.ToViewerWorld));
+            return FrameCamera(CameraPlacement.FocusBounds(node));
         }
 
-        // Point entities without a model, framed as a box of a player's size
-        var extent = new Vector3(32f);
-        return FrameCamera(new AABB(row.Position - extent, row.Position + extent));
+        return FrameCamera(CameraPlacement.PointBounds(row.Position));
     });
 
     /// <summary>Plays, pauses or stops the world, as the toolbar does.</summary>
@@ -400,7 +387,7 @@ internal sealed partial class WorldView
         }
 
         var (data, group) = EntityTable[id];
-        return DescribeEntity(new EntityRow(id, data, group, entity, EntityPosition(data, group, entity)));
+        return DescribeEntity(new EntityRow(id, data, group, entity, EntitySystem.GetViewerOrigin(data, group, entity)));
     }
 
     protected override void CancelCameraIntro() => IntroPending = false;

@@ -91,24 +91,6 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
     public override string TabName => "MODEL";
 
-    // Models with more than one physics file are not known, so the first is used
-    private PhysAggregateData? FindPhysics(GameFileLoader fileLoader)
-    {
-        if (model.GetEmbeddedPhys() is { } embedded)
-        {
-            return embedded;
-        }
-
-        var referenced = model.GetReferencedPhysNames().FirstOrDefault();
-
-        if (referenced == null)
-        {
-            return null;
-        }
-
-        return fileLoader.LoadFileCompiled(referenced)?.DataBlock as PhysAggregateData;
-    }
-
     // Animation graph tabs, built on the render thread and taken once by the file view
     private volatile List<ContentTab>? LateTabs;
 
@@ -175,7 +157,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
         Scene.Add(Node, true);
         LateTabs = CreateAnimGraphTabs(fileLoader);
 
-        if (FindPhysics(fileLoader) is { } physics)
+        if (model.LoadPhysics(fileLoader) is { } physics)
         {
             AddPhysics(physics, show: Node.RenderableMeshes.Count == 0);
         }

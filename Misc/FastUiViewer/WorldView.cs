@@ -209,7 +209,7 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
         // Showing helpers also decides what a selected entity shows, so it is listed even while nothing needs it
         ListLayers((layer, _) => World.DefaultEnabledLayers.Contains(layer), foldGroups: true, HammerEntityVisuals.HelpersLayer);
         ListToolsVisibility();
-        LinkableEntities = [.. World.Entities, .. OwnSceneSpawnGroups().SelectMany(static group => group.Entities)];
+        LinkableEntities = [.. World.Entities, .. Renderer.EntitySystem.SpawnGroupManager.OwnSceneGroups.SelectMany(static group => group.Entities)];
         Exposure = Renderer.Postprocess.CurrentExposure / 10;
         ExposureText = FormatExposure(Renderer.Postprocess.CurrentExposure);
 
@@ -376,10 +376,6 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
         ReapplyVisibility();
     }
 
-    // Drawn as scenes of their own, such as the 3D sky, with entities the map does not list
-    private IEnumerable<SpawnGroup> OwnSceneSpawnGroups()
-        => Renderer.EntitySystem.SpawnGroupManager.Groups.Where(static group => group.HasOwnScene);
-
     protected override void OnPicked(PickResult result)
     {
         if (result.HitNothing)
@@ -430,7 +426,7 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
         {
             var suffix = string.Empty;
 
-            if (OwnSceneSpawnGroups().FirstOrDefault(group => group.Entities.Contains(entity)) is { } spawnGroup)
+            if (Renderer.EntitySystem.SpawnGroupManager.FindEntityGroup(entity) is { } spawnGroup && (spawnGroup.HasOwnScene || spawnGroup.WorldGroup != null))
             {
                 suffix = SpawnGroupSuffix(spawnGroup);
             }
@@ -445,9 +441,7 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
     private List<(string Name, string Value, string? File)> EntityPhysicsProperties(Entity entity)
     {
         var rows = new List<(string Name, string Value, string? File)>();
-        var modelEntity = Renderer.EntitySystem.Entities.OfType<BaseModelEntity>().FirstOrDefault(candidate => candidate.Data == entity);
-
-        if (modelEntity?.Physics is { } physics)
+        if (Renderer.EntitySystem.FindSpawned(entity) is BaseModelEntity { Physics: { } physics } modelEntity)
         {
             PhysicsDetails.AddEntityRows(rows, modelEntity, physics, Renderer.RendererContext.FileLoader.GetSurfacePropertyNames());
         }
@@ -862,50 +856,22 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
 
     private void CopyPosition()
     {
-        var location = Renderer.Camera.Location;
-        var angles = Renderer.Camera.GetQAngle();
-        PendingClipboard = string.Create(CultureInfo.InvariantCulture, $"setpos {location.X:F6} {location.Y:F6} {location.Z:F6}; setang {angles.X:F6} {angles.Y:F6} {angles.Z:F6}");
+        PendingClipboard = Renderer.Camera.GetSetPosCommand();
         Thread.WakeUi();
     }
 
     /// <summary>Moves the camera to the position and angles of console setpos and setang commands.</summary>
     private void SetPositionFromText(string text)
     {
-        Span<float> position = stackalloc float[3];
-        Span<float> angles = stackalloc float[2];
-
-        if (ReadCommand(text, "setpos", position) < 3)
+        if (!ValveResourceFormat.Renderer.Camera.TryParseSetPosCommand(text, out var location, out var angles))
         {
             Console.WriteLine("WorldView [Error]: Failed to find setpos in clipboard text.");
             return;
         }
 
-        ReadCommand(text, "setang", angles);
-
         PlayerInput.SaveCameraForTransition(exitWalkMode: false);
-        PlayerInput.Camera.SetLocation(new Vector3(position[0], position[1], position[2]));
-        PlayerInput.Camera.SetFromQAngle(new Vector3(angles[0], angles[1], 0));
-    }
-
-    /// <summary>Reads the numbers after a console command or its _exact variant; returns how many were read.</summary>
-    private static int ReadCommand(string text, string command, Span<float> values)
-    {
-        var start = text.IndexOf(command, StringComparison.Ordinal);
-
-        if (start < 0)
-        {
-            values.Clear();
-            return 0;
-        }
-
-        var arguments = text.AsSpan(start + command.Length);
-
-        if (arguments.StartsWith("_exact", StringComparison.Ordinal))
-        {
-            arguments = arguments["_exact".Length..];
-        }
-
-        return ValueParsing.ParseFloatArray(arguments, values);
+        PlayerInput.Camera.SetLocation(location);
+        PlayerInput.Camera.SetFromQAngle(angles);
     }
 
     private void BuildExposure(Ui ui)

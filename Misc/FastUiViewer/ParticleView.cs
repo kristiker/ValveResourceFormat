@@ -92,8 +92,7 @@ internal sealed class ParticleView(RenderThread thread, Package? package, string
         if (snapshot != null)
         {
             var bounds = SnapshotParticleSystem.GetBounds(snapshot);
-            var size = bounds.Size;
-            camera.FrameObject(bounds.Center, size.X, size.Y, size.Z);
+            camera.FrameObject(bounds.Center, bounds.Size);
             return;
         }
 

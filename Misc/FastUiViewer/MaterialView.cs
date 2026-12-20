@@ -375,11 +375,11 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
         }
         else if (CurrentPreview != PreviewObject.Cable && RenderMaterial!.IsCs2Water)
         {
-            camera.FrameObjectFromAngle(Vector3.Zero, QuadSize, QuadSize, 0, 0, float.DegreesToRadians(90f));
+            camera.FrameObjectFromAngle(Vector3.Zero, new Vector3(QuadSize, QuadSize, 0), 0, float.DegreesToRadians(90f));
         }
         else
         {
-            camera.FrameObjectFromAngle(Vector3.Zero, 0, QuadSize, QuadSize, float.DegreesToRadians(180f), 0);
+            camera.FrameObjectFromAngle(Vector3.Zero, new Vector3(0, QuadSize, QuadSize), float.DegreesToRadians(180f), 0);
         }
 
         PlayerInput.OrbitTarget = bounds.Center;
@@ -404,7 +404,7 @@ internal sealed class MaterialView(RenderThread thread, Package? package, string
 
         // The preview cable runs along X, so look at it from the side
         var bounds = PreviewNodes[PreviewObject.Cable].BoundingBox;
-        PlayerInput.Camera.FrameObjectFromAngle(bounds.Center, bounds.Size.X, bounds.Size.Y, bounds.Size.Z, float.DegreesToRadians(-90f), float.DegreesToRadians(15f));
+        PlayerInput.Camera.FrameObjectFromAngle(bounds.Center, bounds.Size, float.DegreesToRadians(-90f), float.DegreesToRadians(15f));
         PlayerInput.OrbitTarget = bounds.Center;
         PlayerInput.ForceUpdate = true;
     }

@@ -177,13 +177,18 @@ internal abstract partial class SceneView : RenderView
     {
     }
 
-    /// <summary>Places the camera once the scene is loaded; frames all nodes unless overridden.</summary>
+    /// <summary>Places the camera once the scene is loaded; frames all nodes from <see cref="FramingDirection"/> unless overridden.</summary>
     protected virtual void PlaceCamera(Camera camera)
     {
-        var bounds = SceneBounds();
-        var size = bounds.Size * 1.5f;
-        camera.FrameObject(bounds.Center, size.X, size.Z, size.Y);
+        var bounds = Scene.GetNodeBounds();
+        var forward = Vector3.Normalize(FramingDirection);
+        var distance = camera.GetFramingDistance(bounds.Size * 1.25f, forward);
+        camera.SetLocation(bounds.Center - (forward * distance));
+        camera.LookAt(bounds.Center);
     }
+
+    /// <summary>Direction the default camera looks at the scene from.</summary>
+    protected virtual Vector3 FramingDirection => new(-1f, 0f, -1f);
 
     /// <summary>Whether the view shows the grid and wireframe controls, which a flat material preview does not need.</summary>
     protected virtual bool ShowsSceneControls => true;
@@ -816,7 +821,7 @@ internal abstract partial class SceneView : RenderView
         // The player collides with the map's physics, and walking without it falls through the floor
         Input.PhysicsWorld = Renderer.EntitySystem.PhysicsWorld;
         PlaceCamera(Input.Camera);
-        Input.SetMoveSpeedRange(SceneBounds().Size.MaxComponent());
+        Input.SetMoveSpeedRange(Scene.GetNodeBounds().Size.MaxComponent());
         Renderer.Camera.CopyFrom(Input.Camera);
         Context.ShaderLoader.LinkLoadedShaders();
 
@@ -875,28 +880,6 @@ internal abstract partial class SceneView : RenderView
         }
 
         RenderThread.Log("prewarm", start);
-    }
-
-    /// <summary>Bounds of the scene's nodes, skipping nodes drawn wherever the camera looks.</summary>
-    protected AABB SceneBounds()
-    {
-        var first = true;
-        var bounds = new AABB(Vector3.Zero, Vector3.Zero);
-
-        foreach (var node in Scene.AllNodes)
-        {
-            var size = node.BoundingBox.Size;
-
-            if (!float.IsFinite(size.X + size.Y + size.Z))
-            {
-                continue;
-            }
-
-            bounds = first ? node.BoundingBox : bounds.Union(node.BoundingBox);
-            first = false;
-        }
-
-        return bounds;
     }
 
     protected override void Render(RendererContext threadContext, Framebuffer target)

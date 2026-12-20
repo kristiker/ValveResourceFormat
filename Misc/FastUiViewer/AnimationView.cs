@@ -93,6 +93,9 @@ internal sealed class AnimationView(RenderThread thread, Package? package, strin
         });
     }
 
+    // Looks down at the skeleton as well, since a clip often moves it off the ground
+    protected override Vector3 FramingDirection => new(-1f, -1f, -1f);
+
     protected override void UpdateScene(float frameTime) => Controller?.Update(frameTime);
 
     protected override void OnFrameRendered()

@@ -22,7 +22,7 @@ internal abstract partial class SceneView
     /// <param name="foldGroups">Whether groups start folded, except layers marked to start expanded.</param>
     protected void ListLayers(Func<WorldLayer, int, bool> enabledByDefault, bool foldGroups, params ReadOnlySpan<WorldLayer> extra)
     {
-        var found = Scene.AllNodes.SelectMany(static node => node.Layers).Where(static layer => !layer.IsInternal).Distinct().ToList();
+        var found = Scene.GetListedLayers();
 
         if (found.Count == 0)
         {

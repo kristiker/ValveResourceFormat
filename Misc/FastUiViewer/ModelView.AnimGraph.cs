@@ -42,7 +42,7 @@ internal sealed partial class ModelView
         public BoolControl[] Bools { get; } = bools;
         public GizmoParameter[] Vectors { get; } = vectors;
         public GizmoParameter[] Targets { get; } = targets;
-        public GizmoParameter[] GizmoParameters { get; } = [.. vectors, .. targets];
+        public List<AnimationGraphGizmos.Binding> GizmoBindings { get; } = [.. vectors.Concat(targets).Select(static parameter => parameter.Binding)];
     }
 
     /// <summary>A float parameter: a dropdown of discrete values, a slider over the known range, or a number field.</summary>
@@ -103,16 +103,11 @@ internal sealed partial class ModelView
     {
         public string Name { get; } = name;
         public bool IsTarget { get; } = isTarget;
-        public TransformGizmos.Gizmo Gizmo { get; } = new(name, allowRotation: isTarget);
+        public AnimationGraphGizmos.Binding Binding { get; } = new(name, isTarget);
 
         // UI thread
         public bool ShowGizmo;
         public string[] Fields { get; } = [FormatAxis(value.X), FormatAxis(value.Y), FormatAxis(value.Z)];
-
-        // Render thread
-        public bool IsWorldSpace;
-        public bool Initialized;
-        public bool ResetPending;
 
         /// <summary>The vector for the fields, written by the render thread after a gizmo drag or a reset.</summary>
         public volatile VectorValue? Published;
@@ -128,8 +123,7 @@ internal sealed partial class ModelView
 
     // Render thread state
     private GraphSession? PlayingGraph;
-    private readonly TransformGizmos GraphGizmos = new();
-    private GraphSession? ShownGizmoSession;
+    private readonly AnimationGraphGizmos GraphGizmos = new();
     private char[] GraphDebugText = [];
 
     // Events of the last update. Earlier events are kept for a moment longer, since most last a single update.
@@ -140,13 +134,9 @@ internal sealed partial class ModelView
     private bool GraphEventsStale;
 
     // Written on the UI thread, read by the render thread
-    private long GizmoMouse;
     private volatile bool GizmoPointerOver;
-    private volatile bool GizmoPressPending;
-    private volatile bool GizmoDragging;
 
     // Published by the render thread
-    private volatile bool GizmoHovered;
     private volatile GraphEventLine[] GraphEvents = [];
 
     // UI thread state
@@ -193,13 +183,24 @@ internal sealed partial class ModelView
             .Select(name => new BoolControl(name, graph.BoolParameters[name]))
             .ToArray();
         var vectors = Sorted(graph.VectorParameters)
-            .Select(name => new GizmoParameter(name, isTarget: false, graph.VectorParameters[name].AsVector3()))
+            .Select(name => CreateVectorParameter(name, graph.VectorParameters[name].AsVector3()))
             .ToArray();
         var targets = Sorted(graph.TargetParameters)
             .Select(static name => new GizmoParameter(name, isTarget: true, Vector3.Zero))
             .ToArray();
 
         return new GraphSession(displayName, graph, floats, ids, bools, vectors, targets);
+    }
+
+    private GizmoParameter CreateVectorParameter(string name, Vector3 value)
+    {
+        var parameter = new GizmoParameter(name, isTarget: false, value);
+        parameter.Binding.VectorChanged = vector =>
+        {
+            parameter.Published = new VectorValue(vector);
+            Thread.WakeUi();
+        };
+        return parameter;
     }
 
     private static IOrderedEnumerable<string> Sorted<T>(Dictionary<string, T> parameters)
@@ -300,7 +301,7 @@ internal sealed partial class ModelView
         }
 
         PlayingGraph = session;
-        GizmoDragging = false;
+        GraphGizmos.Release();
 
         // The sidebar cleared its list when the graph was picked
         GraphEventsStale = true;
@@ -451,7 +452,7 @@ internal sealed partial class ModelView
                 // Only look-at targets report a hint, so only they show a gizmo
                 if (Sidebar.Checkbox(ui, "Gizmo", ref parameter.ShowGizmo))
                 {
-                    Post(parameter.Gizmo, parameter.ShowGizmo, static (gizmo, show) => gizmo.Visible = show);
+                    Post(parameter.Binding.Gizmo, parameter.ShowGizmo, static (gizmo, show) => gizmo.Visible = show);
                 }
 
                 if (RowButton(ui, "Reset"))
@@ -495,7 +496,7 @@ internal sealed partial class ModelView
         Post(() =>
         {
             graph.VectorParameters[parameter.Name] = new Vector4(vector, 0f);
-            parameter.Initialized = true;
+            parameter.Binding.Initialized = true;
         });
     }
 
@@ -508,7 +509,7 @@ internal sealed partial class ModelView
             return;
         }
 
-        parameter.ResetPending = true;
+        parameter.Binding.ResetPending = true;
     }
 
     private void BuildGraphPlayback(Ui ui)
@@ -789,221 +790,26 @@ internal sealed partial class ModelView
 
     protected override bool HandlePointer(Vector2 position, bool hovered, bool pressed, bool down)
     {
-        Interlocked.Exchange(ref GizmoMouse, ((long)(int)position.X << 32) | (uint)(int)position.Y);
+        var x = (int)position.X;
+        var y = (int)position.Y;
+        GraphGizmos.SetPointerPosition(x, y);
         GizmoPointerOver = hovered;
 
         if (!down)
         {
-            GizmoDragging = false;
+            GraphGizmos.Release();
         }
 
-        if (!pressed || !GizmoHovered)
-        {
-            return false;
-        }
-
-        GizmoPressPending = true;
-        GizmoDragging = true;
-        return true;
+        return pressed && GraphGizmos.Press(x, y);
     }
 
     protected override void UpdateOverlayShapes(ToolRenderContext context)
     {
-        if (PlayingGraph is not { GizmoParameters.Length: > 0 } session || Node == null)
-        {
-            GizmoHovered = false;
-            return;
-        }
-
-        var gizmos = GraphGizmos;
-
-        if (ShownGizmoSession != session)
-        {
-            ShownGizmoSession = session;
-            gizmos.EndDrag();
-            gizmos.Gizmos.Clear();
-
-            foreach (var parameter in session.GizmoParameters)
-            {
-                gizmos.Gizmos.Add(parameter.Gizmo);
-            }
-        }
-
-        var nodeTransform = Node.Transform;
-
-        if (!Matrix4x4.Invert(nodeTransform, out var nodeInverse))
+        if (PlayingGraph is not { GizmoBindings.Count: > 0 } session || Node == null)
         {
             return;
         }
 
-        var anyVisible = false;
-
-        foreach (var parameter in session.GizmoParameters)
-        {
-            if (parameter.Gizmo != gizmos.ActiveGizmo)
-            {
-                ReadGizmoFromParameter(session.Graph, parameter, nodeTransform);
-            }
-
-            anyVisible |= parameter.Gizmo.Visible;
-        }
-
-        if (!anyVisible)
-        {
-            gizmos.EndDrag();
-            GizmoHovered = false;
-            return;
-        }
-
-        var camera = Renderer.Camera;
-
-        var packedMouse = Interlocked.Read(ref GizmoMouse);
-        var mouse = new Vector2((int)(packedMouse >> 32), (int)(packedMouse & 0xFFFFFFFF));
-
-        if (GizmoPressPending)
-        {
-            GizmoPressPending = false;
-            gizmos.BeginDrag(camera, mouse);
-        }
-
-        if (GizmoDragging && gizmos.ActiveGizmo is { } activeGizmo)
-        {
-            gizmos.Drag(camera, mouse);
-            WriteParameterFromGizmo(session.Graph, FindGizmoParameter(session, activeGizmo), nodeInverse);
-        }
-        else
-        {
-            if (gizmos.ActiveGizmo is { } releasedGizmo)
-            {
-                gizmos.EndDrag();
-                PublishVector(session.Graph, FindGizmoParameter(session, releasedGizmo));
-            }
-
-            var hoverMouse = mouse;
-
-            if (!GizmoPointerOver)
-            {
-                hoverMouse = new Vector2(float.MinValue);
-            }
-
-            gizmos.UpdateHover(camera, hoverMouse);
-        }
-
-        GizmoHovered = gizmos.HoveredGizmo != null;
-        gizmos.Draw(context, camera);
-    }
-
-    private static GizmoParameter FindGizmoParameter(GraphSession session, TransformGizmos.Gizmo gizmo)
-    {
-        foreach (var parameter in session.GizmoParameters)
-        {
-            if (parameter.Gizmo == gizmo)
-            {
-                return parameter;
-            }
-        }
-
-        throw new UnreachableException();
-    }
-
-    private void ReadGizmoFromParameter(AnimationGraph graph, GizmoParameter parameter, Matrix4x4 nodeTransform)
-    {
-        var gizmo = parameter.Gizmo;
-        var hasHint = graph.ParameterHints.TryGetValue(parameter.Name, out var hint);
-        parameter.IsWorldSpace = hasHint && hint.IsWorldSpace;
-
-        FrameBone parameterValue;
-
-        if (parameter.IsTarget)
-        {
-            if (graph.TargetParameters.GetValueOrDefault(parameter.Name) is { } target)
-            {
-                parameterValue = target;
-            }
-            else if (hasHint)
-            {
-                parameterValue = hint.Transform;
-            }
-            else
-            {
-                gizmo.HasValue = false;
-                return;
-            }
-        }
-        else
-        {
-            if (!hasHint)
-            {
-                gizmo.HasValue = false;
-                return;
-            }
-
-            // Look-at targets start ahead of the head rather than at the origin
-            if (parameter.ResetPending || !parameter.Initialized)
-            {
-                parameter.ResetPending = false;
-                parameter.Initialized = true;
-                graph.VectorParameters[parameter.Name] = new Vector4(hint.Transform.Position, 0f);
-                PublishVector(graph, parameter);
-            }
-
-            var vector = graph.VectorParameters[parameter.Name];
-            parameterValue = new FrameBone(vector.AsVector3(), 1f, Quaternion.Identity);
-        }
-
-        var characterValue = parameterValue;
-
-        if (parameter.IsWorldSpace)
-        {
-            characterValue = parameterValue * graph.WorldTransform.Inverse();
-        }
-
-        if (!Matrix4x4.Decompose(characterValue.ToMatrix() * nodeTransform, out _, out var rotation, out var position))
-        {
-            gizmo.HasValue = false;
-            return;
-        }
-
-        gizmo.Position = position;
-        gizmo.Rotation = rotation;
-        gizmo.HasValue = true;
-    }
-
-    private static void WriteParameterFromGizmo(AnimationGraph graph, GizmoParameter parameter, Matrix4x4 nodeInverse)
-    {
-        var gizmo = parameter.Gizmo;
-        var scene = Matrix4x4.CreateFromQuaternion(gizmo.Rotation) * Matrix4x4.CreateTranslation(gizmo.Position);
-
-        if (!Matrix4x4.Decompose(scene * nodeInverse, out _, out var rotation, out var position))
-        {
-            return;
-        }
-
-        var parameterValue = new FrameBone(position, 1f, rotation);
-
-        if (parameter.IsWorldSpace)
-        {
-            parameterValue *= graph.WorldTransform;
-        }
-
-        if (parameter.IsTarget)
-        {
-            graph.TargetParameters[parameter.Name] = parameterValue;
-        }
-        else
-        {
-            graph.VectorParameters[parameter.Name] = new Vector4(parameterValue.Position, 0f);
-        }
-    }
-
-    private void PublishVector(AnimationGraph graph, GizmoParameter parameter)
-    {
-        if (parameter.IsTarget)
-        {
-            return;
-        }
-
-        parameter.Published = new VectorValue(graph.VectorParameters[parameter.Name].AsVector3());
-        Thread.WakeUi();
+        GraphGizmos.Update(context, Renderer.Camera, session.Graph, session.GizmoBindings, Node.Transform, GizmoPointerOver);
     }
 }

@@ -59,13 +59,12 @@ internal abstract partial class SceneView
     });
 
     /// <summary>Moves the camera at once to frame a box, or the whole scene without one.</summary>
-    public Task<JsonObject> AutomationFrame(AABB? box) => AutomationOnRender(() => FrameCamera(box ?? SceneBounds()));
+    public Task<JsonObject> AutomationFrame(AABB? box) => AutomationOnRender(() => FrameCamera(box ?? Scene.GetNodeBounds()));
 
     protected JsonObject FrameCamera(AABB bounds)
     {
         var camera = Input!.Camera;
-        var size = bounds.Size * 1.5f;
-        camera.FrameObject(bounds.Center, size.X, size.Z, size.Y);
+        camera.FrameObject(bounds.Center, bounds.Size * 1.5f);
         SettleAutomationCamera();
 
         return new JsonObject
@@ -150,7 +149,7 @@ internal abstract partial class SceneView
         var texture = Picker!.Texture;
         var reply = new JsonObject { ["hit"] = true };
 
-        if (Unproject(node.Scene, result.Request.X / (float)texture.Width, result.Request.Y / (float)texture.Height, result.Depth) is { } position)
+        if (Renderer.Unproject(node.Scene, result.Request.X / (float)texture.Width, result.Request.Y / (float)texture.Height, result.Depth) is { } position)
         {
             reply["position"] = AutomationVector(position);
             reply["distance"] = MathF.Round(Vector3.Distance(Renderer.Camera.Location, position), 2);
@@ -190,35 +189,6 @@ internal abstract partial class SceneView
         }
 
         return description;
-    }
-
-    /// <summary>World position of a depth buffer sample, or null for the background.</summary>
-    private Vector3? Unproject(Scene scene, float u, float v, float depth)
-    {
-        var inSky = scene.WorldGroup != null;
-        var range = Renderer.DepthRange.Scene;
-        var camera = Renderer.Camera;
-
-        if (inSky)
-        {
-            range = Renderer.DepthRange.Sky;
-            camera = Renderer.SkyCamera;
-        }
-        else if (depth > Renderer.DepthRange.Scene.Far)
-        {
-            range = Renderer.DepthRange.Viewmodel;
-            camera = Renderer.ViewmodelCamera;
-        }
-
-        if (depth <= 0f || !Matrix4x4.Invert(camera.ViewProjectionMatrix, out var clipToWorld))
-        {
-            return null;
-        }
-
-        var point = Vector4.Transform(new Vector4(u * 2f - 1f, 1f - v * 2f, (depth - range.Near) / (range.Far - range.Near), 1f), clipToWorld);
-        var position = point.AsVector3() / point.W;
-
-        return inSky ? Vector3.Transform(position, scene.ToViewerWorld) : position;
     }
 
     /// <summary>Traces a ray or sweeps a box against what the player collides with.</summary>
