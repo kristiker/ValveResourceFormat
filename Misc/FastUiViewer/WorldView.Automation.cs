@@ -14,7 +14,7 @@ namespace FastUi;
 /// <summary>The map entities as the automation tools see them, read and changed on the render thread.</summary>
 internal sealed partial class WorldView
 {
-    /// <summary>A map entity with its automation id, its spawn group when not the map's own, and its live instance.</summary>
+    /// <summary>A map entity with an automation id, a live instance, and a spawn group for entities the map itself does not spawn.</summary>
     private sealed record EntityRow(int Id, EntityLump.Entity Data, SpawnGroup? Group, BaseEntity? Instance, Vector3 Position);
 
     /// <summary>What find_entities matches; regexes are case insensitive.</summary>

@@ -135,8 +135,7 @@ internal static class DeletedFiles
                 var resourceLength = ReadEntry(newEntry, length);
                 HiddenFiles.Add(newEntry);
 
-                var suffix = HiddenFiles.Count == 1 ? "file" : "files";
-                job.Status = string.Create(CultureInfo.InvariantCulture, $"Found {HiddenFiles.Count} {suffix} ({PackageFolder.FormatSize(TotalSlackSize)}) so far\u2026");
+                job.Status = string.Create(CultureInfo.InvariantCulture, $"Found {Plural.Count(HiddenFiles.Count, "file", "files")} ({PackageFolder.FormatSize(TotalSlackSize)}) so far\u2026");
 
                 // A resource shorter than the gap leaves more files to find after it
                 if (resourceLength == 0)

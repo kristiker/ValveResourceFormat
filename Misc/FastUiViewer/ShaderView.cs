@@ -43,7 +43,7 @@ internal sealed class ShaderView : IResourceViewer
     /// <summary>Static combos read on a worker, attached to the tree on the UI thread.</summary>
     private readonly ConcurrentQueue<(TreeItem Item, VfxStaticComboData Combo, List<TreeItem> Children)> ReadCombos = new();
 
-    private volatile bool loaded;
+    private volatile bool Loaded;
     private volatile CodeView? LoadError;
     private ShaderCollection? Collection;
     private VfxProgramData? FeaturesProgram;
@@ -60,7 +60,7 @@ internal sealed class ShaderView : IResourceViewer
 
     public string TabName => "SHADER";
 
-    public bool IsReady => LoadError != null || (loaded && Text.IsReady);
+    public bool IsReady => LoadError != null || (Loaded && Text.IsReady);
 
     private void Load(string fileName, Package? package)
     {
@@ -73,7 +73,7 @@ internal sealed class ShaderView : IResourceViewer
             Collection = ShaderCollection.GetShaderCollection(fileName, package);
             FeaturesProgram = Collection.Features;
             Root = CreateTree(Collection, collectionName, leadProgramType);
-            loaded = true;
+            Loaded = true;
         }
         catch (Exception e)
         {
@@ -268,7 +268,7 @@ internal sealed class ShaderView : IResourceViewer
             return;
         }
 
-        if (!loaded)
+        if (!Loaded)
         {
             return;
         }

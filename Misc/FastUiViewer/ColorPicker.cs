@@ -1,4 +1,5 @@
 using System.Globalization;
+using ValveResourceFormat.Utils;
 
 namespace FastUi;
 
@@ -67,8 +68,8 @@ internal sealed class ColorPicker(Vector3 color)
 
             if (field.OnDrag(out _) && field.Rect.Width > 0)
             {
-                Saturation = Math.Clamp((ui.Input.MouseX - field.Rect.X) / field.Rect.Width, 0, 1);
-                Value = 1 - Math.Clamp((ui.Input.MouseY - field.Rect.Y) / field.Rect.Height, 0, 1);
+                Saturation = MathUtils.Saturate((ui.Input.MouseX - field.Rect.X) / field.Rect.Width);
+                Value = 1 - MathUtils.Saturate((ui.Input.MouseY - field.Rect.Y) / field.Rect.Height);
                 changed = true;
             }
 
@@ -76,7 +77,7 @@ internal sealed class ColorPicker(Vector3 color)
 
             if (hueBar.OnDrag(out _) && hueBar.Rect.Height > 0)
             {
-                Hue = Math.Clamp((ui.Input.MouseY - hueBar.Rect.Y) / hueBar.Rect.Height, 0, 1);
+                Hue = MathUtils.Saturate((ui.Input.MouseY - hueBar.Rect.Y) / hueBar.Rect.Height);
                 changed = true;
             }
 

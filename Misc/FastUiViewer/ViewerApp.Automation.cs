@@ -248,21 +248,7 @@ internal sealed partial class ViewerApp
     private Task<T> OnUi<T>(Func<T> work)
     {
         var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        PendingActions.Enqueue(() =>
-        {
-            try
-            {
-                done.SetResult(work());
-            }
-#pragma warning disable CA1031 // The failure is handed to the caller
-            catch (Exception e)
-#pragma warning restore CA1031
-            {
-                done.SetException(e);
-            }
-        });
-
+        PendingActions.Enqueue(AutomationTask.Completing(done, work));
         Wake();
         return done.Task;
     }

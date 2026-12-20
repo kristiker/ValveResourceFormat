@@ -1,7 +1,8 @@
 #if DEBUG
 using System.Globalization;
-using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json;
+using ValveResourceFormat.Utils;
 
 namespace FastUi.Automation;
 
@@ -175,7 +176,7 @@ internal static class ControlProbe
     {
         if (enabled && Find(label) is { Value: not null } change && TryRead(change, value, "a number from 0 to 1", out var wanted))
         {
-            value = Math.Clamp(wanted, 0f, 1f);
+            value = MathUtils.Saturate(wanted);
             changed = true;
             Applied(change, Record("slider", label, enabled));
             change.Result!["value"] = value;

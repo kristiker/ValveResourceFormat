@@ -1,4 +1,5 @@
 using ValveResourceFormat.Graphs;
+using ValveResourceFormat.Utils;
 
 namespace FastUi;
 
@@ -243,7 +244,7 @@ internal abstract partial class GraphView
 
             for (var p = 1; p < shape.Points.Count; p++)
             {
-                if (DistanceToSegmentSquared(point, shape.Points[p - 1], shape.Points[p]) <= WireHitDistance * WireHitDistance)
+                if (MathUtils.DistanceSquaredToSegment(point, shape.Points[p - 1], shape.Points[p]) <= WireHitDistance * WireHitDistance)
                 {
                     return (null, wire);
                 }
@@ -266,14 +267,6 @@ internal abstract partial class GraphView
         }
 
         return false;
-    }
-
-    private static float DistanceToSegmentSquared(Vector2 point, Vector2 a, Vector2 b)
-    {
-        var segment = b - a;
-        var lengthSquared = segment.LengthSquared();
-        var t = lengthSquared > 0 ? Math.Clamp(Vector2.Dot(point - a, segment) / lengthSquared, 0, 1) : 0;
-        return Vector2.DistanceSquared(point, a + (segment * t));
     }
 
     private void Draw(RectI rect, DrawList list)
@@ -344,7 +337,7 @@ internal abstract partial class GraphView
                 continue;
             }
 
-            var fade = Math.Clamp((spacing - 10) / 20, 0, 1);
+            var fade = MathUtils.Saturate((spacing - 10) / 20);
             fade *= fade;
 
             var radius = Math.Clamp(spacing / 12, 1.2f, 2.6f);
@@ -545,8 +538,8 @@ internal abstract partial class GraphView
 
         if (fromColor != toColor)
         {
-            colorA = GraphPalette.Blend(fromColor, toColor, Math.Clamp(Vector2.Dot(a - from, axis) * axisScale, 0, 1));
-            colorB = GraphPalette.Blend(fromColor, toColor, Math.Clamp(Vector2.Dot(b - from, axis) * axisScale, 0, 1));
+            colorA = GraphPalette.Blend(fromColor, toColor, MathUtils.Saturate(Vector2.Dot(a - from, axis) * axisScale));
+            colorB = GraphPalette.Blend(fromColor, toColor, MathUtils.Saturate(Vector2.Dot(b - from, axis) * axisScale));
         }
 
         var screenA = ToScreen(rect, a);

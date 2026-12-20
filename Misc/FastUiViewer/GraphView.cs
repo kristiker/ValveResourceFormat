@@ -178,7 +178,7 @@ internal abstract partial class GraphView : IResourceViewer
         var canvas = ui.Node().Expand().Clip().OnDraw(DrawAction);
         CanvasRect = canvas.Rect;
 
-        if (PendingFocusTag != null && Ready && !Working && CanvasRect.Width > 0)
+        if (PendingFocusTag != null && !Working && CanvasRect.Width > 0)
         {
             FocusTagNow(PendingFocusTag);
             PendingFocusTag = null;
@@ -295,28 +295,22 @@ internal abstract partial class GraphView : IResourceViewer
         var (selfLoops, orphans) = Document.CountSelfLoopsAndOrphans();
         var lines = new List<string>
         {
-            Count(Document.NodeCount, "node", "nodes"),
-            Count(Document.WireCount, "connection", "connections"),
-            Count(islandCount, "island", "islands"),
+            Plural.Count(Document.NodeCount, "node", "nodes"),
+            Plural.Count(Document.WireCount, "connection", "connections"),
+            Plural.Count(islandCount, "island", "islands"),
         };
 
         if (selfLoops > 0)
         {
-            lines.Add(Count(selfLoops, "self-loop", "self-loops"));
+            lines.Add(Plural.Count(selfLoops, "self-loop", "self-loops"));
         }
 
         if (orphans > 0)
         {
-            lines.Add(Count(orphans, "unconnected node", "unconnected nodes"));
+            lines.Add(Plural.Count(orphans, "unconnected node", "unconnected nodes"));
         }
 
         return lines;
-    }
-
-    protected static string Count(int count, string singular, string plural)
-    {
-        var noun = count == 1 ? singular : plural;
-        return string.Create(CultureInfo.InvariantCulture, $"{count} {noun}");
     }
 
     /// <summary>Splits the legend into wire samples and node swatches, keeping only the hues the graph draws.</summary>

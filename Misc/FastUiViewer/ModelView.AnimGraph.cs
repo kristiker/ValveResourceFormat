@@ -45,7 +45,7 @@ internal sealed partial class ModelView
         public GizmoParameter[] GizmoParameters { get; } = [.. vectors, .. targets];
     }
 
-    /// <summary>A float parameter: a dropdown of its discrete values, a slider over its known range, or a number field.</summary>
+    /// <summary>A float parameter: a dropdown of discrete values, a slider over the known range, or a number field.</summary>
     private sealed class FloatControl
     {
         public FloatControl(string name, float value, FloatParameterRange? range)
@@ -792,7 +792,7 @@ internal sealed partial class ModelView
         Interlocked.Exchange(ref GizmoMouse, ((long)(int)position.X << 32) | (uint)(int)position.Y);
         GizmoPointerOver = hovered;
 
-        if (GizmoDragging && !down)
+        if (!down)
         {
             GizmoDragging = false;
         }

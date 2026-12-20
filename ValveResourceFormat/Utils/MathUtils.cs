@@ -128,6 +128,22 @@ namespace ValveResourceFormat.Utils
             return value - (unitNormal * Vector3.Dot(value, unitNormal));
         }
 
+        /// <inheritdoc cref="DistanceSquaredToSegment(Vector3, Vector3, Vector3)"/>
+        public static float DistanceSquaredToSegment(Vector2 point, Vector2 start, Vector2 end)
+        {
+            var segment = end - start;
+            var lengthSquared = segment.LengthSquared();
+
+            if (lengthSquared <= 0f)
+            {
+                return Vector2.DistanceSquared(point, start);
+            }
+
+            var t = Saturate(Vector2.Dot(point - start, segment) / lengthSquared);
+
+            return Vector2.DistanceSquared(point, start + (segment * t));
+        }
+
         /// <summary>Returns the squared distance from <paramref name="point"/> to the segment from <paramref name="start"/> to <paramref name="end"/>.</summary>
         public static float DistanceSquaredToSegment(Vector3 point, Vector3 start, Vector3 end)
         {

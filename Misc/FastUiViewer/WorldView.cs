@@ -98,8 +98,8 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
     }
 
     /// <summary>
-    /// Source 2 Viewer's tabs of a loaded world: the world and its main node as text, all of its entities, their I/O
-    /// graph when any entity has connections, and the pulse graphs that point_pulse entities run.
+    /// Source 2 Viewer's tabs of a loaded world: the world and main node as text, all entities, the I/O graph when any
+    /// entity has connections, and the pulse graphs that point_pulse entities run.
     /// </summary>
     private List<ContentTab> CreateLoadedTabs(WorldLoader world, GameFileLoader fileLoader)
     {
@@ -415,7 +415,7 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
                 break;
 
             case PickIntent.Open:
-                // A particle system entity opens its particle rather than its stand-in model
+                // A particle system entity opens the particle rather than the stand-in model
                 PendingOpen = node.EntityData?.GetStringProperty("effect_name") ?? node.Name;
                 break;
         }

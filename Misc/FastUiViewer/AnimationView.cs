@@ -1,4 +1,3 @@
-using System.Globalization;
 using ValveKeyValue;
 using ValvePak;
 using ValveResourceFormat;
@@ -27,9 +26,8 @@ internal sealed class AnimationView(RenderThread thread, Package? package, strin
     private int Secondary;
     private bool SecondaryOpen;
     private bool Autoplay = true;
-    private float Position;
     private float Speed = 1;
-    private string[] FrameTexts = [];
+    private readonly FrameSlider FrameSlider = new();
 
     // Playback published by the render thread each frame
     private volatile int CurrentFrame;
@@ -136,22 +134,9 @@ internal sealed class AnimationView(RenderThread thread, Package? package, strin
 
         if (cycleFrames > 0)
         {
-            if (FrameTexts.Length != cycleFrames + 1)
+            if (FrameSlider.Build(ui, cycleFrames, CurrentFrame, out var target))
             {
-                FrameTexts = new string[cycleFrames + 1];
-
-                for (var i = 0; i <= cycleFrames; i++)
-                {
-                    FrameTexts[i] = string.Create(CultureInfo.InvariantCulture, $"{i} / {cycleFrames}");
-                }
-            }
-
-            var frame = Math.Clamp(CurrentFrame, 0, cycleFrames);
-            Position = (float)frame / cycleFrames;
-
-            if (Sidebar.SliderContinuous(ui, "Animation Frame", FrameTexts[frame], ref Position))
-            {
-                Post((int)MathF.Round(Position * cycleFrames), target => Controller!.Frame = target);
+                Post(target, frame => Controller!.Frame = frame);
             }
         }
 

@@ -90,7 +90,7 @@ internal sealed partial class ViewerApp : UiApp
         ("Ctrl+E", "Close tabs right"),
     ];
 
-    // Keys of the viewer in the selected tab, in place of the app's, as Source 2 Viewer's status bar shows them
+    // Key hints of the viewer in the selected tab, shown in the status bar in place of the app hints
     private static readonly (string Keys, string Action)[] TextureKeyHints = [("Drag", "Pan"), ("Scroll", "Zoom")];
 
     private static readonly (string Keys, string Action)[] SceneKeyHints =

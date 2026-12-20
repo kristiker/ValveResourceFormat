@@ -282,8 +282,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             using var loadingScope = ui.Node().Absolute(0, 0, 0, 0).Enter();
             LoadingText.Build(ui, CreatedAt, LoadingName, LoadingExtension, LoadStatus);
         }
-
-        if (!loading)
+        else
         {
             // Rounded like the group boxes beside it, square when it fills the screen
             var radius = fullscreen ? 0 : ViewportRadius;

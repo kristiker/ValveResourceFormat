@@ -182,7 +182,7 @@ internal sealed partial class PackageView
         return files;
     }
 
-    /// <summary>One line per selected row: its name, its path in the package, or its vpk: link.</summary>
+    /// <summary>One line per selected row: the name, the path in the package, or the vpk: link.</summary>
     private string DescribeSelection(MenuCommand command)
     {
         var lines = new List<string>();

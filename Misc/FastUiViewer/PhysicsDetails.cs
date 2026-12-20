@@ -157,7 +157,6 @@ internal static class PhysicsDetails
             return;
         }
 
-        var name = count == 1 ? singular : plural;
-        shapes.Add(string.Create(CultureInfo.InvariantCulture, $"{count} {name}"));
+        shapes.Add(Plural.Count(count, singular, plural));
     }
 }

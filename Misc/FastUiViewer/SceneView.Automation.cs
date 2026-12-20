@@ -14,29 +14,12 @@ namespace FastUi;
 internal abstract partial class SceneView
 {
     /// <summary>Runs <paramref name="work"/> on the render thread between frames and hands back its result or failure.</summary>
-    protected Task<T> AutomationOnRender<T>(Func<T> work)
+    public Task<T> AutomationOnRender<T>(Func<T> work)
     {
         var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        Post(() =>
-        {
-            try
-            {
-                done.SetResult(work());
-            }
-#pragma warning disable CA1031 // The failure is handed to the caller
-            catch (Exception e)
-#pragma warning restore CA1031
-            {
-                done.SetException(e);
-            }
-        });
-
+        Post(AutomationTask.Completing(done, work));
         return done.Task;
     }
-
-    /// <summary>Runs <paramref name="work"/> on the render thread with the view's GL context, for scripts.</summary>
-    public Task<T> AutomationRun<T>(Func<T> work) => AutomationOnRender(work);
 
     public Renderer AutomationRenderer => Renderer;
 

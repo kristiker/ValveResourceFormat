@@ -11,8 +11,8 @@ using ValveResourceFormat.Serialization.KeyValues;
 namespace FastUi;
 
 /// <summary>
-/// A model with its meshes, or its physics hulls when it has no meshes, with Source 2 Viewer's animation, level of
-/// detail, mesh group, material group and skeleton controls.
+/// A model with meshes, or physics hulls when there are no meshes, with Source 2 Viewer's animation, level of detail,
+/// mesh group, material group and skeleton controls.
 /// </summary>
 internal sealed partial class ModelView(RenderThread thread, Package? package, string packagePath, Model model) : SceneView(thread, package, packagePath)
 {
@@ -68,8 +68,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
     private bool AnimationOpen;
     private bool Autoplay = true;
     private float Speed = 1;
-    private float Position;
-    private string[] FrameTexts = [];
+    private readonly FrameSlider FrameSlider = new();
     private int Lod;
     private bool LodOpen;
     private int MaterialGroup;
@@ -115,7 +114,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
     public override List<ContentTab>? TakeLateTabs() => Interlocked.Exchange(ref LateTabs, null);
 
-    /// <summary>A graph tab for each animation graph the model binds, AG2 through its refs and AG1 through its keyvalues.</summary>
+    /// <summary>A graph tab for each animation graph the model binds, AG2 through external refs and AG1 through keyvalues.</summary>
     private List<ContentTab> CreateAnimGraphTabs(GameFileLoader fileLoader)
     {
         var paths = new List<string>();
@@ -136,10 +135,7 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
             }
         }
 
-        if (model.Data.ContainsKey("m_refAnimGraph"))
-        {
-            AddPath(model.Data.GetStringProperty("m_refAnimGraph"));
-        }
+        AddPath(model.Data.GetStringProperty("m_refAnimGraph"));
 
         AddPath(model.KeyValues.GetStringProperty("anim_graph_resource"));
 
@@ -219,13 +215,14 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
             .Where(static group => group.Choices.Count > 1)
             .Select(group => new BodyGroupSelection(
                 group.Name,
-                [.. group.Choices.Select(static (choice, index) => string.IsNullOrEmpty(choice.Name) ? string.Create(CultureInfo.InvariantCulture, $"Model {index}") : choice.Name)],
+                [.. group.Choices.Select(static (choice, index) => ChoiceLabel(choice.Name, index))],
                 [.. group.Choices.Select(static choice => choice.FullName)],
                 FindActiveChoice(group, active)))
             .ToArray();
         var choiceNames = bodyGroups.SelectMany(static group => group.MeshGroups).ToHashSet();
         var meshGroups = Node.GetMeshGroups().Where(name => !choiceNames.Contains(name)).ToArray();
         var materialGroups = model.GetMaterialGroups().Select(static group => group.Name).ToArray();
+        string[] hitboxSets = Hitboxes == null ? [] : ["", .. model.HitboxSets.Keys];
 
         Loaded = new Choices(
             animations,
@@ -241,12 +238,23 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
             hasSkeleton,
             attachments,
             [.. attachments.Select(static _ => true)],
-            Hitboxes == null ? [] : ["", .. model.HitboxSets.Keys],
+            hitboxSets,
             Particles.Count > 0,
             [.. controller.PoseParameters.Select(parameter => new RangeControl(parameter.Name, parameter.Min, parameter.Max, controller.GetPoseParameter(parameter.Name)))],
             [.. model.FlexControllers.Select(static flex => new RangeControl(flex.Name, flex.Min, flex.Max, Math.Clamp(0f, flex.Min, flex.Max)))]);
 
         ListToolsVisibility();
+    }
+
+    /// <summary>Name of a body group choice, or its index for an unnamed one.</summary>
+    private static string ChoiceLabel(string? name, int index)
+    {
+        if (!string.IsNullOrEmpty(name))
+        {
+            return name;
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"Model {index}");
     }
 
     private static int FindActiveChoice(BodyGroup group, ICollection<string> active)
@@ -283,8 +291,8 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
             graphs.Add(graph);
         }
 
-        var suffix = animations.Length == 1 ? "animation" : "animations";
-        Add(animations.Length > 0 ? string.Create(CultureInfo.InvariantCulture, $"({animations.Length} {suffix} available)") : "(bind pose)", false, null);
+        var summary = animations.Length > 0 ? $"({Plural.Count(animations.Length, "animation", "animations")} available)" : "(bind pose)";
+        Add(summary, false, null);
 
         if (GraphSessions.Length > 0)
         {
@@ -458,12 +466,14 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
 
         if (choices.HitboxSets.Length > 0 && Sidebar.Dropdown(ui, "Hitbox Set", choices.HitboxSets, ref HitboxSet, ref HitboxSetOpen))
         {
-            Post<string?>(HitboxSet == 0 ? null : choices.HitboxSets[HitboxSet], set => Hitboxes!.SetHitboxSet(set));
+            var hitboxSet = HitboxSet == 0 ? null : choices.HitboxSets[HitboxSet];
+            Post(hitboxSet, set => Hitboxes!.SetHitboxSet(set));
         }
 
         if (hasLods && Sidebar.Dropdown(ui, "Level of Detail", choices.Lods, ref Lod, ref LodOpen))
         {
-            Post<int?>(Lod == 0 ? null : Lod - 1, level => Node!.SetOverrideLod(level));
+            int? lod = Lod == 0 ? null : Lod - 1;
+            Post(lod, level => Node!.SetOverrideLod(level));
         }
 
         if (hasMaterialGroups && Sidebar.Dropdown(ui, "Material Group", choices.MaterialGroups, ref MaterialGroup, ref MaterialGroupOpen))
@@ -584,22 +594,9 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
         }
         else
         {
-            if (FrameTexts.Length != cycleFrames + 1)
+            if (FrameSlider.Build(ui, cycleFrames, CurrentFrame, out var target))
             {
-                FrameTexts = new string[cycleFrames + 1];
-
-                for (var i = 0; i <= cycleFrames; i++)
-                {
-                    FrameTexts[i] = string.Create(CultureInfo.InvariantCulture, $"{i} / {cycleFrames}");
-                }
-            }
-
-            var frame = Math.Clamp(CurrentFrame, 0, cycleFrames);
-            Position = (float)frame / cycleFrames;
-
-            if (Sidebar.SliderContinuous(ui, "Animation Frame", FrameTexts[frame], ref Position))
-            {
-                Post((int)MathF.Round(Position * cycleFrames), target => Node!.AnimationController.Frame = target);
+                Post(target, frame => Node!.AnimationController.Frame = frame);
             }
         }
 

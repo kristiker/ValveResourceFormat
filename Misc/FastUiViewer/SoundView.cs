@@ -13,8 +13,8 @@ using ValveResourceFormat.Utils;
 namespace FastUi;
 
 /// <summary>
-/// Sound player like Source 2 Viewer's audio panel: the sound's info, a waveform and seek bar to scrub, play, loop and
-/// rewind buttons, the time and a volume slider. Decodes with the renderer's <see cref="SoundCache"/> and plays
+/// Sound player with info text, a waveform and seek bar to scrub, play, loop and rewind buttons, the time and a volume
+/// slider, laid out like the Source 2 Viewer audio panel. Decodes with the renderer's <see cref="SoundCache"/> and plays
 /// through <see cref="WaveOut"/> on a thread of its own.
 /// </summary>
 internal sealed class SoundView : IResourceViewer
@@ -32,8 +32,6 @@ internal sealed class SoundView : IResourceViewer
 
     // Logical pixels per waveform column
     private const float PixelsPerPeak = 4;
-
-    // Shared by every sound view, as the GUI keeps one volume setting
 
     private static readonly uint PlayedPeak = Theme.Accent;
     private static readonly uint PlayedMid = Darken(Theme.Accent, 0.65f);
@@ -179,7 +177,8 @@ internal sealed class SoundView : IResourceViewer
                 return false;
             }
 
-            return UseSamples(loose);
+            UseSamples(loose);
+            return true;
         }
 
         var cache = new SoundCache(new SingleFileLoader(FileName, FileBytes), SampleRate, Channels, NullLogger.Instance);
@@ -198,10 +197,11 @@ internal sealed class SoundView : IResourceViewer
             return false;
         }
 
-        return UseSamples(sound);
+        UseSamples(sound);
+        return true;
     }
 
-    private bool UseSamples(CachedSound sound)
+    private void UseSamples(CachedSound sound)
     {
         Samples = sound.Samples;
         SampleOffset = sound.SampleOffset;
@@ -216,7 +216,6 @@ internal sealed class SoundView : IResourceViewer
         DurationText = duration.ToString(@"mm\:ss\.f", CultureInfo.InvariantCulture);
 
         ComputeBuckets();
-        return true;
     }
 
     private void ComputeBuckets()

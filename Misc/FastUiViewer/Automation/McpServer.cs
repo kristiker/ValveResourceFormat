@@ -6,7 +6,25 @@ using System.Text.Json.Nodes;
 
 namespace FastUi.Automation;
 
-/// <summary>A tool: its snake_case name, what it does, the JSON schema of its arguments and how to run it.</summary>
+internal static class AutomationTask
+{
+    /// <summary>Wraps <paramref name="work"/> so running it completes <paramref name="done"/> with its result or failure.</summary>
+    public static Action Completing<T>(TaskCompletionSource<T> done, Func<T> work) => () =>
+    {
+        try
+        {
+            done.SetResult(work());
+        }
+#pragma warning disable CA1031 // The failure is handed to the caller
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            done.SetException(e);
+        }
+    };
+}
+
+/// <summary>A tool: snake_case name, description, JSON schema of the arguments, and handler.</summary>
 internal sealed record McpTool(string Name, string Description, JsonObject Schema, Func<JsonObject, CancellationToken, Task<JsonObject>> Call);
 
 /// <summary>A failure worded for the caller.</summary>

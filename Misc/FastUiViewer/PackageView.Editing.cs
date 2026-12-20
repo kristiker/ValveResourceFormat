@@ -265,8 +265,7 @@ internal sealed partial class PackageView
 
         if (failedFiles.Count > 0)
         {
-            var suffix = failedFiles.Count == 1 ? "file" : "files";
-            MessageDialog.Error(string.Create(CultureInfo.InvariantCulture, $"Failed to add {failedFiles.Count} {suffix}:\n{ListLines(failedFiles, 10)}"), "Failed to add files");
+            MessageDialog.Error($"Failed to add {Plural.Count(failedFiles.Count, "file", "files")}:\n{ListLines(failedFiles, 10)}", "Failed to add files");
         }
     }
 
@@ -604,8 +603,7 @@ internal sealed partial class PackageView
             return;
         }
 
-        var suffix = files.Count == 1 ? "file" : "files";
-        DeletedRoot = new PackageFolder(string.Create(CultureInfo.InvariantCulture, $"Deleted files ({files.Count} {suffix} found, names are guessed)"), null) { Expanded = true };
+        DeletedRoot = new PackageFolder($"Deleted files ({Plural.Count(files.Count, "file", "files")} found, names are guessed)", null) { Expanded = true };
 
         foreach (var file in files)
         {

@@ -60,14 +60,14 @@ internal sealed partial class TextureView
     /// <summary>The id and frame count of a sequence, with its name between when that is more than a number.</summary>
     private static string SequenceName(Texture.SpritesheetData.Sequence sequence)
     {
-        var frames = sequence.Frames.Length == 1 ? "frame" : "frames";
+        var frames = Plural.Count(sequence.Frames.Length, "frame", "frames");
 
         if (sequence.IsNamed && !uint.TryParse(sequence.Name, CultureInfo.InvariantCulture, out _))
         {
-            return string.Create(CultureInfo.InvariantCulture, $"#{sequence.Id} {sequence.Name} ({sequence.Frames.Length} {frames})");
+            return string.Create(CultureInfo.InvariantCulture, $"#{sequence.Id} {sequence.Name} ({frames})");
         }
 
-        return string.Create(CultureInfo.InvariantCulture, $"#{sequence.Id} ({sequence.Frames.Length} {frames})");
+        return string.Create(CultureInfo.InvariantCulture, $"#{sequence.Id} ({frames})");
     }
 
     private float SpriteAnimationRate => SpriteRate * (SpriteInFps ? SpriteFpsMax : SpriteRateMax);

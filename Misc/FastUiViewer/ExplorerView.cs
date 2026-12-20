@@ -106,8 +106,8 @@ internal sealed class ExplorerView
     private static Group CreateRecentGroup() => CreateFileGroup("Recent files", "History", AppSettings.RecentFiles);
 
     /// <summary>
-    /// Labels each file by its game, as <c>[Game] path/in/game</c>, with the game's icon for its packages, the
-    /// title of a workshop addon, and the path inside a <c>vpk:</c> link after a colon.
+    /// Labels files as <c>[Game] path/in/game</c>, with the game icon on packages, the title of a workshop addon, and
+    /// the path inside a <c>vpk:</c> link after a colon.
     /// </summary>
     private static Group CreateFileGroup(string title, string icon, IReadOnlyList<string> files)
     {
@@ -241,7 +241,7 @@ internal sealed class ExplorerView
                 return priority != 0 ? priority : string.Compare(a.Label, b.Label, StringComparison.OrdinalIgnoreCase);
             });
 
-            var title = $"[{game.AppID}] {game.AppName} - {game.GamePath.Replace(Path.DirectorySeparatorChar, '/')}";
+            var title = string.Create(CultureInfo.InvariantCulture, $"[{game.AppID}] {game.AppName} - {game.GamePath.Replace(Path.DirectorySeparatorChar, '/')}");
             var paths = files.Select(static file => file.Path).ToArray();
             var labels = files.Select(static file => file.Label).ToArray();
             var icons = files.Select(static file => file.Icon).ToArray();

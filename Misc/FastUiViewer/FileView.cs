@@ -18,7 +18,7 @@ namespace FastUi;
 /// </summary>
 internal sealed partial class FileView : IDisposable
 {
-    private volatile bool done;
+    private volatile bool Finished;
 
     /// <summary>Package entry the file was read from, or null for a file on disk.</summary>
     public PackageEntry? Entry { get; }
@@ -37,9 +37,8 @@ internal sealed partial class FileView : IDisposable
     public Resource? Resource { get; private set; }
     public string? Error { get; private set; }
     public double LoadMilliseconds { get; private set; }
-    public bool Done => done;
+    public bool Done => Finished;
 
-    /// <summary>Read, and showing its viewer's first frame if it has a viewer.</summary>
 #if DEBUG
     /// <summary>Names of the inner tabs, for automation.</summary>
     public string[] SubTabNames => [.. Tabs.Select(static tab => tab.Name)];
@@ -61,6 +60,7 @@ internal sealed partial class FileView : IDisposable
     }
 
 #endif
+    /// <summary>Whether the file is read and a viewer, when there is one, shows a first frame.</summary>
     public bool IsReady => Done && (Error != null || (TriedViewer && (Viewer == null || Viewer.IsReady)));
 
     /// <summary>Opens a file the resource refers to by its path, from the References tab.</summary>
@@ -101,6 +101,8 @@ internal sealed partial class FileView : IDisposable
         thread.Start();
     }
 
+    private static bool IsMeshBuffer(BlockType type) => type is BlockType.MVTX or BlockType.MIDX or BlockType.MADJ or BlockType.MSLT;
+
     private static byte[] ReadEntry(Package package, PackageEntry entry)
     {
         package.ReadEntry(entry, out byte[] bytes);
@@ -138,7 +140,7 @@ internal sealed partial class FileView : IDisposable
         }
 
         LoadMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        done = true;
+        Finished = true;
         Wake();
     }
 
@@ -249,7 +251,7 @@ internal sealed partial class FileView : IDisposable
     private static ILineSource BlockLines(byte[] file, Block block)
     {
         // Mesh buffers are compressed binary blobs whose layout is described in CTRL
-        if (block.Type is BlockType.MVTX or BlockType.MIDX or BlockType.MADJ or BlockType.MSLT)
+        if (IsMeshBuffer(block.Type))
         {
             return BlockBytes(file, block);
         }
@@ -285,7 +287,7 @@ internal sealed partial class FileView : IDisposable
 
             builder.Append(CultureInfo.InvariantCulture, $"// {type} {index++}, {block.Size} bytes at {block.Offset}").AppendLine();
 
-            if (type is BlockType.MVTX or BlockType.MIDX or BlockType.MADJ or BlockType.MSLT)
+            if (IsMeshBuffer(type))
             {
                 builder.AppendLine();
                 continue;

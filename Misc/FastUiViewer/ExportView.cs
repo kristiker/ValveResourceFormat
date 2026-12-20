@@ -173,8 +173,7 @@ internal sealed class ExportView(FolderExport export) : IDisposable
             return string.Create(CultureInfo.InvariantCulture, $"Export completed in {seconds:0.0} s");
         }
 
-        var noun = export.Failed == 1 ? "file" : "files";
-        return string.Create(CultureInfo.InvariantCulture, $"Export completed in {seconds:0.0} s, {export.Failed} {noun} failed, see the console");
+        return string.Create(CultureInfo.InvariantCulture, $"Export completed in {seconds:0.0} s, {Plural.Count(export.Failed, "file", "files")} failed, see the console");
     }
 
     /// <summary>Cancels the export if it still runs and closes its windows.</summary>

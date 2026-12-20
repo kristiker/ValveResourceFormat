@@ -767,7 +767,7 @@ internal abstract partial class SceneView : RenderView
         var samples = Math.Max(1, AppSettings.AntiAliasingSamples);
         LoadProgress.Report("Preparing renderer\u2026");
 
-        // A context of its own, so its render state tracking never mixes with another view's
+        // A separate context per view, so render state tracking never mixes between views
         Graphics = Context.Device.CreateContext();
         Graphics.Begin();
         GLEnvironment.SetDefaultRenderState();

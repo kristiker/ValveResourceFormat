@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using ValveKeyValue;
 using ValveResourceFormat.ResourceTypes;
 using static ValveResourceFormat.ResourceTypes.EntityLump;
@@ -89,7 +88,7 @@ internal sealed class EntityDetails
 
     /// <summary>
     /// Lists the properties, connections and references of an entity, titled with an optional suffix, with extra rows
-    /// such as its physics after its keyvalues.
+    /// such as physics after the keyvalues.
     /// </summary>
     public void Show(Entity entity, string titleSuffix = "", IReadOnlyList<(string Name, string Value, string? File)>? extraProperties = null)
     {
@@ -98,7 +97,19 @@ internal sealed class EntityDetails
             return;
         }
 
-        Selected = entity;
+        Reset(entity);
+        AddProperties(entity);
+        AddPropertyRows(extraProperties ?? []);
+        AddConnections(entity);
+        AddReferences(entity);
+
+        var name = entity.GetNonEmptyStringProperty("targetname") ?? entity.GetNonEmptyStringProperty("classname");
+        DetailsTitle = name == null ? "Entity Properties" + titleSuffix : $"Entity Properties - {name}{titleSuffix}";
+    }
+
+    private void Reset(Entity? selected)
+    {
+        Selected = selected;
         HasContent = true;
         SelectedTable = 0;
         SelectedDetailRow = -1;
@@ -108,33 +119,15 @@ internal sealed class EntityDetails
         {
             table.Clear();
         }
+    }
 
-        AddProperties(entity);
-
-        foreach (var (name, value, file) in extraProperties ?? [])
+    private void AddPropertyRows(IReadOnlyList<(string Name, string Value, string? File)> properties)
+    {
+        foreach (var (name, value, file) in properties)
         {
-            Properties.Add(file == null ? null : new Link(null, file), name, value);
+            var link = file == null ? null : new Link(null, file);
+            Properties.Add(link, name, value);
         }
-
-        AddConnections(entity);
-        AddReferences(entity);
-
-        var title = new StringBuilder("Entity Properties");
-        var targetname = entity.GetStringProperty("targetname", string.Empty);
-        var classname = entity.GetStringProperty("classname", string.Empty);
-
-        if (targetname.Length > 0)
-        {
-            title.Append(" - ").Append(targetname);
-        }
-        else if (classname.Length > 0)
-        {
-            title.Append(" - ").Append(classname);
-        }
-
-        title.Append(titleSuffix);
-
-        DetailsTitle = title.ToString();
     }
 
     private void AddProperties(Entity entity)
@@ -211,23 +204,8 @@ internal sealed class EntityDetails
     /// <summary>Shows properties of something that is not an entity, each optionally naming a file to open.</summary>
     public void ShowProperties(string title, IReadOnlyList<(string Name, string Value, string? File)> properties)
     {
-        Selected = null;
-        HasContent = true;
-        SelectedTable = 0;
-        SelectedDetailRow = -1;
-        ResetDetailsScroll = true;
-
-        foreach (var table in Tables)
-        {
-            table.Clear();
-        }
-
-        foreach (var (name, value, file) in properties)
-        {
-            var link = file == null ? null : new Link(null, file);
-            Properties.Add(link, name, value);
-        }
-
+        Reset(null);
+        AddPropertyRows(properties);
         DetailsTitle = title;
     }
 

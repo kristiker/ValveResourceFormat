@@ -9,8 +9,9 @@ using ValveResourceFormat.Renderer;
 namespace FastUi;
 
 /// <summary>
-/// Owns a GL context shared with the UI and the VRF renderer on it, updating its <see cref="RenderClient"/>s on its own
-/// thread whenever one changed. Each tab gets its own, so several views render at once; the thread ends once its views closed.
+/// Owns a GL context shared with the UI and runs the VRF renderer on a dedicated thread, updating each
+/// <see cref="RenderClient"/> that changed. Each tab gets one, so views render concurrently; the thread ends once all
+/// clients close.
 /// </summary>
 internal sealed unsafe class RenderThread : IDisposable
 {
@@ -19,9 +20,9 @@ internal sealed unsafe class RenderThread : IDisposable
     private readonly AutoResetEvent Work = new(false);
     private readonly List<RenderClient> Views = [];
     private readonly List<RenderClient> Pending = [];
-    private volatile bool finished;
-    private volatile bool keepAlive;
-    private volatile bool stopping;
+    private volatile bool Finished;
+    private volatile bool KeptAlive;
+    private volatile bool Stopping;
 
     private static readonly Lock BindingsLock = new();
     private static bool BindingsLoaded;
@@ -52,12 +53,12 @@ internal sealed unsafe class RenderThread : IDisposable
     }
 
     /// <summary>Keeps the thread running while it has no clients, for a pane that swaps one view for the next.</summary>
-    public void KeepAlive() => keepAlive = true;
+    public void KeepAlive() => KeptAlive = true;
 
     /// <summary>Ends the thread once its clients closed, also when kept alive.</summary>
     public void Stop()
     {
-        stopping = true;
+        Stopping = true;
         Signal();
     }
 
@@ -97,7 +98,7 @@ internal sealed unsafe class RenderThread : IDisposable
         }
 
         GLFW.MakeContextCurrent(null);
-        finished = true;
+        Finished = true;
         WakeUiAction();
     }
 
@@ -105,7 +106,7 @@ internal sealed unsafe class RenderThread : IDisposable
     {
         var hadViews = false;
 
-        while (Views.Count > 0 || !(stopping || (hadViews && !keepAlive)))
+        while (Views.Count > 0 || !(Stopping || (hadViews && !KeptAlive)))
         {
             Work.WaitOne();
 
@@ -136,7 +137,7 @@ internal sealed unsafe class RenderThread : IDisposable
     /// <summary>Destroys the GL context once the thread ended, from the main thread. Returns true when done.</summary>
     public bool TryDispose()
     {
-        if (!finished)
+        if (!Finished)
         {
             return false;
         }

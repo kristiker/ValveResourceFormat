@@ -18,11 +18,7 @@ internal sealed class AnimGraph1View(KVObject data, Package? package, string pac
 
     protected override void BuildDocument(GraphDocument document)
     {
-        if (FileLoader == null)
-        {
-            FileLoader = new GameFileLoader(package, packagePath, new ConsoleLogger(nameof(GameFileLoader)));
-            AppSettings.ApplyGameSearchPaths(FileLoader);
-        }
+        FileLoader ??= AppSettings.CreateFileLoader(package, packagePath);
         Builder ??= new AnimGraph1Builder(data, FileLoader);
         Builder.DrawParameterWires = DrawParameterWires;
         Builder.Build(document);
@@ -111,11 +107,7 @@ internal sealed class EntityIOGraphView(EntityLump? lump, Package? package, stri
 
     protected override void BuildDocument(GraphDocument document)
     {
-        if (FileLoader == null)
-        {
-            FileLoader = new GameFileLoader(package, packagePath, new ConsoleLogger(nameof(GameFileLoader)));
-            AppSettings.ApplyGameSearchPaths(FileLoader);
-        }
+        FileLoader ??= AppSettings.CreateFileLoader(package, packagePath);
         var entities = CollectEntities(FileLoader);
         EntityCount = entities.Count;
         EntityIOGraphBuilder.Build(document, entities);
@@ -257,7 +249,7 @@ internal sealed class EntityIOGraphView(EntityLump? lump, Package? package, stri
     protected override List<string> BuildStatsLines(int islandCount)
     {
         var lines = base.BuildStatsLines(islandCount);
-        lines.Insert(0, Count(EntityCount, "entity", "entities"));
+        lines.Insert(0, Plural.Count(EntityCount, "entity", "entities"));
         lines.Add(IslandText);
         return lines;
     }
@@ -283,7 +275,7 @@ internal sealed class EntityIOGraphView(EntityLump? lump, Package? package, stri
     private static string IslandLabel(List<GraphNode> island)
     {
         var best = island.MaxBy(node => node.Inputs.Count + node.Outputs.Count)!;
-        return $"{best.Title} ({Count(island.Count, "node", "nodes")})";
+        return $"{best.Title} ({Plural.Count(island.Count, "node", "nodes")})";
     }
 
     protected override void DisposeResources()

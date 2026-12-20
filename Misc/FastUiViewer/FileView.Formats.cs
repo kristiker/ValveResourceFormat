@@ -17,7 +17,7 @@ using Captions = ValveResourceFormat.ClosedCaptions.ClosedCaptions;
 
 namespace FastUi;
 
-/// <summary>Files that are not resources, told apart by their first bytes like Source 2 Viewer does, and shown with its tabs.</summary>
+/// <summary>Files that are not resources, told apart by the first bytes as in Source 2 Viewer, and the tabs that show them.</summary>
 internal sealed partial class FileView
 {
     private const uint PngMagic = 0x474E5089;

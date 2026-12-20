@@ -143,7 +143,7 @@ internal sealed partial class ViewerApp
         }
         else
         {
-            run = scene.AutomationRun(() => ExecuteScript(method, arguments, timeout, cancellation));
+            run = scene.AutomationOnRender(() => ExecuteScript(method, arguments, timeout, cancellation));
         }
 
         try

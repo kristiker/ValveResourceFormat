@@ -39,7 +39,7 @@ internal sealed class SkyboxView(RenderThread thread, Package? package, string p
     }
 }
 
-/// <summary>A physics file's collision, simulated against a ground plane unless it is a map's.</summary>
+/// <summary>Collision of a physics file, simulated against a ground plane unless it belongs to a map.</summary>
 internal sealed class PhysicsView(RenderThread thread, Package? package, string packagePath, PhysAggregateData physics, string fileName) : SceneView(thread, package, packagePath)
 {
     public override string TabName => "PHYSICS";

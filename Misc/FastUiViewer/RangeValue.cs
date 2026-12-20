@@ -51,8 +51,6 @@ internal sealed class RangeValue
             if (ValueParsing.TryParseFloat(Text, out var typed) && float.IsFinite(typed))
             {
                 SetValue(typed);
-                Min = MathF.Min(Min, Value);
-                Max = MathF.Max(Max, Value);
                 changed = true;
             }
         }
@@ -70,12 +68,16 @@ internal sealed class RangeValue
     public void Set(float value)
     {
         SetValue(value);
-        Min = MathF.Min(Min, Value);
-        Max = MathF.Max(Max, Value);
         Text = Format(Value);
     }
 
-    private void SetValue(float value) => Value = WholeNumbers ? MathF.Round(value) : value;
+    /// <summary>Sets the value, widening the range to hold it.</summary>
+    private void SetValue(float value)
+    {
+        Value = WholeNumbers ? MathF.Round(value) : value;
+        Min = MathF.Min(Min, Value);
+        Max = MathF.Max(Max, Value);
+    }
 
     private static string Format(float value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 }

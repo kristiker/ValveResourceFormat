@@ -1,4 +1,5 @@
 using System.Globalization;
+using ValvePak;
 using ValveResourceFormat.IO;
 using ValveResourceFormat.Utils;
 
@@ -92,6 +93,14 @@ internal static class AppSettings
     {
         SearchPaths.Remove(path);
         Save();
+    }
+
+    /// <summary>Loader for files of a package, or of the disk without one, that also searches the game paths.</summary>
+    public static GameFileLoader CreateFileLoader(Package? package, string? packagePath)
+    {
+        var loader = new GameFileLoader(package, packagePath, new ConsoleLogger(nameof(GameFileLoader)));
+        ApplyGameSearchPaths(loader);
+        return loader;
     }
 
     /// <summary>Adds the game search paths to a loader, gameinfo.gi files with the paths they list.</summary>

@@ -20,7 +20,6 @@ internal sealed class FolderExport : IDisposable
     public sealed class FileType(string typeName, int count, string[] options, int selected)
     {
         public string TypeName => typeName;
-        public int Count => count;
         public string CountText { get; } = count.ToString(CultureInfo.InvariantCulture);
         public string[] Options => options;
         public int Selected = selected;
@@ -170,8 +169,7 @@ internal sealed class FolderExport : IDisposable
     {
         try
         {
-            using var fileLoader = new GameFileLoader(Package, PackagePath, new ConsoleLogger(nameof(GameFileLoader)));
-            AppSettings.ApplyGameSearchPaths(fileLoader);
+            using var fileLoader = AppSettings.CreateFileLoader(Package, PackagePath);
 
             if (Decompile)
             {

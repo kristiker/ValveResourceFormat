@@ -68,7 +68,7 @@ internal sealed partial class PackageView : IDisposable
         // Deleted files are only searched for between the files of chunk files
         DeletedFilesRecovered = tree.Package?.HasChunkFiles != true;
 
-        // Same as the GUI: the package file name with its parent folder
+        // The package file name with the parent folder
         var parent = Path.GetFileName(Path.GetDirectoryName(tree.Path));
         RootLabel = string.IsNullOrEmpty(parent) ? tree.Root.Name : $"{parent}/{tree.Root.Name}";
     }
@@ -862,7 +862,7 @@ internal sealed partial class PackageView : IDisposable
     /// <summary>Folder icon for null, otherwise the asset type icon of the entry.</summary>
     private void ItemIcon(Ui ui, PackageEntry? entry, float size)
     {
-        // Balanced icons are centered in the node, so one larger than its slot keeps its center and spills evenly
+        // Balanced icons are centered in the node, so an oversized icon spills evenly past the slot
         var pixels = (int)ui.Px(size);
         var image = entry == null ? Icons.Get("Folder", pixels, balanced: true) : Icons.ForExtension(entry.TypeName, pixels, balanced: true);
         ui.Node(size, size).Image(image);

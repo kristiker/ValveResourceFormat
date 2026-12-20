@@ -295,7 +295,7 @@ internal static class AssetInfo
         return toolsInfo;
     }
 
-    /// <summary>Finds a file by its path, its game root path, or either without the compiled suffix.</summary>
+    /// <summary>Finds a file by path or game root path, with or without the compiled suffix.</summary>
     private static ToolsInfo.File? FindFile(ToolsInfo? toolsInfo, string? gameFolder, ref string filePath)
     {
         if (toolsInfo == null)
