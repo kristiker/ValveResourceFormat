@@ -24,8 +24,7 @@ namespace FastUi;
 internal abstract unsafe partial class RenderView : RenderClient, IResourceViewer
 {
     private readonly Lock Sync = new();
-    private readonly Framebuffer?[] Buffers = new Framebuffer?[2];
-    private readonly nint[] ReleaseFences = new nint[2];
+    private readonly OutputBuffer[] Outputs = [new(), new()];
 
     // Written by the UI thread under Sync
     private int RequestedWidth;
@@ -38,12 +37,6 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
 
     /// <summary>Fence the UI context waits on before showing the published frame, 0 when the frame completed.</summary>
     private nint PublishedFence;
-
-    // Render thread only, per buffer: a GPU timestamp query at the end of the last frame drawn into it, and the GPU
-    // time in nanoseconds when that frame was published
-    private readonly int[] FrameEndQueries = new int[2];
-    private readonly long[] PublishTimes = new long[2];
-    private readonly bool[] FrameEndPending = new bool[2];
 
     /// <summary>Whether frames run on the GPU for more than a refresh past publishing, so they are published once complete.</summary>
     private bool SlowFrames;
@@ -90,6 +83,36 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         {
             view.LoadStatus = value;
             view.Thread.WakeUi();
+        }
+    }
+
+    /// <summary>One of the two buffers frames alternate between, with the GPU state of the last frame drawn into it.</summary>
+    private sealed class OutputBuffer
+    {
+        public Framebuffer? Target;
+
+        /// <summary>Fence the UI context set after its last draw sampling the buffer, written under Sync; 0 when none.</summary>
+        public nint ReleaseFence;
+
+        // Render thread only: a GPU timestamp query at the end of the last frame, and the GPU time in nanoseconds
+        // when that frame was published
+        public int FrameEndQuery;
+        public long PublishTime;
+        public bool FrameEndPending;
+
+        public void Delete()
+        {
+            Target?.Delete();
+
+            if (ReleaseFence != 0)
+            {
+                GL.DeleteSync(ReleaseFence);
+            }
+
+            if (FrameEndQuery != 0)
+            {
+                GL.DeleteQuery(FrameEndQuery);
+            }
         }
     }
 
@@ -281,7 +304,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             if (DisplayedIndex >= 0)
             {
                 // Earlier frames sampled the old buffer; this fence follows them
-                ReleaseFences[DisplayedIndex] = Gl.FenceSync(Gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+                Outputs[DisplayedIndex].ReleaseFence = Gl.FenceSync(Gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
                 Gl.Flush();
             }
             else
@@ -297,7 +320,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             }
 
             DisplayedIndex = PublishedIndex;
-            ShownFrame.Show((uint)Buffers[PublishedIndex]!.Color!.Handle);
+            ShownFrame.Show((uint)Outputs[PublishedIndex].Target!.Color!.Handle);
             PublishedIndex = -1;
 #if DEBUG
             ReleaseShownWaiters();
@@ -594,6 +617,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         }
 
         int version, width, height, target;
+        OutputBuffer output;
         nint releaseFence;
 
         lock (Sync)
@@ -608,8 +632,9 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             width = RequestedWidth;
             height = RequestedHeight;
             target = 1 - Math.Max(DisplayedIndex, 0);
-            releaseFence = ReleaseFences[target];
-            ReleaseFences[target] = 0;
+            output = Outputs[target];
+            releaseFence = output.ReleaseFence;
+            output.ReleaseFence = 0;
             RenderPaused = Paused;
             Snapshot();
         }
@@ -621,15 +646,15 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             GL.DeleteSync(releaseFence);
         }
 
-        ReadFrameEnd(target);
+        ReadFrameEnd(output);
 
-        var buffer = Buffers[target];
+        var buffer = output.Target;
 
         if (buffer == null)
         {
             buffer = Framebuffer.Prepare("RenderView", width, height, 0, ImageFormat.RGBA8888, null);
             buffer.Initialize();
-            Buffers[target] = buffer;
+            output.Target = buffer;
         }
         else if (buffer.Width != width || buffer.Height != height)
         {
@@ -648,17 +673,17 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             CopyToClipboard(buffer);
         }
 
-        if (FrameEndQueries[target] == 0)
+        if (output.FrameEndQuery == 0)
         {
-            FrameEndQueries[target] = GraphicsDevice.CreateQuery(QueryTarget.Timestamp, "RenderView Frame End");
+            output.FrameEndQuery = GraphicsDevice.CreateQuery(QueryTarget.Timestamp, "RenderView Frame End");
         }
 
-        GL.QueryCounter(FrameEndQueries[target], QueryCounterTarget.Timestamp);
-        FrameEndPending[target] = true;
+        GL.QueryCounter(output.FrameEndQuery, QueryCounterTarget.Timestamp);
+        output.FrameEndPending = true;
 
         var fence = GL.FenceSync(SyncCondition.SyncGpuCommandsComplete, WaitSyncFlags.None);
         GL.Flush();
-        GL.GetInteger64(GetPName.Timestamp, out PublishTimes[target]);
+        GL.GetInteger64(GetPName.Timestamp, out output.PublishTime);
 
         if (SlowFrames)
         {
@@ -696,15 +721,15 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
     /// Updates <see cref="SlowFrames"/> from how long the frame last drawn into the buffer ran on the GPU past its
     /// publishing, or has run so far when it has not completed yet.
     /// </summary>
-    private void ReadFrameEnd(int slot)
+    private void ReadFrameEnd(OutputBuffer output)
     {
-        if (!FrameEndPending[slot])
+        if (!output.FrameEndPending)
         {
             return;
         }
 
-        FrameEndPending[slot] = false;
-        GL.GetQueryObject(FrameEndQueries[slot], GetQueryObjectParam.QueryResultAvailable, out int available);
+        output.FrameEndPending = false;
+        GL.GetQueryObject(output.FrameEndQuery, GetQueryObjectParam.QueryResultAvailable, out int available);
 
         long end;
 
@@ -714,10 +739,10 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
         }
         else
         {
-            GL.GetQueryObject(FrameEndQueries[slot], GetQueryObjectParam.QueryResult, out end);
+            GL.GetQueryObject(output.FrameEndQuery, GetQueryObjectParam.QueryResult, out end);
         }
 
-        SlowFrames = end - PublishTimes[slot] > AppHost.RefreshInterval * 1e9;
+        SlowFrames = end - output.PublishTime > AppHost.RefreshInterval * 1e9;
     }
 
     /// <summary>Called by the render thread after the view closed.</summary>
@@ -733,30 +758,14 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             Unload();
         }
 
-        foreach (var buffer in Buffers)
+        foreach (var output in Outputs)
         {
-            buffer?.Delete();
-        }
-
-        foreach (var fence in ReleaseFences)
-        {
-            if (fence != 0)
-            {
-                GL.DeleteSync(fence);
-            }
+            output.Delete();
         }
 
         if (PublishedFence != 0)
         {
             GL.DeleteSync(PublishedFence);
-        }
-
-        foreach (var query in FrameEndQueries)
-        {
-            if (query != 0)
-            {
-                GL.DeleteQuery(query);
-            }
         }
     }
 
