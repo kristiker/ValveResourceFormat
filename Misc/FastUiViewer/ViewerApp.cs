@@ -2002,13 +2002,15 @@ internal sealed partial class ViewerApp : UiApp
         ui.Node(1, (rowCount - last) * RowHeight);
     }
 
-    private static readonly uint ConsoleTimeColor = Rgba.Hex(0xA9A9A9);
+    private static uint ConsoleTimeColor => Theme.IsLight ? Rgba.Hex(0x808080) : Rgba.Hex(0xA9A9A9);
     private static readonly string ConsoleWelcome = "- Welcome to Source 2 Viewer " + AboutView.ShortVersion;
 
     private static uint ConsoleColor(Log.Category category) => category switch
     {
         Log.Category.Debug => Theme.IsLight ? Rgba.Hex(0x228B22) : Rgba.Hex(0x90EE90),
-        Log.Category.Warn or Log.Category.Error => Rgba.Hex(0xFFA500),
+        // Errors sit on a dark red background in both themes
+        Log.Category.Warn => Theme.IsLight ? Rgba.Hex(0xC05800) : Rgba.Hex(0xFFA500),
+        Log.Category.Error => Rgba.Hex(0xFFA500),
         _ => Theme.Contrast,
     };
 
@@ -2096,7 +2098,7 @@ internal sealed partial class ViewerApp : UiApp
                 break;
             }
 
-            ui.Text(keys).Padding(5, 1).Border(Theme.Border, 1, 3).Background(Theme.AppSoft, 3);
+            ui.Text(keys).Padding(5, 1).Border(Theme.KeycapBorder, 1, 3).Background(Theme.Border, 3);
             ui.Text(action).MarginLeft(2).TextColor(Theme.ContrastSoft);
         }
 

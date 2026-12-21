@@ -15,6 +15,9 @@ internal static class Theme
     public static uint ControlBoxHighlight { get; private set; }
     public static uint ControlBoxHighlightClose { get; } = Rgba.Hex(0xF01414);
 
+    /// <summary>Outline of key caps, a step from <see cref="Border"/> away from the background.</summary>
+    public static uint KeycapBorder { get; private set; }
+
     /// <summary>Corner radius of panes inside a tab, such as package contents and previews, in logical pixels.</summary>
     public const float PaneRadius = 6;
 
@@ -59,18 +62,23 @@ internal static class Theme
             HoverAccent = Rgba.Hex(0x8CBFFF);
             Disabled = Rgba.Hex(0x000000, 130);
             ControlBoxHighlight = Rgba.Hex(0xAAAAAA);
-            return;
+            KeycapBorder = Rgba.Hex(0x646464);
+        }
+        else
+        {
+            App = Rgba.Hex(0x161920);
+            AppMiddle = Rgba.Hex(0x222733);
+            AppSoft = Rgba.Hex(0x2C313D);
+            Border = Rgba.Hex(0x33394A);
+            Contrast = Rgba.Hex(0xFFFFFF);
+            ContrastSoft = Rgba.Hex(0xC0C2C8);
+            HoverAccent = Rgba.Hex(0x004297);
+            Disabled = Rgba.Hex(0xFFFFFF, 130);
+            ControlBoxHighlight = Rgba.Hex(0x434343);
+            KeycapBorder = Rgba.Hex(0x434A61);
         }
 
-        App = Rgba.Hex(0x161920);
-        AppMiddle = Rgba.Hex(0x222733);
-        AppSoft = Rgba.Hex(0x2C313D);
-        Border = Rgba.Hex(0x33394A);
-        Contrast = Rgba.Hex(0xFFFFFF);
-        ContrastSoft = Rgba.Hex(0xC0C2C8);
-        HoverAccent = Rgba.Hex(0x004297);
-        Disabled = Rgba.Hex(0xFFFFFF, 130);
-        ControlBoxHighlight = Rgba.Hex(0x434343);
+        GraphPalette.Apply(light);
     }
 
     /// <summary>Expander triangle in a 12 by 12 node, pointing right or down, built from one pixel scanlines.</summary>

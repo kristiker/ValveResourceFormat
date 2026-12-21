@@ -26,6 +26,9 @@ internal sealed partial class TextureView : RenderView
     private const float ArrowPanSpeed = 300;
     private const float ZoomStep = 1.2f;
 
+    /// <summary>Theme colour the transparency checkerboard is drawn with.</summary>
+    private static uint CheckerboardColor => Theme.IsLight ? Theme.AppMiddle : Theme.Border;
+
     /// <summary>Channel split modes of texture_decode: none, RGB beside alpha, and each channel apart.</summary>
     private enum ChannelSplitting
     {
@@ -876,7 +879,7 @@ internal sealed partial class TextureView : RenderView
         shader.Use();
         shader.SetUniform("g_bTextureViewer", true);
         shader.SetUniform("g_vViewportSize", new Vector2(target.Width, target.Height));
-        shader.SetUniform("g_vCheckerboardTheme", Rgba.ToVector3(Theme.Border));
+        shader.SetUniform("g_vCheckerboardTheme", Rgba.ToVector3(CheckerboardColor));
         shader.SetUniform("g_bCapturingScreenshot", capture);
         shader.SetUniform("g_vViewportPosition", position);
         shader.SetUniform("g_flScale", scale);

@@ -102,10 +102,11 @@ internal sealed class CodeView
     private const float FindBarHeight = 34;
     private const float FoldColumn = 14;
 
-    private static readonly uint StringColor = Rgba.Hex(0x00BFFF);
-    private static readonly uint NumberColor = Rgba.Hex(0x9370DB);
-    private static readonly uint CommentColor = Rgba.Hex(0x9ACD32);
-    private static readonly uint KeywordColor = Rgba.Hex(0x6495ED);
+    // Light theme colours of the VS Code Light+ palette
+    private static uint StringColor => Theme.IsLight ? Rgba.Hex(0xA31515) : Rgba.Hex(0x00BFFF);
+    private static uint NumberColor => Theme.IsLight ? Rgba.Hex(0x098658) : Rgba.Hex(0x9370DB);
+    private static uint CommentColor => Theme.IsLight ? Rgba.Hex(0x008000) : Rgba.Hex(0x9ACD32);
+    private static uint KeywordColor => Theme.IsLight ? Rgba.Hex(0x0000FF) : Rgba.Hex(0x6495ED);
 
     /// <summary>Font for all code views, set by <see cref="SetFontSize"/>.</summary>
     public static Font Font { get; private set; } = null!;
