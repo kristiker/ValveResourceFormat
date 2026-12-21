@@ -23,8 +23,7 @@ internal abstract partial class GraphView : IResourceViewer
     private const float WheelPan = 50;
 
     private const int MaxFilterRows = 12;
-    private const float FilterRowHeight = 22;
-    private const float FilterGap = 4;
+    private const float FilterRowHeight = 18;
 
     private static readonly string[] WireStyles = ["Curved", "Straight"];
 
@@ -777,7 +776,7 @@ internal abstract partial class GraphView : IResourceViewer
 
         using var section = Sidebar.Section(ui, "Filter");
         var rows = Math.Min(Subtitles.Length, MaxFilterRows);
-        var list = ui.Node().ExpandWidth().Height((rows * FilterRowHeight) + ((rows - 1) * FilterGap)).FlowDir(Axis.Y).Gap(FilterGap).ScrollY();
+        var list = ui.Node().ExpandWidth().Height(rows * FilterRowHeight).FlowDir(Axis.Y).ScrollY();
         var changed = false;
 
         using (list.Enter())
@@ -785,7 +784,7 @@ internal abstract partial class GraphView : IResourceViewer
             for (var i = 0; i < Subtitles.Length; i++)
             {
                 using var id = ui.PushId(i);
-                changed |= Sidebar.Checkbox(ui, Subtitles[i], ref SubtitleVisible[i]);
+                changed |= Sidebar.Checkbox(ui, Subtitles[i], ref SubtitleVisible[i], compact: true);
             }
         }
 

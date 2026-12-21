@@ -348,6 +348,7 @@ internal sealed partial class TextureView : RenderView
     private void BuildDecodeFlags(Ui ui)
     {
         using var section = Sidebar.Section(ui, "Texture Conversion");
+        using var list = ui.Node().ExpandWidth().FlowDir(Axis.Y).Enter();
 
         for (var i = 0; i < CodecFlags.Length; i++)
         {
@@ -356,7 +357,7 @@ internal sealed partial class TextureView : RenderView
 
             using var id = ui.PushId(i);
 
-            if (Sidebar.Checkbox(ui, CodecFlagNames[i], ref set))
+            if (Sidebar.Checkbox(ui, CodecFlagNames[i], ref set, compact: true))
             {
                 DecodeFlags ^= flag;
                 Invalidate();

@@ -481,12 +481,13 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
             return;
         }
 
+        using var list = ui.Node().ExpandWidth().FlowDir(Axis.Y).PaddingLeft(16).Enter();
+
         for (var i = 0; i < choices.Attachments.Length; i++)
         {
             using var id = ui.PushId(i);
-            using var row = ui.Node().ExpandWidth().PaddingLeft(16).Enter();
 
-            if (Sidebar.Checkbox(ui, choices.Attachments[i], ref choices.AttachmentsShown[i]))
+            if (Sidebar.Checkbox(ui, choices.Attachments[i], ref choices.AttachmentsShown[i], compact: true))
             {
                 Post(choices.Attachments[i], choices.AttachmentsShown[i], SetAttachmentShown);
             }
@@ -627,11 +628,12 @@ internal sealed partial class ModelView(RenderThread thread, Package? package, s
         {
             ui.SetFont(Sidebar.SmallFont);
             ui.Text("Mesh Group").TextColor(Theme.ContrastSoft);
+            using var list = ui.Node().ExpandWidth().FlowDir(Axis.Y).Enter();
 
             for (var i = 0; i < choices.MeshGroups.Length; i++)
             {
                 using var id = ui.PushId(i);
-                changed |= Sidebar.Checkbox(ui, choices.MeshGroups[i], ref choices.ActiveMeshGroups[i]);
+                changed |= Sidebar.Checkbox(ui, choices.MeshGroups[i], ref choices.ActiveMeshGroups[i], compact: true);
             }
         }
 
