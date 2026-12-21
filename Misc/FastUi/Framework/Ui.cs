@@ -1825,7 +1825,10 @@ internal sealed class Ui
         var node = box.Node;
         var x = parentX + node.LayoutLeft;
         var y = parentY + node.LayoutTop;
-        var rect = new RectI((int)MathF.Round(x), (int)MathF.Round(y), (int)MathF.Round(node.LayoutWidth), (int)MathF.Round(node.LayoutHeight));
+        // Snap edges rather than sizes, so neighbours share their edge pixel
+        var left = DrawList.Snap(x);
+        var top = DrawList.Snap(y);
+        var rect = new RectI((int)left, (int)top, (int)(DrawList.Snap(x + node.LayoutWidth) - left), (int)(DrawList.Snap(y + node.LayoutHeight) - top));
 
         // Virtualized lists pick rows from this rect, so rebuild once a scroll area changes size
         if ((box.Flags & BoxFlags.Scroll) != 0 && (rect.Width != box.Rect.Width || rect.Height != box.Rect.Height))
@@ -1840,7 +1843,7 @@ internal sealed class Ui
             return;
         }
 
-        var childY = y - MathF.Round(box.ScrollY);
+        var childY = y - DrawList.Snap(box.ScrollY);
         var contentBottom = 0f;
 
         foreach (var child in box.Children)
@@ -2407,8 +2410,8 @@ internal sealed class Ui
         var height = box.Rect.Height - node.LayoutPadding(PhysicalEdge.Top) - node.LayoutPadding(PhysicalEdge.Bottom);
         var textWidth = Math.Min(font.Measure(text), width);
 
-        var x = left + MathF.Round((width - textWidth) * alignX);
-        var y = top + MathF.Round((height - font.LineHeight) * alignY);
+        var x = left + DrawList.Snap((width - textWidth) * alignX);
+        var y = top + DrawList.Snap((height - font.LineHeight) * alignY);
         list.Text(font, text, x, y, color, width);
     }
 }

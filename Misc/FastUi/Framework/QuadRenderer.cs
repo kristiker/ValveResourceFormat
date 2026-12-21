@@ -61,6 +61,9 @@ internal readonly record struct RectI(int X, int Y, int Width, int Height)
 /// </summary>
 internal sealed class DrawList
 {
+    /// <summary>Rounds a position to the nearest pixel, halves up, so a whole-pixel move shifts every edge alike.</summary>
+    public static float Snap(float position) => MathF.Floor(position + 0.5f);
+
     public QuadInstance[] Instances = new QuadInstance[4096];
     public int Count;
     public readonly List<DrawBatch> Batches = [];
@@ -281,8 +284,8 @@ internal sealed class DrawList
     /// <summary>Draws one line of text with its top at <paramref name="y"/>, cut with an ellipsis past <paramref name="maxWidth"/>.</summary>
     public void Text(Font font, ReadOnlySpan<char> text, float x, float y, uint color, float maxWidth = float.MaxValue)
     {
-        var penX = MathF.Round(x);
-        var baseline = MathF.Round(y) + font.Ascender;
+        var penX = Snap(x);
+        var baseline = Snap(y) + font.Ascender;
         var truncated = font.Measure(text) > maxWidth;
         var previous = default(Glyph);
         var ellipsis = default(Glyph);
