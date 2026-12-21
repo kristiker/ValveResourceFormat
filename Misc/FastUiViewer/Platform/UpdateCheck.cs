@@ -160,7 +160,10 @@ internal static partial class UpdateCheck
         {
             using var client = new HttpClient();
             client.DefaultRequestHeaders.Add("User-Agent", "FastUiViewer (+https://s2v.app/)");
-            using var stream = client.GetStreamAsync(new Uri(ManifestUrl)).GetAwaiter().GetResult();
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(ManifestUrl));
+            using var response = client.Send(request);
+            response.EnsureSuccessStatusCode();
+            using var stream = response.Content.ReadAsStream();
             var manifest = JsonSerializer.Deserialize(stream, ManifestContext.Default.Manifest);
 
             AppSettings.LatestStableVersion = manifest?.Stable?.Version ?? string.Empty;

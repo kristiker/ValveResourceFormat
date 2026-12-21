@@ -5,4 +5,13 @@
     <OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+
+  <!-- FastUi runs every window on one thread, so code that waits on a task stalls the whole app -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'FastUi' Or '$(MSBuildProjectName)' == 'FastUiViewer'">
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)FastUi/BannedSymbols.txt" />
+  </ItemGroup>
 </Project>
