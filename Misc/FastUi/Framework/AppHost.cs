@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -739,17 +740,27 @@ internal static unsafe partial class AppHost
         }
     }
 
-    /// <summary>
-    /// Takes the new images of the live textures on screen, then builds the main window when <paramref name="build"/>
-    /// is set or its size changed, else presents the last built UI over the new images. Returns true when another
-    /// frame is wanted.
-    /// </summary>
     /// <summary>Whether the last frame asked for another without waiting for input.</summary>
     private static bool WantsFrame = true;
+
+    /// <summary>Work handed to the UI thread by <see cref="Post"/>.</summary>
+    private static readonly ConcurrentQueue<Action> Posted = new();
+
+    /// <summary>Runs <paramref name="action"/> on the UI thread before the next frame builds, from any thread.</summary>
+    public static void Post(Action action)
+    {
+        Posted.Enqueue(action);
+        RequestBuild();
+    }
 
     /// <summary>Builds and presents every window that has input, a request or a due timed frame.</summary>
     private static void RunWindowFrames()
     {
+        while (Posted.TryDequeue(out var action))
+        {
+            action();
+        }
+
         var timedFrameAt = Math.Min(TimedFrameAt, NextChildTimedFrame());
 
         // Every window builds on input to any, as a dialog's controls can change the main window and the reverse
@@ -761,6 +772,11 @@ internal static unsafe partial class AppHost
         WantsFrame |= RunMainFrame(build);
     }
 
+    /// <summary>
+    /// Takes the new images of the live textures on screen, then builds the main window when <paramref name="build"/>
+    /// is set or its size changed, else presents the last built UI over the new images. Returns true when another
+    /// frame is wanted.
+    /// </summary>
     private static bool RunMainFrame(bool build)
     {
         var newImages = false;

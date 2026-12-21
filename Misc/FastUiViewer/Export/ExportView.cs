@@ -23,8 +23,8 @@ internal sealed class ExportView(FolderExport export) : IDisposable
     private string? DoneText;
     private bool AskingForFolder;
 
-    /// <summary>Asks for the folder to export to; returns null when cancelled.</summary>
-    public required Func<string?> PickFolder { get; init; }
+    /// <summary>Window the folder picker is owned by.</summary>
+    public required nint Owner { get; init; }
 
     /// <summary>Whether a window of the export is still open; once none is, the export can be disposed.</summary>
     public bool IsOpen => AskingForFolder || TypesDialog.IsOpen || ProgressDialog.IsOpen;
@@ -47,14 +47,13 @@ internal sealed class ExportView(FolderExport export) : IDisposable
     private void ChooseFolderAndStart()
     {
         AskingForFolder = true;
-        var path = PickFolder();
+        FileDialog.PickFolders(Owner, "Choose which folder to extract files to", multiple: false, StartInFolder, () => AskingForFolder = false);
+    }
+
+    private void StartInFolder(string[] folders)
+    {
+        var path = folders[0];
         AskingForFolder = false;
-
-        if (path == null)
-        {
-            return;
-        }
-
         OutputPath = path;
         export.Start(path);
         ProgressDialog.Open("Extracting files\u2026", ProgressWidth, ProgressHeight, BuildProgress);

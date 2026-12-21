@@ -69,14 +69,10 @@ internal sealed partial class PackageView
     public void AddFilesFromFolder(string folder) => AddFiles(Tree.Root, PackageFileNames.GetFilesToPack(folder, Tree.FileOnDisk));
 
     private void AddExistingFolders(Ui ui, PackageFolder folder)
+        => FileDialog.PickFolders(ui.Window.NativeHandle, "Choose which folders to add to the VPK", multiple: true, folders => AddPickedFolders(folder, folders));
+
+    private void AddPickedFolders(PackageFolder folder, string[] folders)
     {
-        var folders = FileDialog.PickFolders(ui.Window.NativeHandle, "Choose which folders to add to the VPK", multiple: true);
-
-        if (folders == null)
-        {
-            return;
-        }
-
         var files = new List<(string PathOnDisk, string EntryPath)>();
 
         foreach (var pickedFolder in folders)
@@ -89,14 +85,10 @@ internal sealed partial class PackageView
     }
 
     private void AddExistingFiles(Ui ui, PackageFolder folder)
+        => FileDialog.OpenFiles(ui.Window.NativeHandle, paths => AddPickedFiles(folder, paths));
+
+    private void AddPickedFiles(PackageFolder folder, string[] paths)
     {
-        var paths = FileDialog.OpenFiles(ui.Window.NativeHandle);
-
-        if (paths == null)
-        {
-            return;
-        }
-
         var files = new List<(string PathOnDisk, string EntryPath)>(paths.Length);
 
         foreach (var path in paths)
@@ -150,24 +142,29 @@ internal sealed partial class PackageView
             }
         }
 
-        var replace = true;
-
-        if (existingFiles.Count > 0)
+        if (existingFiles.Count == 0)
         {
-            var question = existingFiles.Count == 1 ? "Replace 1 existing file?" : string.Create(CultureInfo.InvariantCulture, $"Replace {existingFiles.Count} existing files?");
-            var answer = MessageDialog.AskYesNoCancel($"{question}\n\n{ListLines(existingFiles, 5)}\n\nYes replaces them, No skips them.", "Files already exist");
-
-            if (answer == DialogAnswer.Cancel)
-            {
-                return;
-            }
-
-            replace = answer == DialogAnswer.Yes;
+            StartAddingFiles(folder, filesByPath, hasExistingFiles: false, replace: true);
+            return;
         }
 
+        var question = existingFiles.Count == 1 ? "Replace 1 existing file?" : string.Create(CultureInfo.InvariantCulture, $"Replace {existingFiles.Count} existing files?");
+        MessageDialog.AskYesNoCancel($"{question}\n\n{ListLines(existingFiles, 5)}\n\nYes replaces them, No skips them.", "Files already exist", answer =>
+        {
+            if (answer != DialogAnswer.Cancel)
+            {
+                StartAddingFiles(folder, filesByPath, hasExistingFiles: true, replace: answer == DialogAnswer.Yes);
+            }
+        });
+    }
+
+    /// <summary>Adds files on a worker thread, replacing files already in the package when <paramref name="replace"/> is set and skipping them otherwise.</summary>
+    private void StartAddingFiles(PackageFolder folder, Dictionary<string, string> filesByPath, bool hasExistingFiles, bool replace)
+    {
+        var package = Tree.Package!;
         var multiChunk = package.HasChunkFiles;
 
-        if (!multiChunk && !FitsIntoSingleFile(package, filesByPath, existingFiles.Count > 0, replace))
+        if (!multiChunk && !FitsIntoSingleFile(package, filesByPath, hasExistingFiles, replace))
         {
             return;
         }
@@ -441,15 +438,22 @@ internal sealed partial class PackageView
             }
         }
 
-        if (Tree.Root.Walk(targetFolderPath, create: false) is { } existingFolder && existingFolder != folder
-            && !MessageDialog.AskYesNo($"\"{existingFolder.Name}\" already exists. Merge the folders?", "Rename folder"))
+        if (Tree.Root.Walk(targetFolderPath, create: false) is { } existingFolder && existingFolder != folder)
         {
+            MessageDialog.AskYesNo($"\"{existingFolder.Name}\" already exists. Merge the folders?", "Rename folder",
+                () => MoveFolder(folder, oldFolderPath, targetFolderPath, files.Count > 0, emptyFolders));
             return;
         }
 
+        MoveFolder(folder, oldFolderPath, targetFolderPath, files.Count > 0, emptyFolders);
+    }
+
+    private void MoveFolder(PackageFolder folder, string oldFolderPath, string targetFolderPath, bool hasFiles, List<string> emptyFolders)
+    {
+        var package = Tree.Package!;
         IReadOnlyList<PackageEntry> movedFiles = [];
 
-        if (files.Count > 0)
+        if (hasFiles)
         {
             try
             {

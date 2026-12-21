@@ -212,20 +212,14 @@ internal sealed class SettingsView
 
         using (Sidebar.ButtonRow(ui))
         {
-            if (Sidebar.Button(ui, "Add .vpk or gameinfo.gi") && FileDialog.OpenSearchPath(ui.Window.NativeHandle) is { } file)
+            if (Sidebar.Button(ui, "Add .vpk or gameinfo.gi"))
             {
-                // A chunk of a split package stands for its directory file
-                if (PackageFileNames.TryGetArchiveChunkDirectoryFile(file, out var directoryFile))
-                {
-                    file = directoryFile;
-                }
-
-                AppSettings.AddGameSearchPath(file);
+                FileDialog.OpenSearchPath(ui.Window.NativeHandle, AddSearchPathFile);
             }
 
-            if (Sidebar.Button(ui, "Add folder") && FileDialog.PickFolders(ui.Window.NativeHandle, "Choose a folder to search", multiple: false) is [var folder])
+            if (Sidebar.Button(ui, "Add folder"))
             {
-                AppSettings.AddGameSearchPath(folder);
+                FileDialog.PickFolders(ui.Window.NativeHandle, "Choose a folder to search", multiple: false, static folders => AppSettings.AddGameSearchPath(folders[0]));
             }
 
             if (SelectedSearchPath < paths.Count && Sidebar.Button(ui, "Remove"))
@@ -237,6 +231,17 @@ internal sealed class SettingsView
     }
 
     private int SelectedSearchPath = int.MaxValue;
+
+    private static void AddSearchPathFile(string file)
+    {
+        // A chunk of a split package stands for its directory file
+        if (PackageFileNames.TryGetArchiveChunkDirectoryFile(file, out var directoryFile))
+        {
+            file = directoryFile;
+        }
+
+        AppSettings.AddGameSearchPath(file);
+    }
 
     private static void Toggle(Ui ui, string label, bool value, Action<bool> set)
     {

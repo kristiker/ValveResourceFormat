@@ -78,13 +78,11 @@ internal sealed partial class TextureView
             extension = "exr";
         }
 
-        var path = FileDialog.Save(ui.Window.NativeHandle, name, filter, extension);
+        FileDialog.Save(ui.Window.NativeHandle, name, filter, extension, SaveImage);
+    }
 
-        if (path == null)
-        {
-            return;
-        }
-
+    private void SaveImage(string path)
+    {
         var size = LayoutSize / (1 << Mip);
         Saving = true;
         PendingSave = new SaveRequest(path, Math.Max(1, (int)size.X), Math.Max(1, (int)size.Y));
@@ -113,13 +111,13 @@ internal sealed partial class TextureView
                 _ => ("JPG Image\0*.jpg\0\0", "jpg"),
             };
 
-            if (FileDialog.Save(ui.Window.NativeHandle, name + "." + extension, filter, extension) is { } path)
+            FileDialog.Save(ui.Window.NativeHandle, name + "." + extension, filter, extension, path =>
             {
                 float? longEdge = SvgFormat == 0 ? null : SvgLongEdges[SvgResolution];
                 Saving = true;
                 SaveStatus = "Saving\u2026";
                 StartSaveSvg(svg, path, longEdge);
-            }
+            });
         }
 
         if (SaveStatus is { } status)

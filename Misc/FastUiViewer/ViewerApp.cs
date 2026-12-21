@@ -78,6 +78,9 @@ internal sealed partial class ViewerApp : UiApp
         /// <summary>Whether opening a signed package for editing was confirmed or not needed.</summary>
         public bool CheckedSignature { get; set; }
 
+        /// <summary>Whether the question about editing a signed package was asked, for its answer to come.</summary>
+        public bool AskedSignature { get; set; }
+
         public bool IsConsole => Package == null && File == null && Explorer == null && Settings == null && !IsWelcome && Text == null;
     }
 
@@ -225,6 +228,12 @@ internal sealed partial class ViewerApp : UiApp
 
     /// <summary>Closes the window once the saves started by closing it are done.</summary>
     private bool CloseWhenSaved;
+
+    /// <summary>Whether closing the window waits for answers about unsaved packages.</summary>
+    private bool AskingToClose;
+
+    /// <summary>Whether every unsaved package was answered for, so the window closes without asking again.</summary>
+    private bool CloseConfirmed;
 
     /// <summary>
     /// Packages of closed tabs, which file tabs and render threads may still read. They keep their file open until
@@ -407,6 +416,23 @@ internal sealed partial class ViewerApp : UiApp
 
     public override void Build(Ui ui)
     {
+#if DEBUG
+        var start = Stopwatch.GetTimestamp();
+        BuildFrame(ui);
+        var elapsed = Stopwatch.GetElapsedTime(start);
+
+        // Every window waits on this thread, so a slow build is usually work that belongs on another thread
+        if (elapsed.TotalMilliseconds > 250)
+        {
+            Log.Warn(nameof(ViewerApp), string.Create(CultureInfo.InvariantCulture, $"Building the UI took {elapsed.TotalMilliseconds:0} ms"));
+        }
+#else
+        BuildFrame(ui);
+#endif
+    }
+
+    private void BuildFrame(Ui ui)
+    {
         // The window is only attached to the UI after Initialize
         if (MessageDialog.Owner == 0)
         {
@@ -507,18 +533,10 @@ internal sealed partial class ViewerApp : UiApp
                 CreatePackageEditor(null);
                 break;
             case "Create VPK from folder":
-                if (FileDialog.PickFolders(ui.Window.NativeHandle, "Choose which folder to pack into a VPK", multiple: false) is [var folder])
-                {
-                    CreatePackageEditor(folder);
-                }
-
+                FileDialog.PickFolders(ui.Window.NativeHandle, "Choose which folder to pack into a VPK", multiple: false, folders => CreatePackageEditor(folders[0]));
                 break;
             case "Edit VPK":
-                if (FileDialog.OpenPackage(ui.Window.NativeHandle) is { } packagePath)
-                {
-                    OpenPackageEditor(packagePath, Tabs.Count);
-                }
-
+                FileDialog.OpenPackage(ui.Window.NativeHandle, path => OpenPackageEditor(path, Tabs.Count));
                 break;
             case "Open welcome screen":
                 ShowWelcome();
@@ -718,31 +736,34 @@ internal sealed partial class ViewerApp : UiApp
 
     private void ExportEntry(PackageTree package, PackageEntry entry, bool decompile)
     {
-        if (decompile && entry.TypeName == "vmap_c" && !MessageDialog.Confirm(MapDecompileWarning, "Decompile warning"))
+        if (decompile && entry.TypeName == "vmap_c")
         {
+            MessageDialog.Confirm(MapDecompileWarning, "Decompile warning", () => AskExportPath(package, entry, decompile));
             return;
         }
 
+        AskExportPath(package, entry, decompile);
+    }
+
+    private void AskExportPath(PackageTree package, PackageEntry entry, bool decompile)
+    {
         var owner = Ui!.Window.NativeHandle;
         var name = Exporter.SuggestedName(entry, decompile);
-        string? path;
+
+        void Export(string path)
+        {
+            SelectedTab = 0;
+            Exporter.Start(package.Package!, package.Path, entry, path, decompile, line => Log.Info(nameof(Exporter), line));
+        }
 
         if (decompile && Exporter.DecompileTypes(entry) is var (filter, extension))
         {
-            path = FileDialog.Save(owner, name, filter, extension);
+            FileDialog.Save(owner, name, filter, extension, Export);
         }
         else
         {
-            path = FileDialog.Save(owner, name);
+            FileDialog.Save(owner, name, Export);
         }
-
-        if (path == null)
-        {
-            return;
-        }
-
-        SelectedTab = 0;
-        Exporter.Start(package.Package!, package.Path, entry, path, decompile, line => Log.Info(nameof(Exporter), line));
     }
 
     /// <summary>Writes a file to the temp folder and opens it with the app the system associates with it.</summary>
@@ -786,7 +807,7 @@ internal sealed partial class ViewerApp : UiApp
         var export = new FolderExport(package.Package!, package.Path, entries, decompile, Wake);
         var view = new ExportView(export)
         {
-            PickFolder = () => FileDialog.PickFolders(Ui!.Window.NativeHandle, "Choose which folder to extract files to", multiple: false)?[0],
+            Owner = Ui!.Window.NativeHandle,
         };
 
         Exports.Add(view);
@@ -806,13 +827,7 @@ internal sealed partial class ViewerApp : UiApp
         }
     }
 
-    private void ShowOpenDialog(Ui ui)
-    {
-        if (FileDialog.Open(ui.Window.NativeHandle) is { } path)
-        {
-            OpenFromDisk(path);
-        }
-    }
+    private void ShowOpenDialog(Ui ui) => FileDialog.Open(ui.Window.NativeHandle, OpenFromDisk);
 
     /// <summary>Installs or registers the app, then restarts into the installed copy or reports the registration.</summary>
     private void InstallApp()
@@ -1502,64 +1517,111 @@ internal sealed partial class ViewerApp : UiApp
 
         SelectedTab = index;
 
-        switch (AskToSave(edited))
+        AskToSave(edited, answer =>
         {
-            case DialogAnswer.No:
-                CloseTab(index);
-                break;
-            case DialogAnswer.Yes:
+            if (answer == DialogAnswer.No)
+            {
+                CloseTabIfOpen(tab);
+            }
+            else if (answer == DialogAnswer.Yes)
+            {
                 SavePackage(edited, saveAs: false, closeAfter: true);
-                break;
+            }
+        });
+    }
+
+    private void CloseTabIfOpen(Tab tab)
+    {
+        var index = Tabs.IndexOf(tab);
+
+        if (index >= 0)
+        {
+            CloseTab(index);
         }
     }
 
-    private static DialogAnswer AskToSave(PackageTree package)
+    private static void AskToSave(PackageTree package, Action<DialogAnswer> answered)
     {
         var name = package.FileOnDisk != null ? Path.GetFileName(package.Path) : "the new VPK";
-        return MessageDialog.AskYesNoCancel($"Save changes to {name}?", "Unsaved changes");
+        MessageDialog.AskYesNoCancel($"Save changes to {name}?", "Unsaved changes", answered);
     }
 
-    /// <summary>Asks to save the changes of every edited package; saving closes the window once all saves are done.</summary>
+    /// <summary>
+    /// Lets the window close when no package has unsaved changes. Otherwise asks about each one in turn and closes the
+    /// window once all are answered, or once the saves they started are done.
+    /// </summary>
     public override bool CanClose()
     {
-        var saving = false;
-        var discarded = new List<PackageTree>();
+        if (CloseConfirmed)
+        {
+            return true;
+        }
+
+        if (AskingToClose)
+        {
+            return false;
+        }
+
+        var unsaved = new Queue<Tab>();
 
         for (var i = Tabs.Count - 1; i > 0; i--)
         {
-            var package = Tabs[i].Package;
-
-            if (package is { IsSaving: true })
+            if (Tabs[i].Package is { IsSaving: false, HasUnsavedChanges: true })
             {
-                saving = true;
+                unsaved.Enqueue(Tabs[i]);
+            }
+        }
+
+        if (unsaved.Count == 0)
+        {
+            CloseWhenSaved = Tabs.Exists(static tab => tab.Package is { IsSaving: true });
+            return !CloseWhenSaved;
+        }
+
+        AskingToClose = true;
+        AskToSaveBeforeClose(unsaved, []);
+        return false;
+    }
+
+    private void AskToSaveBeforeClose(Queue<Tab> unsaved, List<PackageTree> discarded)
+    {
+        while (unsaved.TryDequeue(out var tab))
+        {
+            var index = Tabs.IndexOf(tab);
+
+            if (index < 0 || tab.Package is not { IsSaving: false, HasUnsavedChanges: true } package)
+            {
                 continue;
             }
 
-            if (package is not { HasUnsavedChanges: true })
+            SelectedTab = index;
+            AskToSave(package, answer =>
             {
-                continue;
-            }
-
-            SelectedTab = i;
-
-            switch (AskToSave(package))
-            {
-                case DialogAnswer.Cancel:
-                    CloseWhenSaved = false;
-                    return false;
-                case DialogAnswer.Yes:
-                    if (!SavePackage(package, saveAs: false, closeAfter: true))
-                    {
-                        CloseWhenSaved = false;
-                        return false;
-                    }
-
-                    saving = true;
-                    break;
-                case DialogAnswer.No:
-                    discarded.Add(package);
-                    break;
-            }
+                switch (answer)
+                {
+                    case DialogAnswer.Cancel:
+                        CancelClosing();
+                        break;
+                    case DialogAnswer.No:
+                        discarded.Add(package);
+                        AskToSaveBeforeClose(unsaved, discarded);
+                        break;
+                    case DialogAnswer.Yes:
+                        SavePackage(package, saveAs: false, closeAfter: true, started =>
+                        {
+                            if (started)
+                            {
+                                AskToSaveBeforeClose(unsaved, discarded);
+                            }
+                            else
+                            {
+                                CancelClosing();
+                            }
+                        });
+                        break;
+                }
+            });
+            return;
         }
 
         // Saves still running ask again when they close the window, which must not ask about these
@@ -1568,8 +1630,20 @@ internal sealed partial class ViewerApp : UiApp
             package.HasUnsavedChanges = false;
         }
 
-        CloseWhenSaved = saving;
-        return !saving;
+        AskingToClose = false;
+        CloseWhenSaved = Tabs.Exists(static tab => tab.Package is { IsSaving: true });
+
+        if (!CloseWhenSaved)
+        {
+            CloseConfirmed = true;
+            Ui!.Window.Close();
+        }
+    }
+
+    private void CancelClosing()
+    {
+        AskingToClose = false;
+        CloseWhenSaved = false;
     }
 
     /// <summary>Opens a package for editing in its own tab at <paramref name="index"/>, closing the other tabs of that file.</summary>
@@ -1659,32 +1733,30 @@ internal sealed partial class ViewerApp : UiApp
     /// <summary>
     /// Writes an edited package on a worker thread, asking for a file first for Save as and for a new package, then opens
     /// the saved file for editing again, or closes the tab when <paramref name="closeAfter"/> is set.
+    /// <paramref name="started"/> learns whether writing started, false when cancelled or refused.
     /// </summary>
-    /// <returns>Whether saving started.</returns>
-    private bool SavePackage(PackageTree tree, bool saveAs, bool closeAfter)
+    private void SavePackage(PackageTree tree, bool saveAs, bool closeAfter, Action<bool>? started = null)
     {
         var tab = Tabs.Find(tab => tab.Package == tree)!;
 
         if (tab.View?.IsBusy == true)
         {
             MessageDialog.Warning("Files are still being added to this VPK, save it once that is done.", "Failed to save VPK");
-            return false;
+            started?.Invoke(false);
+            return;
         }
 
         var package = tree.Package!;
-        var target = tree.FileOnDisk;
-        var splitIntoChunks = package.HasChunkFiles;
 
-        if (saveAs || target == null)
+        if (!saveAs && tree.FileOnDisk is { } file)
         {
-            target = FileDialog.SavePackage(Ui!.Window.NativeHandle, Path.GetFileName(tree.Path), ref splitIntoChunks);
+            ConfirmRepack(tab, file, package.HasChunkFiles, closeAfter, started);
+            return;
+        }
 
-            if (target == null)
-            {
-                return false;
-            }
-
-            target = Path.GetFullPath(target);
+        FileDialog.SavePackage(Ui!.Window.NativeHandle, Path.GetFileName(tree.Path), package.HasChunkFiles, (path, splitIntoChunks) =>
+        {
+            var target = Path.GetFullPath(path);
             var error = PackageFileNames.GetPackageFileNameError(target, splitIntoChunks);
 
             if (package.HasChunkFiles && !splitIntoChunks)
@@ -1695,15 +1767,40 @@ internal sealed partial class ViewerApp : UiApp
             if (error != null)
             {
                 MessageDialog.Warning(error, "Failed to save VPK");
-                return false;
+                started?.Invoke(false);
+                return;
             }
+
+            ConfirmRepack(tab, target, splitIntoChunks, closeAfter, started);
+        }, () => started?.Invoke(false));
+    }
+
+    /// <summary>Asks before saving to a file that needs every chunk file copied, then writes the package.</summary>
+    private void ConfirmRepack(Tab tab, string target, bool splitIntoChunks, bool closeAfter, Action<bool>? started)
+    {
+        var package = tab.Package!.Package!;
+
+        if (!package.RequiresRepack(target))
+        {
+            WritePackage(tab, target, splitIntoChunks && !package.HasChunkFiles, closeAfter, started);
+            return;
         }
 
-        var requiresRepack = package.RequiresRepack(target);
+        MessageDialog.Confirm("Saving to another file copies all chunk files of this VPK.", "Save VPK",
+            () => WritePackage(tab, target, repack: true, closeAfter, started),
+            () => started?.Invoke(false));
+    }
 
-        if (requiresRepack && !MessageDialog.Confirm("Saving to another file copies all chunk files of this VPK.", "Save VPK"))
+    private void WritePackage(Tab tab, string target, bool repack, bool closeAfter, Action<bool>? started)
+    {
+        var tree = tab.Package!;
+        var package = tree.Package!;
+
+        // Automation and other windows can close the tab or save it while a dialog is open
+        if (!Tabs.Contains(tab) || tree.IsSaving)
         {
-            return false;
+            started?.Invoke(false);
+            return;
         }
 
         foreach (var other in Tabs)
@@ -1711,7 +1808,8 @@ internal sealed partial class ViewerApp : UiApp
             if (other.Package is { HasUnsavedChanges: true } otherPackage && otherPackage != tree && string.Equals(otherPackage.FileOnDisk, target, StringComparison.OrdinalIgnoreCase))
             {
                 MessageDialog.Warning($"\"{Path.GetFileName(target)}\" has unsaved changes in another tab, save or close it first.", "Failed to save VPK");
-                return false;
+                started?.Invoke(false);
+                return;
             }
         }
 
@@ -1724,7 +1822,6 @@ internal sealed partial class ViewerApp : UiApp
         tree.IsSaving = true;
         Log.Info(nameof(ViewerApp), $"Packing to \"{target}\"...");
 
-        var repack = requiresRepack || (splitIntoChunks && !package.HasChunkFiles);
         var thread = new Thread(() =>
         {
             Exception? writeError = null;
@@ -1752,7 +1849,7 @@ internal sealed partial class ViewerApp : UiApp
             Name = "PackageSave",
         };
         thread.Start();
-        return true;
+        started?.Invoke(true);
     }
 
     /// <summary>Removes the packages of closed tabs that read <paramref name="path"/> from the list and returns them.</summary>
@@ -1881,18 +1978,32 @@ internal sealed partial class ViewerApp : UiApp
 
         if (tab.View == null && package.IsEditing && !tab.CheckedSignature)
         {
-            tab.CheckedSignature = true;
-
-            if (package.Package!.IsSigned && !MessageDialog.Confirm(
-                "This VPK is signed. Saving it writes it without the signature, so games that check signatures will not load it.", "Signed VPK"))
+            if (package.Package!.IsSigned)
             {
-                CloseTab(SelectedTab);
+                AskToEditSigned(tab);
                 return;
             }
+
+            tab.CheckedSignature = true;
         }
 
         tab.View ??= CreatePackageView(package);
         tab.View.Build(ui);
+    }
+
+    /// <summary>Asks once whether to edit a signed package, closing its tab on Cancel.</summary>
+    private void AskToEditSigned(Tab tab)
+    {
+        if (tab.AskedSignature)
+        {
+            return;
+        }
+
+        tab.AskedSignature = true;
+        MessageDialog.Confirm(
+            "This VPK is signed. Saving it writes it without the signature, so games that check signatures will not load it.", "Signed VPK",
+            () => tab.CheckedSignature = true,
+            () => CloseTabIfOpen(tab));
     }
 
     // Kept out of BuildTabContent so the lambda's closure is not allocated on every frame

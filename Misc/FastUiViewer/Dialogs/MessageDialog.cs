@@ -10,7 +10,10 @@ internal enum DialogAnswer
     No,
 }
 
-/// <summary>The Windows message box, for warnings and questions that must be answered before going on.</summary>
+/// <summary>
+/// The Windows message box, for warnings and questions that must be answered before going on. It shows on the
+/// <see cref="DialogThread"/>, and answers arrive in callbacks on the UI thread, so nothing waits for it.
+/// </summary>
 internal static partial class MessageDialog
 {
     private const uint MB_OKCANCEL = 0x1;
@@ -30,43 +33,59 @@ internal static partial class MessageDialog
     /// <summary>Owner window of the dialogs, set once the window exists.</summary>
     public static nint Owner { get; set; }
 
-    public static void Info(string text, string caption) => Show(text, caption, MB_ICONINFORMATION);
+    public static void Info(string text, string caption) => Show(text, caption, MB_ICONINFORMATION, static _ => { });
 
-    public static void Warning(string text, string caption) => Show(text, caption, MB_ICONWARNING);
+    public static void Warning(string text, string caption) => Show(text, caption, MB_ICONWARNING, static _ => { });
 
-    public static void Error(string text, string caption) => Show(text, caption, MB_ICONERROR);
+    public static void Error(string text, string caption) => Show(text, caption, MB_ICONERROR, static _ => { });
 
-    /// <summary>Asks to go on with OK or Cancel; false when cancelled or not on Windows.</summary>
-    public static bool Confirm(string text, string caption) => Show(text, caption, MB_OKCANCEL | MB_ICONWARNING) == IDOK;
+    /// <summary>Asks to go on with OK or Cancel, then runs <paramref name="confirmed"/> or <paramref name="cancelled"/>.</summary>
+    public static void Confirm(string text, string caption, Action confirmed, Action? cancelled = null)
+        => Show(text, caption, MB_OKCANCEL | MB_ICONWARNING, result => Pick(result == IDOK, confirmed, cancelled));
 
-    /// <summary>Asks a yes or no question; false for no or when not on Windows.</summary>
-    public static bool AskYesNo(string text, string caption) => Show(text, caption, MB_YESNO | MB_ICONWARNING) == IDYES;
+    /// <summary>Asks a yes or no question, then runs <paramref name="yes"/> or <paramref name="no"/>.</summary>
+    public static void AskYesNo(string text, string caption, Action yes, Action? no = null)
+        => Show(text, caption, MB_YESNO | MB_ICONWARNING, result => Pick(result == IDYES, yes, no));
 
-    /// <summary>Asks a yes, no or cancel question; <see cref="DialogAnswer.No"/> when not on Windows.</summary>
-    public static DialogAnswer AskYesNoCancel(string text, string caption)
+    /// <summary>Asks a yes, no or cancel question, then hands the answer to <paramref name="answered"/>.</summary>
+    public static void AskYesNoCancel(string text, string caption, Action<DialogAnswer> answered)
     {
-        if (!OperatingSystem.IsWindows())
+        Show(text, caption, MB_YESNOCANCEL | MB_ICONWARNING, result =>
         {
-            Console.WriteLine($"{caption}: {text}");
-            return DialogAnswer.No;
-        }
+            var answer = result switch
+            {
+                IDYES => DialogAnswer.Yes,
+                IDNO => DialogAnswer.No,
+                _ => DialogAnswer.Cancel,
+            };
 
-        return Show(text, caption, MB_YESNOCANCEL | MB_ICONWARNING) switch
-        {
-            IDYES => DialogAnswer.Yes,
-            IDNO => DialogAnswer.No,
-            _ => DialogAnswer.Cancel,
-        };
+            answered(answer);
+        });
     }
 
-    private static int Show(string text, string caption, uint type)
+    private static void Pick(bool accepted, Action accept, Action? decline)
+    {
+        if (accepted)
+        {
+            accept();
+        }
+        else
+        {
+            decline?.Invoke();
+        }
+    }
+
+    /// <summary>Shows the box on the dialog thread; off Windows it prints the text and answers No, or Cancel without a No.</summary>
+    private static void Show(string text, string caption, uint type, Action<int> answered)
     {
         if (!OperatingSystem.IsWindows())
         {
             Console.WriteLine($"{caption}: {text}");
-            return 0;
+            answered(type == MB_YESNOCANCEL ? IDNO : 0);
+            return;
         }
 
-        return MessageBox(Owner, text, caption, type);
+        var owner = Owner;
+        DialogThread.Run(() => MessageBox(owner, text, caption, type), answered);
     }
 }

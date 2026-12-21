@@ -2,7 +2,10 @@ using System.Runtime.InteropServices;
 
 namespace FastUi;
 
-/// <summary>The Windows open and save file dialogs and the folder picker.</summary>
+/// <summary>
+/// The Windows open and save file dialogs and the folder picker. They show on the <see cref="DialogThread"/>, and the
+/// picked paths arrive in callbacks on the UI thread, so nothing waits for them.
+/// </summary>
 internal static partial class FileDialog
 {
     private const int OFN_ALLOWMULTISELECT = 0x200;
@@ -80,50 +83,59 @@ internal static partial class FileDialog
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static partial void CoTaskMemFree(nint memory);
 
-    /// <summary>Asks for a file to open; returns null when cancelled or not on Windows.</summary>
-    public static string? Open(nint owner) => Show(owner, string.Empty, OpenFilter, save: false);
+    /// <summary>Asks for a file to open.</summary>
+    public static void Open(nint owner, Action<string> picked) => Show(owner, string.Empty, OpenFilter, save: false, picked);
 
     /// <summary>Asks for a package to open.</summary>
-    public static string? OpenPackage(nint owner) => Show(owner, string.Empty, PackageFilter, save: false);
+    public static void OpenPackage(nint owner, Action<string> picked) => Show(owner, string.Empty, PackageFilter, save: false, picked);
 
-    /// <summary>Asks where to save a file, starting with <paramref name="fileName"/>; returns null when cancelled or not on Windows.</summary>
-    public static string? Save(nint owner, string fileName) => Show(owner, fileName, SaveFilter, save: true);
+    /// <summary>Asks for a package or gameinfo.gi to search for referenced files.</summary>
+    public static void OpenSearchPath(nint owner, Action<string> picked) => Show(owner, string.Empty, SearchPathFilter, save: false, picked);
+
+    /// <summary>Asks where to save a file, starting with <paramref name="fileName"/>.</summary>
+    public static void Save(nint owner, string fileName, Action<string> picked) => Show(owner, fileName, SaveFilter, save: true, picked);
 
     /// <summary>Asks where to save a file of one of the types in <paramref name="filter"/>, pairs of label and patterns each ended by a null.</summary>
-    public static string? Save(nint owner, string fileName, string filter, string defaultExtension)
-    {
-        var filterIndex = 1;
-        return Show(owner, fileName, filter, save: true, defaultExtension, ref filterIndex);
-    }
+    public static void Save(nint owner, string fileName, string filter, string defaultExtension, Action<string> picked)
+        => Show(owner, fileName, filter, save: true, defaultExtension, filterIndex: 1, (path, _) => picked(path), cancelled: null);
 
-    /// <summary>Asks where to save a package; <paramref name="splitIntoChunks"/> picks the file type and returns the picked one.</summary>
-    /// <summary>Asks for a package or gameinfo.gi to search for referenced files; returns null when cancelled.</summary>
-    public static string? OpenSearchPath(nint owner) => Show(owner, string.Empty, SearchPathFilter, save: false);
-
-    public static string? SavePackage(nint owner, string fileName, ref bool splitIntoChunks)
+    /// <summary>Asks where to save a package, offering the chunk file type first when <paramref name="splitIntoChunks"/> is set; hands over the path and whether that type was picked.</summary>
+    public static void SavePackage(nint owner, string fileName, bool splitIntoChunks, Action<string, bool> picked, Action? cancelled = null)
     {
         var filterIndex = splitIntoChunks ? 2 : 1;
-        var path = Show(owner, fileName, SavePackageFilter, save: true, "vpk", ref filterIndex);
-        splitIntoChunks = filterIndex == 2;
-        return path;
+        Show(owner, fileName, SavePackageFilter, save: true, "vpk", filterIndex, (path, index) => picked(path, index == 2), cancelled);
     }
 
-    private static string? Show(nint owner, string fileName, string filter, bool save)
-    {
-        var filterIndex = 1;
-        return Show(owner, fileName, filter, save, null, ref filterIndex);
-    }
+    private static void Show(nint owner, string fileName, string filter, bool save, Action<string> picked)
+        => Show(owner, fileName, filter, save, defaultExtension: null, filterIndex: 1, (path, _) => picked(path), cancelled: null);
 
-    private static unsafe string? Show(nint owner, string fileName, string filter, bool save, string? defaultExtension, ref int filterIndex)
+    private static void Show(nint owner, string fileName, string filter, bool save, string? defaultExtension, int filterIndex, Action<string, int> picked, Action? cancelled)
     {
         if (!OperatingSystem.IsWindows())
         {
-            return null;
+            cancelled?.Invoke();
+            return;
         }
 
+        var initialDirectory = save ? AppSettings.SaveDirectory : AppSettings.OpenDirectory;
+
+        DialogThread.Run(() => ShowFileDialog(owner, fileName, filter, save, defaultExtension, filterIndex, initialDirectory), result =>
+        {
+            if (result.Path == null)
+            {
+                cancelled?.Invoke();
+                return;
+            }
+
+            RememberDirectory(result.Path, save);
+            picked(result.Path, result.FilterIndex);
+        });
+    }
+
+    private static unsafe (string? Path, int FilterIndex) ShowFileDialog(nint owner, string fileName, string filter, bool save, string? defaultExtension, int filterIndex, string initialDirectory)
+    {
         var buffer = new char[MaxPath];
         fileName.CopyTo(buffer);
-        var initialDirectory = save ? AppSettings.SaveDirectory : AppSettings.OpenDirectory;
 
         fixed (char* file = buffer)
         fixed (char* filters = filter)
@@ -146,16 +158,7 @@ internal static partial class FileDialog
             info.Flags |= save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST;
 
             var accepted = save ? GetSaveFileName(&info) : GetOpenFileName(&info);
-            filterIndex = info.FilterIndex;
-
-            if (!accepted)
-            {
-                return null;
-            }
-
-            var path = new string(file);
-            RememberDirectory(path, save);
-            return path;
+            return accepted ? (new string(file), info.FilterIndex) : (null, info.FilterIndex);
         }
     }
 
@@ -179,16 +182,31 @@ internal static partial class FileDialog
         AppSettings.Save();
     }
 
-    /// <summary>Asks for any number of files to open; returns null when cancelled or not on Windows.</summary>
-    public static unsafe string[]? OpenFiles(nint owner)
+    /// <summary>Asks for any number of files to open.</summary>
+    public static void OpenFiles(nint owner, Action<string[]> picked)
     {
         if (!OperatingSystem.IsWindows())
         {
-            return null;
+            return;
         }
 
-        var buffer = new char[MaxMultiSelect];
         var initialDirectory = AppSettings.OpenDirectory;
+
+        DialogThread.Run(() => ShowOpenFiles(owner, initialDirectory), files =>
+        {
+            if (files == null)
+            {
+                return;
+            }
+
+            RememberDirectory(files[0], save: false);
+            picked(files);
+        });
+    }
+
+    private static unsafe string[]? ShowOpenFiles(nint owner, string initialDirectory)
+    {
+        var buffer = new char[MaxMultiSelect];
 
         fixed (char* file = buffer)
         fixed (char* filter = SaveFilter)
@@ -217,12 +235,8 @@ internal static partial class FileDialog
 
         if (parts.Length == 1)
         {
-            RememberDirectory(parts[0], save: false);
             return parts;
         }
-
-        AppSettings.OpenDirectory = parts[0];
-        AppSettings.Save();
 
         var files = new string[parts.Length - 1];
 
@@ -234,14 +248,29 @@ internal static partial class FileDialog
         return files;
     }
 
-    /// <summary>Asks for folders, several when <paramref name="multiple"/> is set; returns null when cancelled or not on Windows.</summary>
-    public static unsafe string[]? PickFolders(nint owner, string title, bool multiple)
+    /// <summary>Asks for folders, several when <paramref name="multiple"/> is set.</summary>
+    public static void PickFolders(nint owner, string title, bool multiple, Action<string[]> picked, Action? cancelled = null)
     {
         if (!OperatingSystem.IsWindows())
         {
-            return null;
+            cancelled?.Invoke();
+            return;
         }
 
+        DialogThread.Run(() => ShowFolderPicker(owner, title, multiple), folders =>
+        {
+            if (folders is not { Length: > 0 })
+            {
+                cancelled?.Invoke();
+                return;
+            }
+
+            picked(folders);
+        });
+    }
+
+    private static unsafe string[]? ShowFolderPicker(nint owner, string title, bool multiple)
+    {
         // IFileOpenDialog is called through its vtable: QueryInterface, AddRef and Release come first
         void** dialog = null;
         var classId = FileOpenDialogClass;
