@@ -795,7 +795,8 @@ internal abstract partial class SceneView : RenderView
             ViewmodelFieldOfView = AppSettings.ViewmodelFieldOfView,
             MaxTextureSize = AppSettings.MaxTextureSize,
         };
-        var samples = Math.Max(1, AppSettings.AntiAliasingSamples);
+        // At least 1, as render targets are always multisample textures, and no more than the driver supports
+        var samples = Math.Max(1, Math.Min(AppSettings.AntiAliasingSamples, GL.GetInteger(GetPName.MaxSamples)));
         LoadProgress.Report("Preparing renderer\u2026");
 
         // A separate context per view, so render state tracking never mixes between views
