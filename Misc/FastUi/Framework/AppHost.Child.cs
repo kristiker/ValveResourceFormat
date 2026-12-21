@@ -341,7 +341,7 @@ internal static unsafe partial class AppHost
 
     /// <summary>
     /// Makes the main window own a child, so it stays above it and out of the taskbar, gives it a dark caption on a
-    /// dark theme, and disables the main window while a modal child is open.
+    /// dark theme, keeps frames running while it is dragged, and disables the main window while a modal child is open.
     /// </summary>
     private static void AdoptOwner(ChildWindow child, bool modal)
     {
@@ -363,6 +363,7 @@ internal static unsafe partial class AppHost
         _ = SetWindowLongPtr(window, StyleIndex, (nint)(style & ~(MinimizeBoxStyle | MaximizeBoxStyle)));
         _ = SetWindowPos(window, 0, 0, 0, 0, 0, FrameChangedNoSizeMove);
         UseExeIcon(child.Handle);
+        AdoptSizeMoveFrames(window);
 
         // RGBA8 keeps red in the low byte like a COLORREF
         var color = App.ClearColor & 0x00FFFFFF;

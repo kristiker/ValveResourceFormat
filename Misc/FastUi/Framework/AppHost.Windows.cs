@@ -13,7 +13,10 @@ internal static unsafe partial class AppHost
     private const uint MaximizeBoxStyle = 0x00010000;
     private const uint SystemFrameStyles = CaptionStyle | ResizeFrameStyle | MaximizeBoxStyle;
 
-    /// <summary>Window procedure of GLFW that <see cref="FrameWindowProc"/> forwards to, or 0 before the window is subclassed.</summary>
+    /// <summary>
+    /// Window procedure GLFW gives all its windows, which <see cref="FrameWindowProc"/> and <see cref="ChildWindowProc"/>
+    /// forward to, or 0 before a window is subclassed.
+    /// </summary>
     private static nint GlfwWindowProc;
 
     /// <summary>Border color last given to the window, as a COLORREF, or <see cref="uint.MaxValue"/> before the first.</summary>
@@ -183,13 +186,11 @@ internal static unsafe partial class AppHost
         const uint Gesture = 0x0119;
         const uint QuerySystemGestureStatus = 0x02CC;
         const nint NoPressAndHoldOrFlicks = 0x01 | 0x08 | 0x10 | 0x100 | 0x10000;
-        const uint Timer = 0x0113;
-        const uint Sizing = 0x0214;
-        const uint Moving = 0x0216;
-        const uint NonClientLeftDown = 0x00A1;
-        const uint SystemCommand = 0x0112;
-        const nint SizeCommand = 0xF000;
-        const nint MoveCommand = 0xF010;
+
+        if (HandleSizeMove(window, message, wParam, lParam, out var handled))
+        {
+            return handled;
+        }
 
         switch (message)
         {
@@ -204,24 +205,6 @@ internal static unsafe partial class AppHost
             // A resting finger would otherwise wait for press and hold, and a quick swipe would flick
             case QuerySystemGestureStatus:
                 return NoPressAndHoldOrFlicks;
-
-            // A press on the frame blocks in the move and size loop until release, held still or not
-            case NonClientLeftDown:
-            case SystemCommand when (wParam & 0xFFF0) is SizeCommand or MoveCommand:
-                return CallWithSizeMoveFrames(window, message, wParam, lParam);
-
-            case Timer when wParam == SizeMoveTimer:
-                PostSizeMoveFrame(window);
-                return 0;
-
-            // The window moving means the loop took the input, so the next frame can run
-            case Sizing or Moving:
-                PostSizeMoveFrame(window);
-                break;
-
-            case SizeMoveFrame:
-                RunSizeMoveFrame(window);
-                return 0;
 
             // GLFW rewrites the style when leaving fullscreen, which would drop the frame styles again
             case StyleChanging when wParam == StyleIndex:
@@ -239,6 +222,60 @@ internal static unsafe partial class AppHost
         }
 
         return CallWindowProc(GlfwWindowProc, window, message, wParam, lParam);
+    }
+
+    /// <summary>Window procedure of child windows, which keeps frames running while Windows moves them.</summary>
+    [UnmanagedCallersOnly]
+    private static nint ChildWindowProc(nint window, uint message, nint wParam, nint lParam)
+    {
+        if (HandleSizeMove(window, message, wParam, lParam, out var handled))
+        {
+            return handled;
+        }
+
+        return CallWindowProc(GlfwWindowProc, window, message, wParam, lParam);
+    }
+
+    /// <summary>Subclasses a child window with <see cref="ChildWindowProc"/>.</summary>
+    private static void AdoptSizeMoveFrames(nint window)
+        => GlfwWindowProc = SetWindowLongPtr(window, WindowProcIndex, (nint)(delegate* unmanaged<nint, uint, nint, nint, nint>)&ChildWindowProc);
+
+    /// <summary>Runs frames through the move and size loop; returns true when the message was handled, as <paramref name="result"/>.</summary>
+    private static bool HandleSizeMove(nint window, uint message, nint wParam, nint lParam, out nint result)
+    {
+        const uint Timer = 0x0113;
+        const uint Sizing = 0x0214;
+        const uint Moving = 0x0216;
+        const uint NonClientLeftDown = 0x00A1;
+        const uint SystemCommand = 0x0112;
+        const nint SizeCommand = 0xF000;
+        const nint MoveCommand = 0xF010;
+
+        result = 0;
+
+        switch (message)
+        {
+            // A press on the frame blocks in the move and size loop until release, held still or not
+            case NonClientLeftDown:
+            case SystemCommand when (wParam & 0xFFF0) is SizeCommand or MoveCommand:
+                result = CallWithSizeMoveFrames(window, message, wParam, lParam);
+                return true;
+
+            case Timer when wParam == SizeMoveTimer:
+                PostSizeMoveFrame(window);
+                return true;
+
+            // The window moving means the loop took the input, so the next frame can run
+            case Sizing or Moving:
+                PostSizeMoveFrame(window);
+                return false;
+
+            case SizeMoveFrame:
+                RunSizeMoveFrame(window);
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>Window message that runs one frame inside the move and size loop.</summary>
@@ -328,7 +365,7 @@ internal static unsafe partial class AppHost
     private static bool SystemMovePending;
 
     /// <summary>Whether the system can move the window, snapping it to screen edges and restoring it from maximized.</summary>
-    private static bool HasSystemMove => GlfwWindowProc != 0;
+    private static bool HasSystemMove => OperatingSystem.IsWindows() && App.CustomTitleBar;
 
     /// <summary>
     /// Hands a requested title bar drag to the system move loop, outside a frame since the loop draws frames through
