@@ -913,7 +913,7 @@ internal sealed partial class ViewerApp : UiApp
     {
         PendingActions.Enqueue(command switch
         {
-            SystemMenu.Website => static () => AboutView.OpenUrl(AboutView.WebsiteUrl),
+            SystemMenu.Website => static () => AboutView.OpenWithShell(AboutView.WebsiteUrl),
             SystemMenu.Settings => ShowSettings,
             _ => ShowAbout,
         });
@@ -1160,7 +1160,7 @@ internal sealed partial class ViewerApp : UiApp
 
         if (CaptionButton(ui, "Discord", 16, Theme.ControlBoxHighlight))
         {
-            AboutView.OpenUrl(AboutView.DiscordUrl);
+            AboutView.OpenWithShell(AboutView.DiscordUrl);
         }
 
         if (CaptionButton(ui, "CaptionMinimize", 10, Theme.ControlBoxHighlight))

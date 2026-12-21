@@ -452,7 +452,7 @@ internal sealed class ExplorerView
         }
     }
 
-    /// <summary>Selects the file on disk in File Explorer; a vpk: link reveals its outermost package.</summary>
+    /// <summary>Selects the file on disk in File Explorer, or opens its folder on other systems; a vpk: link reveals its outermost package.</summary>
     private static void RevealInFileExplorer(string path)
     {
         if (VpkLink.IsVpkLink(path))
@@ -465,13 +465,21 @@ internal sealed class ExplorerView
         // File Explorer does not select a file named with forward slashes
         path = Path.GetFullPath(path);
 
-        if (File.Exists(path))
+        if (File.Exists(path) && OperatingSystem.IsWindows())
         {
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\""))?.Dispose();
+            return;
         }
-        else if (Directory.Exists(path))
+
+        // Other file managers have no common way to select a file, so open its folder
+        if (File.Exists(path))
         {
-            Process.Start(new ProcessStartInfo(path + Path.DirectorySeparatorChar) { UseShellExecute = true, Verb = "open" })?.Dispose();
+            path = Path.GetDirectoryName(path)!;
+        }
+
+        if (Directory.Exists(path))
+        {
+            AboutView.OpenWithShell(path + Path.DirectorySeparatorChar);
         }
     }
 

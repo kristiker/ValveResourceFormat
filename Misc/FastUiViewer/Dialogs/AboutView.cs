@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
 
@@ -71,7 +72,7 @@ internal static class AboutView
                 {
                     if (Sidebar.Button(ui, label))
                     {
-                        OpenUrl(url);
+                        OpenWithShell(url);
                     }
                 }
 
@@ -90,12 +91,12 @@ internal static class AboutView
             {
                 if (Sidebar.Button(ui, "Download new version", enabled: UpdateCheck.Newer != null))
                 {
-                    OpenUrl(UpdateCheck.Newer!.Url);
+                    OpenWithShell(UpdateCheck.Newer!.Url);
                 }
 
                 if (Sidebar.Button(ui, "View release notes", enabled: UpdateCheck.ReleaseNotesUrl != null))
                 {
-                    OpenUrl(UpdateCheck.ReleaseNotesUrl!);
+                    OpenWithShell(UpdateCheck.ReleaseNotesUrl!);
                 }
             }
 
@@ -159,5 +160,17 @@ internal static class AboutView
         }
     }
 
-    public static void OpenUrl(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+    /// <summary>Opens a URL, file or folder with the app the system associates with it, logging when none can.</summary>
+    public static void OpenWithShell(string target)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Win32Exception e)
+        {
+            // Linux without xdg-open has no shell to open with
+            Log.Error(nameof(AboutView), $"Failed to open {target}: {e.Message}");
+        }
+    }
 }

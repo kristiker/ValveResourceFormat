@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 
 namespace FastUi;
@@ -140,7 +139,7 @@ internal sealed class ExportView(FolderExport export) : IDisposable
             {
                 if (Sidebar.Button(ui, "Open folder"))
                 {
-                    Process.Start(new ProcessStartInfo(OutputPath!) { UseShellExecute = true })?.Dispose();
+                    AboutView.OpenWithShell(OutputPath!);
                 }
             }
 

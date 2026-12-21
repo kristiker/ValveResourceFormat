@@ -29,12 +29,12 @@ internal static class WelcomeView
             {
                 if (Sidebar.Button(ui, "Join Discord"))
                 {
-                    AboutView.OpenUrl(AboutView.DiscordUrl);
+                    AboutView.OpenWithShell(AboutView.DiscordUrl);
                 }
 
                 if (Sidebar.Button(ui, "Report on GitHub"))
                 {
-                    AboutView.OpenUrl(IssuesUrl);
+                    AboutView.OpenWithShell(IssuesUrl);
                 }
             }
         }
