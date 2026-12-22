@@ -88,7 +88,7 @@ internal static unsafe partial class SystemFonts
         try
         {
             var pattern = FcNameParse(name);
-            FcConfigSubstitute(0, pattern, MatchPattern);
+            _ = FcConfigSubstitute(0, pattern, MatchPattern);
             FcDefaultSubstitute(pattern);
             var match = FcFontMatch(0, pattern, out _);
             FcPatternDestroy(pattern);
