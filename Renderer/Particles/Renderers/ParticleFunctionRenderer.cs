@@ -243,7 +243,8 @@ namespace ValveResourceFormat.Renderer.Particles.Renderers
                 order[i] = ((ulong)~BitConverter.SingleToUInt32Bits(distance) << 32) | (uint)i;
             }
 
-            order.Sort();
+            // A comparison delegate, as the parameterless sort allocates on every call
+            order.Sort(static (a, b) => a.CompareTo(b));
         }
 
         /// <summary>The pass this renderer draws in.</summary>

@@ -1111,7 +1111,8 @@ namespace ValveResourceFormat.Renderer.World
             }
 
             var sortedKeys = BarnLightSortKeys.AsSpan(0, keyCount);
-            sortedKeys.Sort();
+            // A comparison delegate, as the parameterless sort allocates on every call
+            sortedKeys.Sort(static (a, b) => a.CompareTo(b));
 
             // Past the cap the least important lights are dropped silently, counted per light while the
             // buffers below hold one entry per face

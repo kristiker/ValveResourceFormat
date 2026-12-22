@@ -143,8 +143,8 @@ public class Timings
     private double unaccountedMs;
     private double unaccountedMaxCurrent;
     private double unaccountedMaxPrevious;
-    // Keyed by the order the regions began in this frame
-    private readonly SortedDictionary<QueryId, TimingResult> results = [];
+    // In the order the regions began in this frame
+    private readonly List<TimingResult> results = [];
 
     private const int NameColumnWidth = 40;
 
@@ -206,7 +206,7 @@ public class Timings
     }
 
     private readonly record struct AsyncRow(double? CpuMs, string Detail);
-    private readonly SortedDictionary<string, AsyncRow> asyncRows = [];
+    private readonly SortedList<string, AsyncRow> asyncRows = [];
 
     /// <summary>
     /// Records work measured off the frame - another thread, or a window that is not a frame - listed
@@ -303,14 +303,27 @@ public class Timings
 
         if (region.CpuOnly)
         {
-            results[id] = new TimingResult(region, elapsedMs, 0.0);
+            AddResult(new TimingResult(region, elapsedMs, 0.0));
             return;
         }
 
         GL.QueryCounter(region.EndQueries[region.Slot], QueryCounterTarget.Timestamp);
         region.Pending[region.Slot] = true;
 
-        results[id] = new TimingResult(region, elapsedMs, region.GpuMs, region.GpuFresh);
+        AddResult(new TimingResult(region, elapsedMs, region.GpuMs, region.GpuFresh));
+    }
+
+    private void AddResult(in TimingResult result)
+    {
+        var index = results.Count;
+
+        // Nested regions end before the one around them
+        while (index > 0 && results[index - 1].Region.Order > result.Region.Order)
+        {
+            index--;
+        }
+
+        results.Insert(index, result);
     }
 
     /// <summary>
@@ -412,7 +425,7 @@ public class Timings
 
         displayRows.Clear();
 
-        foreach (var result in results.Values)
+        foreach (var result in results)
         {
             var maxTimeCurrent = Math.Max(result.TimeMs, result.TimeMsGpu);
             var region = result.Region;
@@ -476,9 +489,10 @@ public class Timings
         // Off-frame work runs on other threads, so counting it in the totals would overstate the frame cost.
         AddLine("  Async", Color32.White);
 
-        foreach (var (rowName, row) in asyncRows)
+        for (var i = 0; i < asyncRows.Count; i++)
         {
-            var name = FormatNameColumn(rowName, 1);
+            var row = asyncRows.GetValueAtIndex(i);
+            var name = FormatNameColumn(asyncRows.GetKeyAtIndex(i), 1);
             var text = row.CpuMs is { } cpuMs
                 ? displayText.Format($"  {name} {"-",6} {cpuMs,6:0.00} {row.Detail,6}")
                 : displayText.Format($"  {name} {"-",6} {"",6} {row.Detail,6}");
@@ -607,7 +621,7 @@ public class Timings
         {
             frameCpuMs = 0.0;
 
-            foreach (var result in results.Values)
+            foreach (var result in results)
             {
                 if (result.Depth == 0)
                 {
@@ -633,7 +647,7 @@ public class Timings
         var frameGpuMs = 0.0;
         var frameGpuComplete = true;
 
-        foreach (var result in results.Values)
+        foreach (var result in results)
         {
             var region = result.Region;
 
