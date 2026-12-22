@@ -497,6 +497,8 @@ namespace ValveResourceFormat.Renderer.World
                 Transform = rootTransform,
             };
             scene.Add(visNode, false);
+
+            scene.SetLayerEnabled(WorldLayer.VisibilityClusters, false);
         }
 
         private readonly Dictionary<string, string> LightmapNameToUniformName = new()
