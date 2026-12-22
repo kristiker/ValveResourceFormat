@@ -110,7 +110,7 @@ public class UserInput
 
     private TrackedKeys PreviousKeys;
     /// <summary>Gets the current camera velocity in world units per second.</summary>
-    public Vector3 Velocity { get; private set; }
+    public Vector3 Velocity { get; internal set; }
 
     /// <summary>
     /// Force an input update on the next tick.
