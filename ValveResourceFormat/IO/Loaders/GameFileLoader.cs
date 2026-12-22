@@ -47,7 +47,7 @@ namespace ValveResourceFormat.IO
             ".sbproj",
         ];
 
-        private readonly Dictionary<string, ShaderCollection> CachedShaders = [];
+        private readonly Dictionary<string, Lazy<ShaderCollection>> CachedShaders = [];
         private readonly Lock CachedShadersLock = new();
         private ImmutableArray<string> CurrentGameSearchPaths = [];
         private readonly HashSet<string> CurrentGameOfficialAddonsPaths = [];
@@ -154,7 +154,10 @@ namespace ValveResourceFormat.IO
                 {
                     foreach (var shader in CachedShaders.Values)
                     {
-                        shader.Dispose();
+                        if (shader.IsValueCreated)
+                        {
+                            shader.Value.Dispose();
+                        }
                     }
 
                     CachedShaders.Clear();
@@ -411,17 +414,19 @@ namespace ValveResourceFormat.IO
         /// <inheritdoc/>
         public ShaderCollection LoadShader(string shaderName)
         {
+            Lazy<ShaderCollection>? shader;
+
             lock (CachedShadersLock)
             {
-                if (CachedShaders.TryGetValue(shaderName, out var shader))
+                if (!CachedShaders.TryGetValue(shaderName, out shader))
                 {
-                    return shader;
+                    shader = new Lazy<ShaderCollection>(() => LoadShaderFromDisk(shaderName));
+                    CachedShaders.Add(shaderName, shader);
                 }
-
-                shader = LoadShaderFromDisk(shaderName);
-                CachedShaders.Add(shaderName, shader);
-                return shader;
             }
+
+            // Outside the lock, so a large shader does not hold up the others
+            return shader.Value;
         }
 
         /// <inheritdoc/>
