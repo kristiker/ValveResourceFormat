@@ -81,7 +81,7 @@ internal static unsafe partial class SystemMenu
         PreviousWindowProc = SetWindowLongPtr(window, GWLP_WNDPROC, (nint)windowProc);
     }
 
-    /// <summary>Opens the window menu below a point of the window's client area, in framebuffer pixels.</summary>
+    /// <summary>Opens the window menu below a point of the window's client area, in framebuffer pixels. Never call it while a frame builds.</summary>
     public static void Open(nint window, float x, float y)
     {
         if (!OperatingSystem.IsWindows())
@@ -92,7 +92,9 @@ internal static unsafe partial class SystemMenu
         var point = new Point { X = (int)x, Y = (int)y };
         ClientToScreen(window, &point);
 
+        AppHost.BeginSystemLoop(window);
         var picked = TrackPopupMenu(GetSystemMenu(window, false), TPM_RETURNCMD, point.X, point.Y, 0, window, 0);
+        AppHost.EndSystemLoop(window);
 
         if (picked != 0)
         {

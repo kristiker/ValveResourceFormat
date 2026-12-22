@@ -95,16 +95,26 @@ internal static unsafe partial class AppHost
     /// </summary>
     private static nint CallWithSizeMoveFrames(nint window, uint message, nint wParam, nint lParam)
     {
+        BeginSystemLoop(window);
+        var result = CallWindowProc(SdlWindowProc, window, message, wParam, lParam);
+        EndSystemLoop(window);
+        return result;
+    }
+
+    /// <summary>Keeps frames running through a message loop of Windows, such as that of a menu. Never call it while a frame builds.</summary>
+    public static void BeginSystemLoop(nint window)
+    {
         SizeMoveWindow = window;
         SizeMoveDepth++;
         _ = SetTimer(window, SizeMoveTimer, 1, 0);
         PostSizeMoveFrame(window);
+    }
 
-        var result = CallWindowProc(SdlWindowProc, window, message, wParam, lParam);
-
+    /// <summary>Ends what <see cref="BeginSystemLoop"/> began.</summary>
+    public static void EndSystemLoop(nint window)
+    {
         _ = KillTimer(window, SizeMoveTimer);
         SizeMoveDepth--;
-        return result;
     }
 
     private static void PostSizeMoveFrame(nint window)

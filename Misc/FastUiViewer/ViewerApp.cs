@@ -1255,7 +1255,8 @@ internal sealed partial class ViewerApp : UiApp
     {
         if (OperatingSystem.IsWindows())
         {
-            SystemMenu.Open(ui.Window.NativeHandle, logo.X, logo.Bottom);
+            // The menu runs its own message loop, which draws frames
+            AppHost.Post(() => SystemMenu.Open(ui.Window.NativeHandle, logo.X, logo.Bottom));
         }
         else
         {
