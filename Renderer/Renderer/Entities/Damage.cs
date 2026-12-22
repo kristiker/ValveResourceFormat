@@ -21,12 +21,31 @@ public enum DamageType
     Crush,
 }
 
+/// <summary>Which part of a character a hit landed on, the group ids its hitboxes carry.</summary>
+public enum HitGroup
+{
+#pragma warning disable CS1591
+    Generic = 0,
+    Head = 1,
+    Chest = 2,
+    Stomach = 3,
+    LeftArm = 4,
+    RightArm = 5,
+    LeftLeg = 6,
+    RightLeg = 7,
+    Neck = 8,
+#pragma warning restore CS1591
+}
+
 /// <summary>A hit to be dealt to an entity.</summary>
 /// <param name="Amount">Damage before the target's own scaling.</param>
 /// <param name="Type">What kind of damage it is.</param>
 /// <param name="Attacker">Who dealt it, for the outputs it fires.</param>
 /// <param name="Direction">Which way the hit travelled, for the effects a break sprays; zero when unknown.</param>
-public readonly record struct DamageInfo(float Amount, DamageType Type, BaseEntity? Attacker = null, Vector3 Direction = default);
+/// <param name="HitGroup">The body part it landed on, for a target with hitboxes.</param>
+/// <param name="Position">Where it landed, or <see langword="null"/> for damage with no point of impact.</param>
+public readonly record struct DamageInfo(float Amount, DamageType Type, BaseEntity? Attacker = null, Vector3 Direction = default,
+    HitGroup HitGroup = HitGroup.Generic, Vector3? Position = null);
 
 /// <summary>Something that has health and can be hurt.</summary>
 public interface IDamageable

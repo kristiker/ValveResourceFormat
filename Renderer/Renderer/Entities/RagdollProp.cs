@@ -447,6 +447,59 @@ public sealed class RagdollProp : BaseModelEntity, ICarryable
         }
     }
 
+    /// <summary>
+    /// Moves every part to where a pose has its bone, so the doll starts as a character stood rather
+    /// than in the bind pose it spawns in.
+    /// </summary>
+    /// <param name="modelPose">The pose of the same skeleton, in model space.</param>
+    public void SetPose(ReadOnlySpan<Matrix4x4> modelPose)
+    {
+        var modelToWorld = EntityTransformHelper.ToRigidTransformationMatrix(Angles, Origin);
+
+        for (var bone = 0; bone < boneToPart.Length && bone < modelPose.Length; bone++)
+        {
+            var part = boneToPart[bone];
+
+            if (part < 0 || !Matrix4x4.Invert(partToBone[part], out var boneToPartFrame))
+            {
+                continue;
+            }
+
+            var world = boneToPartFrame * modelPose[bone] * modelToWorld;
+            var body = bodies[part];
+
+            body.SetTransform(world.Translation, Quaternion.CreateFromRotationMatrix(world));
+            previousPositions[part] = body.Position;
+        }
+
+        ReanchorParts();
+    }
+
+    // The most speed one impulse may give the part it lands on
+    private const float MaxImpulseSpeed = 250f;
+
+    /// <summary>
+    /// Punches the part nearest a point, the way the shot that killed a character carries into its body.
+    /// </summary>
+    /// <param name="impulse">The impulse, capped so that a light part is not flung off.</param>
+    /// <param name="position">Where it lands.</param>
+    public void ApplyImpulse(Vector3 impulse, Vector3 position)
+    {
+        if (!TryGetConstraintBody(position, out var body))
+        {
+            return;
+        }
+
+        var limit = body.Mass * MaxImpulseSpeed;
+
+        if (impulse.LengthSquared() > limit * limit)
+        {
+            impulse = Vector3.Normalize(impulse) * limit;
+        }
+
+        body.ApplyImpulse(impulse, position, wake: true);
+    }
+
     /// <inheritdoc/>
     protected override bool UpdatesRenderTransformEveryFrame => simulating;
 

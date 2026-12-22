@@ -96,6 +96,10 @@ public sealed partial class PropPhysics : BaseModelEntity, ICarryable, IDamageab
     // Debris - the pieces of something broken - stays out of the player's way
     private ulong collisionCategory = PhysicsSimulation.PropCategory;
 
+    // What the prop passes through for now, on top of what its category does, and when that ends
+    private ulong ignoredCategories;
+    private float ignoreEndTime;
+
     // A piece takes no impact damage: shards with a sliver of health and a glass impact table would
     // shatter the moment they landed, and the whole prop would seem to vanish at the first hit
     private bool isBreakPiece;
@@ -470,6 +474,12 @@ public sealed partial class PropPhysics : BaseModelEntity, ICarryable, IDamageab
             return;
         }
 
+        if (ignoredCategories != 0 && EntitySystem.CurrentTime >= ignoreEndTime)
+        {
+            ignoredCategories = 0;
+            SetCollidesWithPlayer(!IsCarried);
+        }
+
         // A sleeping prop coming to life is an authored event, Source's OnAwakened; the map may
         // have wired an alarm to the can the player knocked over
         var isAwake = body.IsAwake;
@@ -626,6 +636,22 @@ public sealed partial class PropPhysics : BaseModelEntity, ICarryable, IDamageab
     internal static Quaternion ViewRotation(Vector3 viewAngles)
         => EntityTransformHelper.EulerAnglesToQuaternion(new Vector3(viewAngles.X, viewAngles.Y, 0f));
 
+    /// <summary>
+    /// Lets the prop pass through ragdolls and other debris for a moment. A rifle dropped by a dying
+    /// character starts out inside the arms that held it, and would stay wedged in them.
+    /// </summary>
+    /// <param name="duration">How long it passes through, in seconds.</param>
+    public void IgnoreDebris(float duration)
+    {
+        ignoredCategories = PhysicsSimulation.DebrisCategory;
+        ignoreEndTime = EntitySystem.CurrentTime + duration;
+
+        if (HasBody)
+        {
+            SetCollidesWithPlayer(!IsCarried);
+        }
+    }
+
     private void SetCollidesWithPlayer(bool collide)
     {
         // Debris never meets the pushing hull, which collides with props alone
@@ -638,7 +664,7 @@ public sealed partial class PropPhysics : BaseModelEntity, ICarryable, IDamageab
 
         for (var i = 0; i < count; i++)
         {
-            shapes[i].SetFilter(new CollisionFilter(collisionCategory, collidesWith, 0), recomputeContacts: true);
+            shapes[i].SetFilter(new CollisionFilter(collisionCategory, collidesWith & ~ignoredCategories, 0), recomputeContacts: true);
         }
     }
 
