@@ -7,6 +7,12 @@ internal sealed class Dialog
     public const float Padding = 13;
     public const float Gap = 10;
 
+    private const float TitleBarHeight = 36;
+    private const float CloseButtonWidth = 40;
+
+    /// <summary>Not every Linux desktop gives windows a title bar, so dialogs draw their own there.</summary>
+    private static bool HasOwnTitleBar => !OperatingSystem.IsWindows();
+
     private AppHost.ChildWindow? Window;
 
     public bool IsOpen => Window is { IsOpen: true };
@@ -24,16 +30,27 @@ internal sealed class Dialog
             return;
         }
 
-        Window = AppHost.OpenWindow(title, width, height, ui => Build(ui, build), closed);
+        if (HasOwnTitleBar)
+        {
+            height += TitleBarHeight;
+        }
+
+        Window = AppHost.OpenWindow(title, width, height, ui => Build(ui, title, build), closed, borderless: HasOwnTitleBar);
     }
 
     public void Close() => Window?.Close();
 
-    private void Build(Ui ui, Action<Ui> build)
+    private void Build(Ui ui, string title, Action<Ui> build)
     {
         ui.SetFont(Sidebar.SmallFont);
         ui.SetTextColor(Theme.Contrast);
         ui.FocusRingColor = Theme.Accent;
+        ui.CurrentNode.FlowDir(Axis.Y);
+
+        if (HasOwnTitleBar)
+        {
+            BuildTitleBar(ui, title);
+        }
 
         using (ui.Node().Expand().FlowDir(Axis.Y).Padding(Padding).Gap(Gap).Enter())
         {
@@ -43,6 +60,27 @@ internal sealed class Dialog
 
         // A focused text field takes the first Escape to leave the field
         if (ui.Input.Take(UiKey.Escape))
+        {
+            Close();
+        }
+    }
+
+    private void BuildTitleBar(Ui ui, string title)
+    {
+        var bar = ui.Node().ExpandWidth().Height(TitleBarHeight).AlignContentY(0.5f);
+        ui.Window.CanDrag = bar.OnHover() && !ui.HasOverlay;
+
+        using var scope = bar.Enter();
+        ui.Text(title).ExpandWidth().MarginLeft(Padding);
+
+        var close = ui.Node(CloseButtonWidth, TitleBarHeight).Image(Sidebar.Icons.Get("CaptionClose", (int)ui.Px(10)), Theme.Contrast);
+
+        if (close.OnHover())
+        {
+            close.Background(Theme.ControlBoxHighlightClose);
+        }
+
+        if (close.OnClick())
         {
             Close();
         }

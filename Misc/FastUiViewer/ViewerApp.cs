@@ -1161,7 +1161,9 @@ internal sealed partial class ViewerApp : UiApp
     private void BuildTitleBar(Ui ui)
     {
         var bar = ui.Node().ExpandWidth().Height(TitleBarHeight).AlignContentY(0.5f);
-        ui.Window.CanDrag = bar.OnHover();
+
+        // A press that moves the window never reaches the UI, where it has to close an open menu
+        ui.Window.CanDrag = bar.OnHover() && !ui.HasOverlay;
 
         if (bar.OnDoubleClick())
         {

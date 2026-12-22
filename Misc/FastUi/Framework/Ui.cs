@@ -789,6 +789,9 @@ internal sealed class Ui
     private ulong IdSalt;
     private uint Frame;
 
+    // Frame the last overlay was built in
+    private uint LastOverlayFrame;
+
     /// <summary>Number of the frame being built, increasing by one each frame.</summary>
     public uint FrameNumber => Frame;
     private ulong HotKey;
@@ -981,6 +984,9 @@ internal sealed class Ui
     public Node Node(Size width, Size height, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
         => new Node(this, Create(SiteHash(file, line))).Size(width, height);
 
+    /// <summary>Whether an <see cref="Overlay"/> was built this frame or the last.</summary>
+    public bool HasOverlay => Frame - LastOverlayFrame <= 1;
+
     /// <summary>
     /// A node over everything else at a window position in framebuffer pixels, for popups. It is drawn last, unclipped,
     /// and takes the cursor from the nodes under it; its identity still follows the current node.
@@ -993,6 +999,7 @@ internal sealed class Ui
         Current = parent;
         box.Flags |= BoxFlags.Overlay;
         box.Spec.OverlayPosition = position;
+        LastOverlayFrame = Frame;
         return new Node(this, box);
     }
 

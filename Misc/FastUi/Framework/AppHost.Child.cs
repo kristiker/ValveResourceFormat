@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using SDL;
 using static SDL.SDL3;
@@ -15,11 +16,12 @@ internal static unsafe partial class AppHost
     /// <summary>
     /// Opens a native window of <paramref name="width"/> by <paramref name="height"/> logical pixels over the main
     /// one or the open modal one, built by <paramref name="build"/> each frame. A modal window keeps
-    /// input from the others until it closes, when <paramref name="closed"/> runs.
+    /// input from the others until it closes, when <paramref name="closed"/> runs. A <paramref name="borderless"/>
+    /// window builds its own title bar, and moves by the part it sets <see cref="IHostWindow.CanDrag"/> over.
     /// </summary>
-    public static ChildWindow OpenWindow(string title, float width, float height, Action<Ui> build, Action? closed = null, bool modal = true)
+    public static ChildWindow OpenWindow(string title, float width, float height, Action<Ui> build, Action? closed = null, bool modal = true, bool borderless = false)
     {
-        var child = new ChildWindow(title, width, height, build, closed, modal);
+        var child = new ChildWindow(title, width, height, build, closed, modal, borderless);
         Children.Add(child);
 
         // Layout that settles over a second frame needs one more build than the first frame gives
@@ -77,6 +79,21 @@ internal static unsafe partial class AppHost
         return next;
     }
 
+    /// <summary>Tells the system which part of a borderless child window moves it.</summary>
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static SDL_HitTestResult HitTestChild(SDL_Window* window, SDL_Point* point, nint data)
+    {
+        foreach (var child in Children)
+        {
+            if (child.Window == window && child.CanDrag)
+            {
+                return SDL_HitTestResult.SDL_HITTEST_DRAGGABLE;
+            }
+        }
+
+        return SDL_HitTestResult.SDL_HITTEST_NORMAL;
+    }
+
     /// <summary>A native window with its own GL context in the main window's share group, UI and renderer.</summary>
     internal sealed class ChildWindow : IHostWindow
     {
@@ -104,13 +121,13 @@ internal static unsafe partial class AppHost
         /// <summary>When the window asked to be built again, in <see cref="Now"/> time, or infinity.</summary>
         public double TimedFrameAt { get; private set; } = double.PositiveInfinity;
 
-        public ChildWindow(string title, float width, float height, Action<Ui> build, Action? closed, bool modal)
+        public ChildWindow(string title, float width, float height, Action<Ui> build, Action? closed, bool modal, bool borderless)
         {
             Build = build;
             Closed = closed;
             Modal = modal;
             Owner = ModalChild;
-            GlWindow = CreateGlWindow(title, width, height, WindowUnits(MainWindow), 0);
+            GlWindow = CreateGlWindow(title, width, height, WindowUnits(MainWindow), borderless ? SDL_WindowFlags.SDL_WINDOW_BORDERLESS : 0);
 
             // The main window waits for the display refresh, so a child presenting too would halve the frame rate
             SDL_GL_SetSwapInterval(0);
@@ -125,6 +142,11 @@ internal static unsafe partial class AppHost
                 FocusRingColor = AppHost.Ui.FocusRingColor,
             };
             Input = new WindowInput(Ui);
+
+            if (borderless)
+            {
+                SDL_SetWindowHitTest(Window, &HitTestChild, 0);
+            }
 
             SetOwner(Owner);
             CenterOnOwner();
@@ -220,6 +242,7 @@ internal static unsafe partial class AppHost
             Build(Ui);
             CurrentList.Begin(width, height);
             Ui.EndFrame(CurrentList);
+            OutlineWindow(Window, Ui, CurrentList, width, height);
             CurrentList.End();
             Atlas.Flush();
 

@@ -258,13 +258,13 @@ internal static unsafe partial class AppHost
     }
 
     /// <summary>Outlines a borderless window, which only Windows does by itself.</summary>
-    private static void OutlineWindow(DrawList list, int width, int height)
+    private static void OutlineWindow(SDL_Window* window, Ui ui, DrawList list, int width, int height)
     {
         const SDL_WindowFlags FillsScreen = SDL_WindowFlags.SDL_WINDOW_MAXIMIZED | SDL_WindowFlags.SDL_WINDOW_FULLSCREEN;
 
-        if (App.CustomTitleBar && !OperatingSystem.IsWindows() && !HasFlag(MainWindow, FillsScreen))
+        if (!OperatingSystem.IsWindows() && HasFlag(window, SDL_WindowFlags.SDL_WINDOW_BORDERLESS) && !HasFlag(window, FillsScreen))
         {
-            list.Border(0, 0, width, height, App.WindowBorderColor, Ui.Px(1), 0);
+            list.Border(0, 0, width, height, App.WindowBorderColor, ui.Px(1), 0);
         }
     }
 
@@ -841,7 +841,7 @@ internal static unsafe partial class AppHost
         App.Build(Ui);
         CurrentList.Begin(width, height);
         Ui.EndFrame(CurrentList);
-        OutlineWindow(CurrentList, width, height);
+        OutlineWindow(MainWindow, Ui, CurrentList, width, height);
         CurrentList.End();
         Atlas.Flush();
 
