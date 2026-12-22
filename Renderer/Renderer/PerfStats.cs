@@ -352,13 +352,7 @@ public class PerfStats
                 case SceneAggregate aggregate:
                 {
                     var instanceCount = Math.Max(1, aggregate.InstanceTransforms.Count);
-
-                    foreach (var drawCall in aggregate.RenderMesh.DrawCalls)
-                    {
-                        totalDrawCalls++;
-                        totalTriangles += (long)(drawCall.IndexCount / 3) * instanceCount;
-                    }
-
+                    AccumulateDrawCalls(aggregate.RenderMesh, instanceCount);
                     break;
                 }
 
@@ -366,11 +360,7 @@ public class PerfStats
                 {
                     foreach (var mesh in meshCollection.RenderableMeshes)
                     {
-                        foreach (var drawCall in mesh.DrawCalls)
-                        {
-                            totalDrawCalls++;
-                            totalTriangles += drawCall.IndexCount / 3;
-                        }
+                        AccumulateDrawCalls(mesh, instanceCount: 1);
                     }
 
                     break;
@@ -387,6 +377,23 @@ public class PerfStats
                 default:
                     break;
             }
+        }
+    }
+
+    private void AccumulateDrawCalls(RenderableMesh mesh, int instanceCount)
+    {
+        AccumulateDrawCalls(mesh.DrawCallsOpaque, instanceCount);
+        AccumulateDrawCalls(mesh.DrawCallsOverlay, instanceCount);
+        AccumulateDrawCalls(mesh.DrawCallsBlended, instanceCount);
+    }
+
+    private void AccumulateDrawCalls(List<DrawCall> drawCalls, int instanceCount)
+    {
+        totalDrawCalls += drawCalls.Count;
+
+        foreach (var drawCall in drawCalls)
+        {
+            totalTriangles += (long)(drawCall.IndexCount / 3) * instanceCount;
         }
     }
 
