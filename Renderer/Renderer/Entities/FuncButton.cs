@@ -9,7 +9,7 @@ namespace ValveResourceFormat.Renderer.Entities;
 /// effect. Only its sound plays.
 /// </summary>
 /// <seealso href="https://s2v.app/SchemaExplorer/cs2/server/CBaseButton">CBaseButton</seealso>
-public partial class FuncButton : BaseToggle
+public partial class FuncButton : BaseToggle, IDamageable
 {
     /// <summary>What a <c>func_button</c>'s <c>spawnflags</c> mean.</summary>
     [Flags]
@@ -281,11 +281,12 @@ public partial class FuncButton : BaseToggle
 
     /// <summary>
     /// Reports damage dealt to the button, which presses it when it has <see cref="SpawnFlag.DamageActivates"/>.
-    /// Nothing deals damage yet, so this waits for whatever does.
+    /// The attacker becomes the activator of the press.
     /// </summary>
-    /// <param name="attacker">Who dealt the damage, who becomes the activator of the press.</param>
-    public void TakeDamage(BaseEntity? attacker)
+    public void TakeDamage(in DamageInfo info)
     {
+        var attacker = info.Attacker;
+
         // Reports the previous activator, not the attacker
         EntitySystem.TriggerOutput(this, "OnDamaged", activator);
 
