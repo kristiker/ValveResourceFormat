@@ -125,6 +125,16 @@ s&box
   Copyright (c) 2025 Facepunch Studios Ltd
   https://github.com/Facepunch/sbox-public
 
+SDL (FastUiViewer only)
+  License: Zlib
+  Copyright (C) 1997-2026 Sam Lantinga
+  https://www.libsdl.org/
+
+SDL3-CS (FastUiViewer only)
+  License: MIT
+  Copyright (c) 2024 ppy Pty Ltd
+  https://github.com/ppy/SDL3-CS
+
 SharpGLTF
   License: MIT
   Copyright (c) 2019 Vicente Penades

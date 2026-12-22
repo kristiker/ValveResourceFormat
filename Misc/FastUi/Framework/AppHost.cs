@@ -257,6 +257,17 @@ internal static unsafe partial class AppHost
         SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1"u8);
     }
 
+    /// <summary>Outlines a borderless window, which only Windows does by itself.</summary>
+    private static void OutlineWindow(DrawList list, int width, int height)
+    {
+        const SDL_WindowFlags FillsScreen = SDL_WindowFlags.SDL_WINDOW_MAXIMIZED | SDL_WindowFlags.SDL_WINDOW_FULLSCREEN;
+
+        if (App.CustomTitleBar && !OperatingSystem.IsWindows() && !HasFlag(MainWindow, FillsScreen))
+        {
+            list.Border(0, 0, width, height, App.WindowBorderColor, Ui.Px(1), 0);
+        }
+    }
+
     private static bool HasFlag(SDL_Window* window, SDL_WindowFlags flag) => (SDL_GetWindowFlags(window) & flag) != 0;
 
     /// <summary>Whether the title bar area of a saved window position is on a connected monitor, so it can be dragged.</summary>
@@ -830,6 +841,7 @@ internal static unsafe partial class AppHost
         App.Build(Ui);
         CurrentList.Begin(width, height);
         Ui.EndFrame(CurrentList);
+        OutlineWindow(CurrentList, width, height);
         CurrentList.End();
         Atlas.Flush();
 

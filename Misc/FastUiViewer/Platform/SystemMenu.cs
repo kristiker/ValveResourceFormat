@@ -12,6 +12,9 @@ internal static unsafe partial class SystemMenu
     public const int Settings = 0x1010;
     public const int About = 0x1020;
 
+    /// <summary>System command of Alt pressed with another key.</summary>
+    private const int KeyMenu = 0xF100;
+
     private const uint WM_SYSCOMMAND = 0x0112;
     private const uint MF_STRING = 0x0000;
     private const uint MF_SEPARATOR = 0x0800;
@@ -108,6 +111,13 @@ internal static unsafe partial class SystemMenu
             if (command is Website or Settings or About)
             {
                 Command?.Invoke(command);
+                return 0;
+            }
+
+            // SDL blocks every menu key, so Alt+Space opens the menu here
+            if (command == KeyMenu && lParam == ' ')
+            {
+                Open(window, 0, 0);
                 return 0;
             }
         }
