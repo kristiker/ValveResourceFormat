@@ -1,83 +1,38 @@
+using System.IO.Pipes;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using ValveResourceFormat.IO;
 
 namespace FastUi;
 
 /// <summary>
-/// Source 2 Viewer's single instance: a second launch with files hands them to the running app through a hidden
-/// message-only window, and exits.
+/// Source 2 Viewer's single instance: a second launch with files hands them to the running app through a named pipe of
+/// the user, and exits.
 /// </summary>
-internal static unsafe partial class Ipc
+internal static partial class Ipc
 {
-    private const string WindowTitle = "FastUiViewer_IPC";
-    private const string ClassName = "FastUiViewer_IPC_Window";
-    private const uint WM_COPYDATA = 0x004A;
-    private const uint SMTO_ABORTIFHUNG = 0x0002;
+    /// <summary>Name of the pipe on Windows, or the path of a socket elsewhere, both of the current user.</summary>
+    private static readonly string PipeName = CreatePipeName();
 
-    // Parent of message-only windows
-    private static readonly nint HWND_MESSAGE = -3;
+    /// <summary>Reply of the running app once it took the files.</summary>
+    private const byte Accepted = 1;
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct CopyDataStruct
+    /// <summary>Milliseconds a launch waits for a running app that is busy with another launch.</summary>
+    private const int BusyTimeout = 500;
+
+    private static string CreatePipeName()
     {
-        public nint Data;
-        public uint Size;
-        public nint Pointer;
+        var name = "FastUiViewer_" + Environment.UserName;
+
+        if (OperatingSystem.IsWindows())
+        {
+            return name;
+        }
+
+        return Path.Combine(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") ?? Path.GetTempPath(), name);
     }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct WindowClass
-    {
-        public uint Size;
-        public uint Style;
-        public delegate* unmanaged<nint, uint, nint, nint, nint> WindowProc;
-        public int ClassExtra;
-        public int WindowExtra;
-        public nint Instance;
-        public nint Icon;
-        public nint Cursor;
-        public nint Background;
-        public char* MenuName;
-        public char* ClassName;
-        public nint SmallIcon;
-    }
-
-    [LibraryImport("user32.dll", EntryPoint = "FindWindowExW", StringMarshalling = StringMarshalling.Utf16)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint FindWindowEx(nint parent, nint childAfter, string? className, string windowName);
-
-    [LibraryImport("user32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint GetWindowThreadProcessId(nint window, out uint processId);
-
-    [LibraryImport("user32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool AllowSetForegroundWindow(uint processId);
-
-    [LibraryImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint SendMessageTimeout(nint window, uint message, nint wParam, nint lParam, uint flags, uint timeout, out nint result);
-
-    [LibraryImport("user32.dll", EntryPoint = "RegisterClassExW")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial ushort RegisterClassEx(WindowClass* windowClass);
-
-    [LibraryImport("user32.dll", EntryPoint = "CreateWindowExW", StringMarshalling = StringMarshalling.Utf16)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint CreateWindowEx(uint exStyle, string className, string windowName, uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint param);
-
-    [LibraryImport("user32.dll", EntryPoint = "DefWindowProcW")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint DefWindowProc(nint window, uint message, nint wParam, nint lParam);
-
-    [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW", StringMarshalling = StringMarshalling.Utf16)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint GetModuleHandle(string? moduleName);
-
-    // Called on the UI thread while the sending process waits, so it only queues the files
-    private static Action<string[]>? Received;
 
     /// <summary>Whether the arguments only name files to open, which a running app can take over.</summary>
     public static bool AreForwardable(string[] args)
@@ -101,21 +56,6 @@ internal static unsafe partial class Ipc
     /// <summary>Sends the files to a running app; false when none runs or it did not answer.</summary>
     public static bool TryForwardToExistingInstance(string[] args)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return false;
-        }
-
-        var window = FindWindowEx(HWND_MESSAGE, 0, null, WindowTitle);
-
-        if (window == 0 || GetWindowThreadProcessId(window, out var processId) == 0)
-        {
-            return false;
-        }
-
-        // Windows only lets the running app take the foreground when this process allows it
-        AllowSetForegroundWindow(processId);
-
         // The working folder of the running app may differ, so files are sent as full paths
         var paths = new string[args.Length];
 
@@ -124,62 +64,113 @@ internal static unsafe partial class Ipc
             paths[i] = !VpkLink.IsVpkLink(args[i]) && File.Exists(args[i]) ? Path.GetFullPath(args[i]) : args[i];
         }
 
-        var bytes = Encoding.UTF8.GetBytes(string.Join('\0', paths));
-
-        fixed (byte* pointer = bytes)
+        try
         {
-            var data = new CopyDataStruct { Size = (uint)bytes.Length, Pointer = (nint)pointer };
-            return SendMessageTimeout(window, WM_COPYDATA, 0, (nint)(&data), SMTO_ABORTIFHUNG, 1000, out _) != 0;
+            using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
+            Connect(pipe);
+
+            if (OperatingSystem.IsWindows())
+            {
+                // Windows only lets the running app take the foreground when this process allows it
+                const uint AnyProcess = uint.MaxValue;
+                AllowSetForegroundWindow(AnyProcess);
+            }
+
+            using var writer = new BinaryWriter(pipe, Encoding.UTF8);
+            writer.Write(string.Join('\0', paths));
+            writer.Flush();
+            return pipe.ReadByte() == Accepted;
+        }
+        catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 
-    /// <summary>Creates the window that receives files from later launches, on the thread that pumps window messages.</summary>
+    /// <summary>Connects at once, or after a wait when the running app is busy, throwing when none runs.</summary>
+    private static void Connect(NamedPipeClientStream pipe)
+    {
+        try
+        {
+            pipe.Connect(0);
+        }
+        catch (TimeoutException) when (OperatingSystem.IsWindows() && Directory.GetFiles(@"\\.\pipe\", PipeName).Length > 0)
+        {
+            pipe.Connect(BusyTimeout);
+        }
+    }
+
+    /// <summary>Whether another window listens. Only asked off Windows, where a second listener would take over the socket.</summary>
+    private static bool IsTaken()
+    {
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
+            pipe.Connect(0);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Takes files from later launches, handing them to <paramref name="received"/> on another thread.</summary>
     public static void Listen(Action<string[]> received)
     {
-        if (!OperatingSystem.IsWindows())
+        var thread = new Thread(() =>
         {
-            return;
-        }
-
-        Received = received;
-        var instance = GetModuleHandle(null);
-
-        fixed (char* className = ClassName)
-        {
-            var windowClass = new WindowClass
-            {
-                Size = (uint)sizeof(WindowClass),
-                WindowProc = &WindowProc,
-                Instance = instance,
-                ClassName = className,
-            };
-
-            if (RegisterClassEx(&windowClass) == 0)
+            if (!OperatingSystem.IsWindows() && IsTaken())
             {
                 return;
             }
-        }
 
-        CreateWindowEx(0, ClassName, WindowTitle, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, instance, 0);
+            try
+            {
+                using var pipe = new NamedPipeServerStream(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly);
+
+                while (true)
+                {
+                    pipe.WaitForConnection();
+                    Receive(pipe, received);
+                    pipe.Disconnect();
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or SocketException)
+            {
+                // Another window already listens, so later launches go to that one
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "Ipc",
+        };
+        thread.Start();
     }
 
-    [UnmanagedCallersOnly]
-    private static nint WindowProc(nint window, uint message, nint wParam, nint lParam)
+    private static void Receive(NamedPipeServerStream pipe, Action<string[]> received)
     {
-        if (message != WM_COPYDATA)
+        try
         {
-            return DefWindowProc(window, message, wParam, lParam);
+            using var reader = new BinaryReader(pipe, Encoding.UTF8, leaveOpen: true);
+            var paths = reader.ReadString().Split('\0', StringSplitOptions.RemoveEmptyEntries);
+
+            if (paths.Length > 0)
+            {
+                received(paths);
+            }
+
+            pipe.WriteByte(Accepted);
+            pipe.Flush();
         }
-
-        var data = (CopyDataStruct*)lParam;
-        var text = Marshal.PtrToStringUTF8(data->Pointer, (int)data->Size);
-        var args = text.Split('\0', StringSplitOptions.RemoveEmptyEntries);
-
-        if (args.Length > 0)
+        catch (IOException)
         {
-            Received?.Invoke(args);
+            // The launch went away before it sent everything
         }
-
-        return 1;
     }
+
+    [LibraryImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AllowSetForegroundWindow(uint processId);
 }
