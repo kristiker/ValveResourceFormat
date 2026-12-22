@@ -885,26 +885,44 @@ internal sealed partial class ViewerApp : UiApp
     /// <summary>Installs or registers the app, then restarts into the installed copy or reports the registration.</summary>
     private void InstallApp()
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            Task.Run(() =>
+            {
+                try
+                {
+                    DesktopEntry.Install(AppId);
+                    AppHost.Post(ReportRegistered);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    AppHost.Post(() => ReportInstallFailed(e));
+                }
+            });
+            return;
+        }
+
         try
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                DesktopEntry.Install(AppId);
-            }
-            else if (AppInstaller.Install())
+            if (AppInstaller.Install())
             {
                 Process.Start(new ProcessStartInfo(AppInstaller.InstallPath) { UseShellExecute = false })?.Dispose();
                 Ui!.Window.Close();
                 return;
             }
 
-            MessageDialog.Info("Registered .vpk file association as well as \"vpk:\" protocol link handling.", "File association registered");
+            ReportRegistered();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            MessageDialog.Error("Install failed: " + e.Message, "Install app");
+            ReportInstallFailed(e);
         }
     }
+
+    private static void ReportRegistered()
+        => MessageDialog.Info("Registered .vpk file association as well as \"vpk:\" protocol link handling.", "File association registered");
+
+    private static void ReportInstallFailed(Exception error) => MessageDialog.Error("Install failed: " + error.Message, "Install app");
 
 #if DEBUG
     /// <summary>Compiles every renderer shader on a render thread of its own, logging to the console.</summary>

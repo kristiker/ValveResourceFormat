@@ -12,7 +12,8 @@ internal static class Shell
     {
         if (!SDL3.SDL_OpenURL(url))
         {
-            Log.Error(nameof(Shell), $"Failed to open {url}: {SDL3.SDL_GetError()}");
+            var hint = OperatingSystem.IsLinux() ? " (it needs xdg-utils)" : string.Empty;
+            Log.Error(nameof(Shell), $"Failed to open {url}{hint}: {SDL3.SDL_GetError()}");
         }
     }
 

@@ -71,7 +71,8 @@ internal sealed unsafe class AudioOutput : IDisposable
             // SDL wants subsystems started one at a time, and nothing else starts one this late
             if (!Initialized && !SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO))
             {
-                throw new IOException($"Failed to start audio: {SDL_GetError()}");
+                var hint = OperatingSystem.IsLinux() ? " (it needs PipeWire, PulseAudio or ALSA)" : string.Empty;
+                throw new IOException($"Failed to start audio{hint}: {SDL_GetError()}");
             }
 
             Initialized = true;

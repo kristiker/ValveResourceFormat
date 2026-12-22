@@ -13,8 +13,9 @@ internal static class DesktopEntry
     private const string MimeType = "application/x-valve-pak";
 
     /// <summary>Folder of the user's desktop entries, icons and file types.</summary>
-    private static string DataFolder => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    private static string DataFolder => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
 
+    /// <summary>Writes the files and has the desktop read them, which takes too long for the UI thread.</summary>
     public static void Install(string appId)
     {
         var entryName = appId + ".desktop";

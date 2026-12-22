@@ -67,7 +67,8 @@ internal static unsafe class FileDialog
 
                 if (paths == null)
                 {
-                    MessageDialog.Error($"The system could not show a file dialog.\n{error}", "File dialog");
+                    var hint = OperatingSystem.IsLinux() ? " It needs xdg-desktop-portal or zenity." : string.Empty;
+                    MessageDialog.Error($"The system could not show a file dialog.{hint}\n\n{error}", "File dialog");
                 }
 
                 cancelled?.Invoke();

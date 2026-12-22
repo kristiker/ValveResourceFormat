@@ -13,8 +13,8 @@ internal static class AppSettings
 {
     private const int MaxRecentFiles = 20;
 
-    /// <summary>Folder of the settings file, which an installed copy of the app shares.</summary>
-    public static string Folder { get; } = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FastUiViewer");
+    /// <summary>Folder of the settings file, which an installed copy of the app shares. Its parent may not exist yet on Linux.</summary>
+    public static string Folder { get; } = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify), "FastUiViewer");
 
 #if DEBUG
     // Test runs point this at a copy, so they never change the settings of the installed app
