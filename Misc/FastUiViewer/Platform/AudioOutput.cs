@@ -122,7 +122,13 @@ internal sealed unsafe class AudioOutput : IDisposable
     private static void SamplesNeeded(nint userdata, SDL_AudioStream* stream, int additionalBytes, int totalBytes)
     {
         var output = (AudioOutput)GCHandle.FromIntPtr(userdata).Target!;
-        Volatile.Write(ref output.PulledAt, Stopwatch.GetTimestamp());
+
+        // Silence taken from an empty queue is not a chunk being heard
+        if (SDL_GetAudioStreamQueued(stream) > 0)
+        {
+            Volatile.Write(ref output.PulledAt, Stopwatch.GetTimestamp());
+        }
+
         output.Pulled.Set();
     }
 }

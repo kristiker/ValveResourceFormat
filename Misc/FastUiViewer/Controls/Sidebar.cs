@@ -385,6 +385,8 @@ internal static class Sidebar
     /// </summary>
     private static bool HandleDropdownKeys(Ui ui, ReadOnlySpan<string> options, ReadOnlySpan<bool> headers, ref int selected, ref bool open)
     {
+        ui.AcceptText();
+
         var input = ui.Input;
         var count = options.Length;
         var index = selected;

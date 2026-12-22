@@ -611,14 +611,9 @@ internal sealed class SoundView : IResourceViewer
                 case UiKey.End:
                     Seek(1);
                     break;
-            }
-        }
-
-        foreach (var character in ui.Input.Typed)
-        {
-            if (character is 'l' or 'L')
-            {
-                ToggleLooping();
+                case UiKey.L:
+                    ToggleLooping();
+                    break;
             }
         }
     }
