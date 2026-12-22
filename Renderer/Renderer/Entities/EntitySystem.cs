@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using Box3D;
 using Microsoft.Extensions.Logging;
@@ -417,6 +418,19 @@ public sealed class EntitySystem
         World.Spawn();
         Add(World);
     }
+
+    private readonly Dictionary<string, EntityCreator> registeredCreators = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Adds an entity class of the application to this world, or replaces the renderer's own of that classname.
+    /// Register before the map that uses it loads.
+    /// </summary>
+    /// <param name="classname">The classname in the keyvalues.</param>
+    /// <param name="creator">Constructs the entity.</param>
+    public void RegisterEntity(string classname, EntityCreator creator) => registeredCreators[classname] = creator;
+
+    internal bool TryGetRegisteredCreator(string classname, [NotNullWhen(true)] out EntityCreator? creator)
+        => registeredCreators.TryGetValue(classname, out creator);
 
     /// <summary>Adds an entity built in code rather than from map keyvalues.</summary>
     public void AddEntity(BaseEntity entity) => Add(entity);

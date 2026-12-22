@@ -25,6 +25,13 @@ namespace ValveResourceFormat.ResourceTypes
             /// Gets the entity connections (outputs that fire inputs on other entities, part of the entity I/O system).
             /// </summary>
             public List<Connection>? Connections { get; internal set; }
+
+            /// <summary>
+            /// Adds a connection to an entity built in code.
+            /// </summary>
+            /// <param name="connection">The connection, with this entity as its source.</param>
+            public void AddConnection(Connection connection) => (Connections ??= []).Add(connection);
+
             /// <summary>
             /// Gets the parent entity lump that contains this entity.
             /// </summary>
