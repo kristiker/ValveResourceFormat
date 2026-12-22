@@ -58,7 +58,7 @@ internal sealed unsafe class Font
     public float Ascender { get; }
     public float LineHeight { get; }
 
-    public Font(string path, int pixelSize, GlyphAtlas atlas)
+    public Font(FontFile file, int pixelSize, GlyphAtlas atlas)
     {
         Atlas = atlas;
         PixelSize = pixelSize;
@@ -70,12 +70,12 @@ internal sealed unsafe class Font
             Library = library;
         }
 
-        var pathBytes = Encoding.UTF8.GetBytes(path + '\0');
+        var pathBytes = Encoding.UTF8.GetBytes(file.Path + '\0');
         FT_FaceRec_* face;
 
         fixed (byte* pathPointer = pathBytes)
         {
-            Check(FT_New_Face(Library, pathPointer, 0, &face));
+            Check(FT_New_Face(Library, pathPointer, file.Face, &face));
         }
 
         Face = face;
@@ -263,40 +263,4 @@ internal sealed unsafe class Font
             throw new InvalidOperationException($"FreeType error {error}");
         }
     }
-
-    /// <summary>Finds a monospace font installed on this system, for code and hex.</summary>
-    public static string FindMonospaceFont()
-    {
-        string[] candidates = OperatingSystem.IsWindows()
-            ? [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "consola.ttf")]
-            : [
-                "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-                "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
-                "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
-                "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-                "/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
-            ];
-
-        return FirstExisting(candidates) ?? FindSystemFont();
-    }
-
-    /// <summary>Finds a UI font installed on this system.</summary>
-    public static string FindSystemFont()
-    {
-        string[] candidates = OperatingSystem.IsWindows()
-            ? [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf")]
-            : [
-                "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-                "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-                "/usr/share/fonts/google-noto/NotoSans-Regular.ttf",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                "/usr/share/fonts/TTF/DejaVuSans.ttf",
-                "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
-                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-            ];
-
-        return FirstExisting(candidates) ?? throw new FileNotFoundException("No UI font found, tried: " + string.Join(", ", candidates));
-    }
-
-    private static string? FirstExisting(string[] candidates) => Array.Find(candidates, File.Exists);
 }

@@ -115,7 +115,7 @@ internal sealed class CodeView
     public static void SetFontSize(int pointSize, float scale, GlyphAtlas atlas)
     {
         var pixels = (int)MathF.Round(pointSize * 96f / 72f * scale);
-        Font = new Font(FastUi.Font.FindMonospaceFont(), pixels, atlas);
+        Font = new Font(SystemFonts.Find(FontStyle.Monospace), pixels, atlas);
     }
 
     private readonly ILineSource Lines;

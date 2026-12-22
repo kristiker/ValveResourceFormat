@@ -8,9 +8,9 @@ internal sealed class GraphFonts(GlyphAtlas atlas)
 {
     public const int MinPixelSize = 4;
 
-    private readonly Face Regular = new(atlas, "segoeui.ttf");
-    private readonly Face Semibold = new(atlas, "seguisb.ttf");
-    private readonly Face Italic = new(atlas, "segoeuii.ttf");
+    private readonly Face Regular = new(atlas, FontStyle.Regular);
+    private readonly Face Semibold = new(atlas, FontStyle.Semibold);
+    private readonly Face Italic = new(atlas, FontStyle.Italic);
 
     /// <summary>Font of a node's title, 13.5 units tall.</summary>
     public Font? Title(float zoom) => Semibold.Get(13.5f * zoom);
@@ -24,10 +24,10 @@ internal sealed class GraphFonts(GlyphAtlas atlas)
     /// <summary>Font of a row carrying a message rather than data.</summary>
     public Font? Message(float zoom) => Italic.Get(12f * zoom);
 
-    private sealed class Face(GlyphAtlas atlas, string windowsFile)
+    private sealed class Face(GlyphAtlas atlas, FontStyle style)
     {
         private readonly Dictionary<int, Font> Sizes = [];
-        private string? Path;
+        private FontFile? File;
 
         public Font? Get(float pixelSize)
         {
@@ -41,27 +41,12 @@ internal sealed class GraphFonts(GlyphAtlas atlas)
 
             if (!Sizes.TryGetValue(size, out var font))
             {
-                Path ??= FindPath(windowsFile);
-                font = new Font(Path, size, atlas);
+                File ??= SystemFonts.Find(style);
+                font = new Font(File.Value, size, atlas);
                 Sizes.Add(size, font);
             }
 
             return font;
-        }
-
-        private static string FindPath(string windowsFile)
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                var path = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), windowsFile);
-
-                if (File.Exists(path))
-                {
-                    return path;
-                }
-            }
-
-            return Font.FindSystemFont();
         }
     }
 }
