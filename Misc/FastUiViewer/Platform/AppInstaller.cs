@@ -5,7 +5,7 @@ using Microsoft.Win32;
 namespace FastUi;
 
 /// <summary>
-/// Installs the app for the current user, as Source 2 Viewer's installer does: copies it next to the settings, adds a
+/// Installs the app for the current user, as Source 2 Viewer's installer does: copies it and its libraries next to the settings, adds a
 /// Start menu shortcut, the .vpk file association, the vpk: link handler and an uninstall entry, and removes them again.
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -34,7 +34,7 @@ internal static partial class AppInstaller
 
     private static string ShortcutPath => Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "FastUiViewer.lnk");
 
-    // A native AOT build is one executable, while a debug build runs from its managed assembly next to it
+    // A native AOT build has only native libraries next to it, while a debug build runs from its managed assembly next to it
     private static bool IsSingleFile => !File.Exists(Path.ChangeExtension(Environment.ProcessPath, ".dll"));
 
     [LibraryImport("ole32.dll")]
@@ -68,6 +68,11 @@ internal static partial class AppInstaller
 
         Directory.CreateDirectory(AppSettings.Folder);
         File.Copy(exePath, InstallPath, overwrite: true);
+
+        foreach (var library in Directory.GetFiles(AppContext.BaseDirectory, "*.dll"))
+        {
+            File.Copy(library, Path.Join(AppSettings.Folder, Path.GetFileName(library)), overwrite: true);
+        }
 
         CreateShortcut();
         Register(InstallPath);

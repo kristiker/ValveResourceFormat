@@ -307,6 +307,14 @@ internal static unsafe partial class AppHost
 
         public void Activate() => SDL_RaiseWindow(Window);
 
+        public void SetIcon(byte[] pixels, int size)
+        {
+        }
+
+        public void SetProgress(float? progress)
+        {
+        }
+
         public void BeginMove()
         {
         }

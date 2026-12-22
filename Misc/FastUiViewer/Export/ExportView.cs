@@ -31,6 +31,9 @@ internal sealed class ExportView(FolderExport export) : IDisposable
     /// <summary>Not exporting right now, for screenshots to wait on.</summary>
     public bool IsReady => !export.Started || export.Finished;
 
+    /// <summary>Processed share of the files, from 0 to 1.</summary>
+    public float Progress => export.Total == 0 ? 1 : (float)export.Processed / export.Total;
+
     /// <summary>Asks for the output types when decompiling, or goes straight to the folder.</summary>
     public void Start()
     {
@@ -110,11 +113,9 @@ internal sealed class ExportView(FolderExport export) : IDisposable
             ProgressText = string.Create(CultureInfo.InvariantCulture, $"{processed} / {export.Total}: {export.Current}");
         }
 
-        var fraction = export.Total == 0 ? 1f : (float)processed / export.Total;
-
         using (ui.Node().ExpandWidth().Height(30).MarginTop(4).Background(Theme.AppSoft, 3).Border(Theme.Border, 1, 3).Enter())
         {
-            ui.Node(Size.Percent(fraction * 100), Size.Expand()).Background(Theme.Accent, 3);
+            ui.Node(Size.Percent(Progress * 100), Size.Expand()).Background(Theme.Accent, 3);
         }
 
         using (ui.Node().ExpandWidth().Height(24).AlignContentY(0.5f).Clip().Enter())

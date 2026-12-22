@@ -37,6 +37,12 @@ internal interface IHostWindow
     /// </summary>
     GlWindow CreateSharedContext();
 
+    /// <summary>Sets the icon from square premultiplied RGBA pixels, where the desktop shows one.</summary>
+    void SetIcon(byte[] pixels, int size);
+
+    /// <summary>Shows progress from 0 to 1 on the taskbar button, or none for null.</summary>
+    void SetProgress(float? progress);
+
     /// <summary>The SDL_Window, as the owner of file dialogs.</summary>
     nint Handle { get; }
 

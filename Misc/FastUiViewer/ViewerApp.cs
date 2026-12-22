@@ -261,6 +261,9 @@ internal sealed partial class ViewerApp : UiApp
 
     /// <summary>Whether the setup that needs the window ran, on the first build.</summary>
     private bool WindowAttached;
+
+    /// <summary>Export progress shown on the taskbar button, or null for none.</summary>
+    private float? ShownProgress;
     private readonly List<RenderThread> RenderThreads = [];
 
     /// <summary>Render thread set up ahead of time, so opening a renderer tab skips context and renderer setup.</summary>
@@ -385,7 +388,7 @@ internal sealed partial class ViewerApp : UiApp
         Font = font;
         ui.WindowMinimized += () => RenderView.HideUnbuilt(ui, all: true);
         // 9 pt, as Source 2 Viewer's controls panel
-        SmallFont = new Font(Font.FindSystemFont(), (int)MathF.Round(12 * ui.Scale), font.Atlas);
+        SmallFont = new Font(SystemFonts.Find(FontStyle.Regular), (int)MathF.Round(12 * ui.Scale), font.Atlas);
         SmallFont.Prewarm();
         Sidebar.SmallFont = SmallFont;
         Sidebar.BodyFont = font;
@@ -458,6 +461,15 @@ internal sealed partial class ViewerApp : UiApp
         if (!WindowAttached)
         {
             WindowAttached = true;
+
+            // Windows takes the icon from the executable
+            if (!OperatingSystem.IsWindows())
+            {
+                const int IconSize = 128;
+                using var logo = SvgRasterizer.Record(typeof(ViewerApp).Assembly.GetManifestResourceStream("Icons/Logo.svg")!);
+                ui.Window.SetIcon(SvgRasterizer.Rasterize(logo, IconSize), IconSize);
+            }
+
             SystemMenu.Install(ui.Window.NativeHandle, OnSystemMenuCommand);
             ui.Window.SetVerticalSync(AppSettings.VerticalSync);
 
@@ -515,6 +527,7 @@ internal sealed partial class ViewerApp : UiApp
 
         BuildStatusBar(ui);
         DisposeClosedExports();
+        UpdateTaskbarProgress(ui);
 
         BuildMenus(ui);
         HandleShortcuts(ui);
@@ -842,6 +855,18 @@ internal sealed partial class ViewerApp : UiApp
         view.Start();
     }
 
+    /// <summary>Shows how far the running export is on the taskbar button.</summary>
+    private void UpdateTaskbarProgress(Ui ui)
+    {
+        var progress = Exports.Find(static export => !export.IsReady)?.Progress;
+
+        if (progress != ShownProgress)
+        {
+            ShownProgress = progress;
+            ui.Window.SetProgress(progress);
+        }
+    }
+
     /// <summary>Disposes exports whose windows were closed, which cancels the ones still running.</summary>
     private void DisposeClosedExports()
     {
@@ -860,14 +885,13 @@ internal sealed partial class ViewerApp : UiApp
     /// <summary>Installs or registers the app, then restarts into the installed copy or reports the registration.</summary>
     private void InstallApp()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         try
         {
-            if (AppInstaller.Install())
+            if (!OperatingSystem.IsWindows())
+            {
+                DesktopEntry.Install(AppId);
+            }
+            else if (AppInstaller.Install())
             {
                 Process.Start(new ProcessStartInfo(AppInstaller.InstallPath) { UseShellExecute = false })?.Dispose();
                 Ui!.Window.Close();

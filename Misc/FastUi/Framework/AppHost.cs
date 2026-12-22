@@ -131,7 +131,7 @@ internal static unsafe partial class AppHost
         {
             try
             {
-                font = new Font(Font.FindSystemFont(), (int)MathF.Round(BaseFontSize * scale), Atlas);
+                font = new Font(SystemFonts.Find(FontStyle.Regular), (int)MathF.Round(BaseFontSize * scale), Atlas);
                 font.Prewarm();
                 Mark("font ready (worker)");
             }
@@ -960,6 +960,23 @@ internal static unsafe partial class AppHost
             {
                 SDL_MaximizeWindow(MainWindow);
             }
+        }
+
+        public void SetIcon(byte[] pixels, int size)
+        {
+            fixed (byte* pointer = pixels)
+            {
+                // The window keeps a copy
+                var surface = SDL_CreateSurfaceFrom(size, size, SDL_PIXELFORMAT_RGBA32, (nint)pointer, size * 4);
+                SDL_SetWindowIcon(MainWindow, surface);
+                SDL_DestroySurface(surface);
+            }
+        }
+
+        public void SetProgress(float? progress)
+        {
+            SDL_SetWindowProgressState(MainWindow, progress != null ? SDL_ProgressState.SDL_PROGRESS_STATE_NORMAL : SDL_ProgressState.SDL_PROGRESS_STATE_NONE);
+            SDL_SetWindowProgressValue(MainWindow, progress ?? 0);
         }
 
         public void BeginMove() => SystemMovePending = OperatingSystem.IsWindows();
