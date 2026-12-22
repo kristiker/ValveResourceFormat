@@ -369,7 +369,7 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
             return;
         }
 
-        if (input.CtrlPressed(UiKey.C) && OperatingSystem.IsWindows())
+        if (input.CtrlPressed(UiKey.C))
         {
             CopyRequested = true;
             Invalidate();
@@ -385,23 +385,16 @@ internal abstract unsafe partial class RenderView : RenderClient, IResourceViewe
     /// <summary>Puts the frame just rendered on the clipboard. Call on the render thread.</summary>
     private static void CopyToClipboard(Framebuffer buffer)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        var pixels = new byte[buffer.Width * buffer.Height * 4];
+        var width = buffer.Width;
+        var height = buffer.Height;
+        var pixels = new byte[width * height * 3];
         GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, buffer.FboHandle);
-        GL.ReadPixels(0, 0, buffer.Width, buffer.Height, PixelFormat.Bgra, PixelType.UnsignedByte, pixels);
+        GL.PixelStore(PixelStoreParameter.PackAlignment, 1);
+        GL.ReadPixels(0, 0, width, height, PixelFormat.Rgb, PixelType.UnsignedByte, pixels);
+        GL.PixelStore(PixelStoreParameter.PackAlignment, 4);
         GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, 0);
 
-        // Some apps read the alpha of a 32 bit bitmap, so make it opaque
-        for (var i = 3; i < pixels.Length; i += 4)
-        {
-            pixels[i] = 255;
-        }
-
-        ClipboardImage.Set(pixels, buffer.Width, buffer.Height);
+        AppHost.Post(() => Clipboard.SetImage(pixels, width, height));
     }
 
     /// <summary>Marks the view as needing a new frame, after the state <see cref="Render"/> reads changed.</summary>

@@ -1,8 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Extensions.Logging.Abstractions;
+using OpenTK;
 using OpenTK.Graphics.OpenGL;
-using OpenTK.Windowing.GraphicsLibraryFramework;
+using SDL;
 using ValveResourceFormat.IO;
 using ValveResourceFormat.Renderer;
 
@@ -15,7 +16,7 @@ namespace FastUi;
 /// </summary>
 internal sealed unsafe class RenderThread : IDisposable
 {
-    private readonly SharedGlContext GlContext;
+    private readonly GlWindow GlContext;
     private readonly Action WakeUiAction;
     private readonly AutoResetEvent Work = new(false);
     private readonly List<RenderClient> Views = [];
@@ -68,6 +69,11 @@ internal sealed unsafe class RenderThread : IDisposable
     /// <summary>Builds the UI again, for state a view published.</summary>
     public void WakeUi() => WakeUiAction();
 
+    private sealed class BindingsContext : IBindingsContext
+    {
+        public nint GetProcAddress(string procName) => SDL3.SDL_GL_GetProcAddress(procName);
+    }
+
     private void Run()
     {
         GlContext.MakeCurrent();
@@ -78,7 +84,7 @@ internal sealed unsafe class RenderThread : IDisposable
             if (!BindingsLoaded)
             {
                 var bindingsStart = Stopwatch.GetTimestamp();
-                GL.LoadBindings(new GLFWBindingsContext());
+                GL.LoadBindings(new BindingsContext());
                 BindingsLoaded = true;
                 Log("GL bindings loaded", bindingsStart);
             }
@@ -97,7 +103,7 @@ internal sealed unsafe class RenderThread : IDisposable
             RenderUntilViewsClose(context);
         }
 
-        GLFW.MakeContextCurrent(null);
+        GlWindow.Release();
         Finished = true;
         WakeUiAction();
     }

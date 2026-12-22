@@ -56,11 +56,12 @@ internal sealed class ExplorerView
     private readonly PopupMenu FileMenu = new();
     private string? MenuPath;
     private MenuItem[] FileMenuItems = [];
-    private static readonly MenuItem[] BookmarkMenuItems = [new("Remove from bookmarks"), MenuItem.Separator, new("Reveal in File Explorer")];
-    private static readonly MenuItem[] RecentMenuItems = [new("Add to bookmarks"), new("Remove from recent"), MenuItem.Separator, new("Reveal in File Explorer")];
-    private static readonly MenuItem[] RecentBookmarkedMenuItems = [new("Remove from bookmarks"), new("Remove from recent"), MenuItem.Separator, new("Reveal in File Explorer")];
-    private static readonly MenuItem[] GameMenuItems = [new("Add to bookmarks"), MenuItem.Separator, new("Reveal in File Explorer")];
-    private static readonly MenuItem[] GameBookmarkedMenuItems = [new("Remove from bookmarks"), MenuItem.Separator, new("Reveal in File Explorer")];
+    private static readonly string RevealLabel = OperatingSystem.IsWindows() ? "Reveal in File Explorer" : "Reveal in file manager";
+    private static readonly MenuItem[] BookmarkMenuItems = [new("Remove from bookmarks"), MenuItem.Separator, new(RevealLabel)];
+    private static readonly MenuItem[] RecentMenuItems = [new("Add to bookmarks"), new("Remove from recent"), MenuItem.Separator, new(RevealLabel)];
+    private static readonly MenuItem[] RecentBookmarkedMenuItems = [new("Remove from bookmarks"), new("Remove from recent"), MenuItem.Separator, new(RevealLabel)];
+    private static readonly MenuItem[] GameMenuItems = [new("Add to bookmarks"), MenuItem.Separator, new(RevealLabel)];
+    private static readonly MenuItem[] GameBookmarkedMenuItems = [new("Remove from bookmarks"), MenuItem.Separator, new(RevealLabel)];
     private string FilterText = string.Empty;
     private string AppliedFilter = string.Empty;
     private bool RowsDirty = true;
@@ -446,14 +447,14 @@ internal sealed class ExplorerView
                 AppSettings.RemoveRecentFile(path);
                 RefreshRecent();
                 break;
-            case "Reveal in File Explorer":
-                RevealInFileExplorer(path);
+            case var _ when label == RevealLabel:
+                RevealOnDisk(path);
                 break;
         }
     }
 
-    /// <summary>Selects the file on disk in File Explorer, or opens its folder on other systems; a vpk: link reveals its outermost package.</summary>
-    private static void RevealInFileExplorer(string path)
+    /// <summary>Selects the file on disk in the file manager; a vpk: link reveals its outermost package.</summary>
+    private static void RevealOnDisk(string path)
     {
         if (VpkLink.IsVpkLink(path))
         {
@@ -462,24 +463,13 @@ internal sealed class ExplorerView
 
         GameFolderLocator.TryResolveSteamAppPath(path, out path, out _);
 
-        // File Explorer does not select a file named with forward slashes
-        path = Path.GetFullPath(path);
-
-        if (File.Exists(path) && OperatingSystem.IsWindows())
-        {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\""))?.Dispose();
-            return;
-        }
-
-        // Other file managers have no common way to select a file, so open its folder
         if (File.Exists(path))
         {
-            path = Path.GetDirectoryName(path)!;
+            Shell.Reveal(path);
         }
-
-        if (Directory.Exists(path))
+        else if (Directory.Exists(path))
         {
-            AboutView.OpenWithShell(path + Path.DirectorySeparatorChar);
+            Shell.OpenPath(path);
         }
     }
 

@@ -935,12 +935,22 @@ internal sealed class Ui
     /// <summary>Hides the cursor and reports unbounded motion until a frame no longer asks for it.</summary>
     public void CaptureCursor() => WantsCursorCaptured = true;
 
+    /// <summary>Whether the focused control reads typed text.</summary>
+    public bool WantsText { get; private set; }
+
+    /// <summary>Caret of the focused text field in framebuffer pixels, which input methods open their windows at.</summary>
+    public RectI CaretRect { get; private set; }
+
+    /// <summary>Has the system deliver <see cref="InputState.Typed"/> characters after this frame, for a focused control that reads them.</summary>
+    public void AcceptText() => WantsText = true;
+
     public void BeginFrame(int width, int height, float deltaTime)
     {
         Frame++;
         DeltaTime = Math.Min(deltaTime, 0.1f);
         WantsAnotherFrame = false;
         WantsCursorCaptured = false;
+        WantsText = false;
         NextTimedFrame = double.PositiveInfinity;
         BuiltThisFrame.Clear();
         Occurrences.Clear();
@@ -1221,6 +1231,13 @@ internal sealed class Ui
         var lineHeight = font.PixelSize / Scale;
         var lineTop = ((box.Rect.Height / Scale) - lineHeight) / 2;
 
+        if (focused)
+        {
+            AcceptText();
+            var caretLeft = textX + (int)font.Measure(text.AsSpan(0, Caret));
+            CaretRect = new RectI((int)caretLeft, box.Rect.Y, 1, box.Rect.Height);
+        }
+
         if (focused && HasSelection && box.Rect.Height > 0)
         {
             var start = Math.Min(Anchor, Caret);
@@ -1291,14 +1308,14 @@ internal sealed class Ui
                     Caret = text.Length;
                     break;
                 case UiKey.C when ctrl && HasSelection:
-                    Window.SetClipboard(Selected(text));
+                    Clipboard.SetText(Selected(text));
                     break;
                 case UiKey.X when ctrl && HasSelection:
-                    Window.SetClipboard(Selected(text));
+                    Clipboard.SetText(Selected(text));
                     DeleteSelection(ref text);
                     break;
                 case UiKey.V when ctrl:
-                    Insert(ref text, (Window.GetClipboard() ?? string.Empty).ReplaceLineEndings(" "));
+                    Insert(ref text, Clipboard.GetText().ReplaceLineEndings(" "));
                     break;
                 case UiKey.Z when ctrl && Input.Shift:
                 case UiKey.Y when ctrl:

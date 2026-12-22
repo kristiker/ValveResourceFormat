@@ -155,6 +155,9 @@ internal sealed partial class ViewerApp : UiApp
         ("About", "About"),
     ];
 
+    private static readonly MenuItem[] LogoMenuItems = [new("Website"), new("Settings"), new("About")];
+    private static readonly int[] LogoMenuCommands = [SystemMenu.Website, SystemMenu.Settings, SystemMenu.About];
+
     private static readonly MenuItem[] FileMenuItems =
     [
         new("Open", "Ctrl+O"),
@@ -217,6 +220,7 @@ internal sealed partial class ViewerApp : UiApp
     private readonly List<Tab> Tabs = [];
     private readonly PopupMenu FileMenu = new();
     private readonly PopupMenu TabMenu = new();
+    private readonly PopupMenu LogoMenu = new();
     private RectI FileMenuButton;
     private int TabMenuIndex;
     private readonly List<Log.Line> ConsoleLines = [];
@@ -254,6 +258,9 @@ internal sealed partial class ViewerApp : UiApp
     private bool StartInGrid;
     private bool ReportedLoad;
     private Ui? Ui;
+
+    /// <summary>Whether the setup that needs the window ran, on the first build.</summary>
+    private bool WindowAttached;
     private readonly List<RenderThread> RenderThreads = [];
 
     /// <summary>Render thread set up ahead of time, so opening a renderer tab skips context and renderer setup.</summary>
@@ -261,6 +268,9 @@ internal sealed partial class ViewerApp : UiApp
     private Action Wake = null!;
 
     public override string Title => "Source 2 Viewer";
+
+    public override string AppId => "FastUiViewer";
+
     public override uint ClearColor => Theme.App;
 
     public override (int X, int Y, int Width, int Height)? WindowBounds => AppSettings.WindowBounds.Width > 0 ? AppSettings.WindowBounds : null;
@@ -277,6 +287,17 @@ internal sealed partial class ViewerApp : UiApp
         AppSettings.WindowMaximized = maximized;
         AppSettings.Save();
     }
+
+    /// <summary>Follows the system when the theme setting does.</summary>
+    public override void SystemThemeChanged()
+    {
+        if (Theme.WantsLight(AppSettings.Theme) != Theme.IsLight)
+        {
+            Theme.Apply(!Theme.IsLight);
+            Icons.SetLight(Theme.IsLight);
+        }
+    }
+
     public override bool CustomTitleBar => true;
 
     public override uint WindowBorderColor => Theme.Border;
@@ -434,9 +455,9 @@ internal sealed partial class ViewerApp : UiApp
     private void BuildFrame(Ui ui)
     {
         // The window is only attached to the UI after Initialize
-        if (MessageDialog.Owner == 0)
+        if (!WindowAttached)
         {
-            MessageDialog.Owner = ui.Window.NativeHandle;
+            WindowAttached = true;
             SystemMenu.Install(ui.Window.NativeHandle, OnSystemMenuCommand);
             ui.Window.SetVerticalSync(AppSettings.VerticalSync);
 
@@ -509,6 +530,13 @@ internal sealed partial class ViewerApp : UiApp
             HandleFileMenu(ui, fileItem);
         }
 
+        var pickedLogo = LogoMenu.Build(ui, LogoMenuItems);
+
+        if (pickedLogo >= 0)
+        {
+            OnSystemMenuCommand(LogoMenuCommands[pickedLogo]);
+        }
+
         var index = TabMenuIndex;
         var items = TabMenuItemsFor(Tabs[Math.Min(index, Tabs.Count - 1)]);
         var picked = TabMenu.Build(ui, items);
@@ -533,10 +561,10 @@ internal sealed partial class ViewerApp : UiApp
                 CreatePackageEditor(null);
                 break;
             case "Create VPK from folder":
-                FileDialog.PickFolders(ui.Window.NativeHandle, "Choose which folder to pack into a VPK", multiple: false, folders => CreatePackageEditor(folders[0]));
+                FileDialog.PickFolders(ui.Window.Handle, "Choose which folder to pack into a VPK", multiple: false, folders => CreatePackageEditor(folders[0]));
                 break;
             case "Edit VPK":
-                FileDialog.OpenPackage(ui.Window.NativeHandle, path => OpenPackageEditor(path, Tabs.Count));
+                FileDialog.OpenPackage(ui.Window.Handle, path => OpenPackageEditor(path, Tabs.Count));
                 break;
             case "Open welcome screen":
                 ShowWelcome();
@@ -593,10 +621,10 @@ internal sealed partial class ViewerApp : UiApp
                 CloseTabs(1, index);
                 break;
             case "Copy path":
-                ui.Window.SetClipboard(TabPath(tab));
+                Clipboard.SetText(TabPath(tab));
                 break;
             case "Copy URL":
-                ui.Window.SetClipboard(TabUrl(tab));
+                Clipboard.SetText(TabUrl(tab));
                 break;
             case "Export as is":
                 ExportEntry(tab.Owner!, tab.File!.Entry!, false);
@@ -747,7 +775,7 @@ internal sealed partial class ViewerApp : UiApp
 
     private void AskExportPath(PackageTree package, PackageEntry entry, bool decompile)
     {
-        var owner = Ui!.Window.NativeHandle;
+        var owner = Ui!.Window.Handle;
         var name = Exporter.SuggestedName(entry, decompile);
 
         void Export(string path)
@@ -756,9 +784,9 @@ internal sealed partial class ViewerApp : UiApp
             Exporter.Start(package.Package!, package.Path, entry, path, decompile, line => Log.Info(nameof(Exporter), line));
         }
 
-        if (decompile && Exporter.DecompileTypes(entry) is var (filter, extension))
+        if (decompile && Exporter.DecompileTypes(entry) is { } types)
         {
-            FileDialog.Save(owner, name, filter, extension, Export);
+            FileDialog.Save(owner, name, types, Export);
         }
         else
         {
@@ -775,9 +803,9 @@ internal sealed partial class ViewerApp : UiApp
         {
             package.Package!.ReadEntry(entry, out var output, validateCrc: entry.CRC32 > 0);
             File.WriteAllBytes(path, output);
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+            Shell.OpenPath(path);
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or Win32Exception)
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             Log.Error(nameof(ViewerApp), $"Failed to open {entry.GetFullPath()}: {e.Message}");
             SelectedTab = 0;
@@ -807,7 +835,7 @@ internal sealed partial class ViewerApp : UiApp
         var export = new FolderExport(package.Package!, package.Path, entries, decompile, Wake);
         var view = new ExportView(export)
         {
-            Owner = Ui!.Window.NativeHandle,
+            Owner = Ui!.Window.Handle,
         };
 
         Exports.Add(view);
@@ -827,7 +855,7 @@ internal sealed partial class ViewerApp : UiApp
         }
     }
 
-    private void ShowOpenDialog(Ui ui) => FileDialog.Open(ui.Window.NativeHandle, OpenFromDisk);
+    private void ShowOpenDialog(Ui ui) => FileDialog.Open(ui.Window.Handle, OpenFromDisk);
 
     /// <summary>Installs or registers the app, then restarts into the installed copy or reports the registration.</summary>
     private void InstallApp()
@@ -913,7 +941,7 @@ internal sealed partial class ViewerApp : UiApp
     {
         PendingActions.Enqueue(command switch
         {
-            SystemMenu.Website => static () => AboutView.OpenWithShell(AboutView.WebsiteUrl),
+            SystemMenu.Website => static () => Shell.OpenUrl(AboutView.WebsiteUrl),
             SystemMenu.Settings => ShowSettings,
             _ => ShowAbout,
         });
@@ -1091,6 +1119,7 @@ internal sealed partial class ViewerApp : UiApp
     private void BuildTitleBar(Ui ui)
     {
         var bar = ui.Node().ExpandWidth().Height(TitleBarHeight).AlignContentY(0.5f);
+        ui.Window.CanDrag = bar.OnHover();
 
         if (bar.OnDoubleClick())
         {
@@ -1106,7 +1135,7 @@ internal sealed partial class ViewerApp : UiApp
 
         if (logo.OnPress())
         {
-            SystemMenu.Open(ui.Window.NativeHandle, logo.Rect.X, logo.Rect.Y + logo.Rect.Height);
+            OpenLogoMenu(ui, logo.Rect);
         }
 
         for (var i = 0; i < MenuItems.Length; i++)
@@ -1160,7 +1189,7 @@ internal sealed partial class ViewerApp : UiApp
 
         if (CaptionButton(ui, "Discord", 16, Theme.ControlBoxHighlight))
         {
-            AboutView.OpenWithShell(AboutView.DiscordUrl);
+            Shell.OpenUrl(AboutView.DiscordUrl);
         }
 
         if (CaptionButton(ui, "CaptionMinimize", 10, Theme.ControlBoxHighlight))
@@ -1176,6 +1205,19 @@ internal sealed partial class ViewerApp : UiApp
         if (CaptionButton(ui, "CaptionClose", 10, Theme.ControlBoxHighlightClose))
         {
             ui.Window.Close();
+        }
+    }
+
+    /// <summary>Opens the window menu on Windows, and elsewhere a menu with the commands this app adds to it.</summary>
+    private void OpenLogoMenu(Ui ui, RectI logo)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            SystemMenu.Open(ui.Window.NativeHandle, logo.X, logo.Bottom);
+        }
+        else
+        {
+            LogoMenu.Open(new Vector2(logo.X, logo.Bottom + 2));
         }
     }
 
@@ -1754,7 +1796,7 @@ internal sealed partial class ViewerApp : UiApp
             return;
         }
 
-        FileDialog.SavePackage(Ui!.Window.NativeHandle, Path.GetFileName(tree.Path), package.HasChunkFiles, (path, splitIntoChunks) =>
+        FileDialog.SavePackage(Ui!.Window.Handle, Path.GetFileName(tree.Path), package.HasChunkFiles, (path, splitIntoChunks) =>
         {
             var target = Path.GetFullPath(path);
             var error = PackageFileNames.GetPackageFileNameError(target, splitIntoChunks);

@@ -3,15 +3,20 @@ namespace FastUi;
 /// <summary>A modal native window over the app, as Source 2 Viewer opens its forms.</summary>
 internal sealed class Dialog
 {
+    /// <summary>Space around the content and between its parts, in logical pixels.</summary>
+    public const float Padding = 13;
+    public const float Gap = 10;
+
     private AppHost.ChildWindow? Window;
 
     public bool IsOpen => Window is { IsOpen: true };
 
     /// <summary>
     /// Opens the window with a client area of <paramref name="width"/> by <paramref name="height"/> logical pixels,
-    /// built by <paramref name="build"/> each frame, or brings it to the front when it is open.
+    /// built by <paramref name="build"/> each frame, or brings it to the front when it is open. <paramref name="closed"/>
+    /// runs once it closes.
     /// </summary>
-    public void Open(string title, float width, float height, Action<Ui> build)
+    public void Open(string title, float width, float height, Action<Ui> build, Action? closed = null)
     {
         if (IsOpen)
         {
@@ -19,7 +24,7 @@ internal sealed class Dialog
             return;
         }
 
-        Window = AppHost.OpenWindow(title, width, height, ui => Build(ui, build));
+        Window = AppHost.OpenWindow(title, width, height, ui => Build(ui, build), closed);
     }
 
     public void Close() => Window?.Close();
@@ -30,7 +35,7 @@ internal sealed class Dialog
         ui.SetTextColor(Theme.Contrast);
         ui.FocusRingColor = Theme.Accent;
 
-        using (ui.Node().Expand().FlowDir(Axis.Y).Padding(13).Gap(10).Enter())
+        using (ui.Node().Expand().FlowDir(Axis.Y).Padding(Padding).Gap(Gap).Enter())
         {
             ui.DrawBackground(Theme.AppMiddle);
             build(ui);

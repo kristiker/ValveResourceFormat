@@ -8,6 +8,9 @@ internal abstract class UiApp
     /// <summary>Window title.</summary>
     public abstract string Title { get; }
 
+    /// <summary>Name the system knows the app by, which on Linux is that of its .desktop file.</summary>
+    public abstract string AppId { get; }
+
     /// <summary>Background behind everything the UI draws, RGBA8.</summary>
     public virtual uint ClearColor => Rgba.Hex(0x000000);
 
@@ -36,6 +39,11 @@ internal abstract class UiApp
 
     /// <summary>Builds the whole UI for one frame.</summary>
     public abstract void Build(Ui ui);
+
+    /// <summary>Called when the user switched the system between its light and dark theme.</summary>
+    public virtual void SystemThemeChanged()
+    {
+    }
 
     /// <summary>Called when the window is asked to close; returning false keeps it open.</summary>
     public virtual bool CanClose() => true;

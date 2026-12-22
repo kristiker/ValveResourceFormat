@@ -1,3 +1,5 @@
+using SDL;
+
 namespace FastUi;
 
 /// <summary>Dark and light palettes of the Source 2 Viewer GUI.</summary>
@@ -28,24 +30,13 @@ internal static class Theme
 
     static Theme() => Apply(light: false);
 
-    /// <summary>Whether the <see cref="AppSettings.Theme"/> setting picks the light palette, following Windows for 0.</summary>
+    /// <summary>Whether the <see cref="AppSettings.Theme"/> setting picks the light palette, following the system for 0.</summary>
     public static bool WantsLight(int setting) => setting switch
     {
         1 => true,
         2 => false,
-        _ => SystemUsesLightTheme(),
+        _ => SDL3.SDL_GetSystemTheme() == SDL_SystemTheme.SDL_SYSTEM_THEME_LIGHT,
     };
-
-    private static bool SystemUsesLightTheme()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return false;
-        }
-
-        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-        return key?.GetValue("AppsUseLightTheme") is int light && light != 0;
-    }
 
     public static void Apply(bool light)
     {

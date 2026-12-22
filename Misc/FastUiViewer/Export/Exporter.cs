@@ -41,7 +41,7 @@ internal static class Exporter
     }
 
     /// <summary>Save dialog file types for decompiling a resource, or null when its type is not known.</summary>
-    public static (string Filter, string Extension)? DecompileTypes(PackageEntry entry)
+    public static FileType[]? DecompileTypes(PackageEntry entry)
     {
         var resourceType = ResourceTypeExtensions.DetermineByFileExtension("." + entry.TypeName);
 
@@ -51,14 +51,14 @@ internal static class Exporter
         }
 
         var extension = FileExtract.GetExtension(resourceType);
-        var filter = $"{extension} file\0*.{extension}\0";
+        var type = new FileType($"{extension} file", extension);
 
         if (GltfModelExporter.CanExport(resourceType))
         {
-            filter += "glTF\0*.gltf\0glTF Binary\0*.glb\0";
+            return [type, new("glTF", "gltf"), new("glTF Binary", "glb")];
         }
 
-        return (filter + "\0", extension);
+        return [type];
     }
 
     private static void Run(Package package, string packagePath, PackageEntry entry, string outPath, bool decompile, Action<string> log)

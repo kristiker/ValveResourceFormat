@@ -24,7 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="OpenTK.Windowing.GraphicsLibraryFramework" Version="4.9.4" />
+    <PackageReference Include="ppy.SDL3-CS" Version="2026.1217.0" />
     <PackageReference Include="FreeTypeSharp" Version="3.1.0" />
     <ProjectReference Include="../../ValveResourceFormat/ValveResourceFormat.csproj" />
     <ProjectReference Include="../../Renderer/Renderer.csproj" />

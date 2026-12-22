@@ -14,8 +14,8 @@ namespace FastUi;
 /// <summary>Source 2 Viewer's Save to disk: the image as shown, at its full size, as PNG, JPG or for HDR textures EXR.</summary>
 internal sealed partial class TextureView
 {
-    private const string ImageFilter = "PNG Image\0*.png\0JPG Image\0*.jpg\0\0";
-    private const string HdrImageFilter = "EXR Image\0*.exr\0PNG Image\0*.png\0JPG Image\0*.jpg\0\0";
+    private static readonly FileType[] ImageTypes = [new("PNG Image", "png"), new("JPG Image", "jpg")];
+    private static readonly FileType[] HdrImageTypes = [new("EXR Image", "exr"), .. ImageTypes];
 
     private static readonly string[] SvgFormatNames = ["SVG (vector)", "PNG", "JPG"];
     private static readonly int[] PresetLongEdges = [64, 128, 256, 512, 1024, 2048, 4096];
@@ -69,16 +69,7 @@ internal sealed partial class TextureView
     private void SaveToDisk(Ui ui)
     {
         var name = Path.GetFileNameWithoutExtension(Resource?.FileName) ?? Name.ToLowerInvariant();
-        var filter = ImageFilter;
-        var extension = "png";
-
-        if (IsHdr)
-        {
-            filter = HdrImageFilter;
-            extension = "exr";
-        }
-
-        FileDialog.Save(ui.Window.NativeHandle, name, filter, extension, SaveImage);
+        FileDialog.Save(ui.Window.Handle, name, IsHdr ? HdrImageTypes : ImageTypes, SaveImage);
     }
 
     private void SaveImage(string path)
@@ -104,14 +95,14 @@ internal sealed partial class TextureView
         if (Sidebar.Button(ui, "Save to disk"))
         {
             var name = Path.GetFileNameWithoutExtension(Resource?.FileName) ?? "image";
-            var (filter, extension) = SvgFormat switch
+            var type = SvgFormat switch
             {
-                0 => ("SVG (Scalable Vector Graphics)\0*.svg\0\0", "svg"),
-                1 => ("PNG Image\0*.png\0\0", "png"),
-                _ => ("JPG Image\0*.jpg\0\0", "jpg"),
+                0 => new FileType("SVG (Scalable Vector Graphics)", "svg"),
+                1 => new FileType("PNG Image", "png"),
+                _ => new FileType("JPG Image", "jpg"),
             };
 
-            FileDialog.Save(ui.Window.NativeHandle, name + "." + extension, filter, extension, path =>
+            FileDialog.Save(ui.Window.Handle, $"{name}.{type.Extensions}", [type], path =>
             {
                 float? longEdge = SvgFormat == 0 ? null : SvgLongEdges[SvgResolution];
                 Saving = true;

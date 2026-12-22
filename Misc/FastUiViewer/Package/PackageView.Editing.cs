@@ -69,7 +69,7 @@ internal sealed partial class PackageView
     public void AddFilesFromFolder(string folder) => AddFiles(Tree.Root, PackageFileNames.GetFilesToPack(folder, Tree.FileOnDisk));
 
     private void AddExistingFolders(Ui ui, PackageFolder folder)
-        => FileDialog.PickFolders(ui.Window.NativeHandle, "Choose which folders to add to the VPK", multiple: true, folders => AddPickedFolders(folder, folders));
+        => FileDialog.PickFolders(ui.Window.Handle, "Choose which folders to add to the VPK", multiple: true, folders => AddPickedFolders(folder, folders));
 
     private void AddPickedFolders(PackageFolder folder, string[] folders)
     {
@@ -85,7 +85,7 @@ internal sealed partial class PackageView
     }
 
     private void AddExistingFiles(Ui ui, PackageFolder folder)
-        => FileDialog.OpenFiles(ui.Window.NativeHandle, paths => AddPickedFiles(folder, paths));
+        => FileDialog.OpenFiles(ui.Window.Handle, paths => AddPickedFiles(folder, paths));
 
     private void AddPickedFiles(PackageFolder folder, string[] paths)
     {

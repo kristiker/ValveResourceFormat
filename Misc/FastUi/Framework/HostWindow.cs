@@ -1,3 +1,6 @@
+using SDL;
+using static SDL.SDL3;
+
 namespace FastUi;
 
 /// <summary>Window actions for apps that draw their own title bar.</summary>
@@ -11,7 +14,7 @@ internal interface IHostWindow
 
     bool IsFullscreen { get; }
 
-    /// <summary>Covers the primary monitor with the window, or puts it back where it was.</summary>
+    /// <summary>Covers its monitor with the window, or puts it back where it was.</summary>
     void SetFullscreen(bool fullscreen);
 
     void Close();
@@ -19,31 +22,52 @@ internal interface IHostWindow
     /// <summary>Restores the window if minimized and brings it to the front.</summary>
     void Activate();
 
-    /// <summary>Moves the window with the cursor until the mouse button is released. Call from a press handler.</summary>
+    /// <summary>
+    /// Whether the cursor is over a part of the title bar that moves the window, set every build. Systems other than
+    /// Windows start the move themselves, and those presses never reach the UI.
+    /// </summary>
+    bool CanDrag { get; set; }
+
+    /// <summary>Moves the window with the cursor until the mouse button is released, on Windows. Call from a press handler.</summary>
     void BeginMove();
 
     /// <summary>
     /// Creates a GL context that shares textures, buffers and sync objects with the window's, for rendering on another thread.
     /// Call from the main thread.
     /// </summary>
-    SharedGlContext CreateSharedContext();
+    GlWindow CreateSharedContext();
 
-    /// <summary>The window's HWND on Windows, zero elsewhere, as the owner of native dialogs.</summary>
+    /// <summary>The SDL_Window, as the owner of file dialogs.</summary>
+    nint Handle { get; }
+
+    /// <summary>The window's HWND on Windows, zero elsewhere.</summary>
     nint NativeHandle { get; }
 
     /// <summary>Waits for the display refresh before presenting a frame when set. Call from the main thread.</summary>
     void SetVerticalSync(bool enabled);
-
-    string? GetClipboard();
-
-    void SetClipboard(string text);
 }
 
-/// <summary>A hidden GL context in the window's share group; make it current on the thread that renders with it.</summary>
-internal sealed class SharedGlContext(Action makeCurrent, Action destroy) : IDisposable
+/// <summary>A window with a GL context of its own; make it current on the thread that renders with it.</summary>
+internal sealed unsafe class GlWindow(SDL_Window* window, SDL_GLContextState* context) : IDisposable
 {
-    public void MakeCurrent() => makeCurrent();
+    public SDL_Window* Window { get; } = window;
+    public SDL_GLContextState* Context { get; } = context;
 
-    /// <summary>Destroys the context. Call from the main thread after the rendering thread released it.</summary>
-    public void Dispose() => destroy();
+    public void MakeCurrent()
+    {
+        if (!SDL_GL_MakeCurrent(Window, Context))
+        {
+            throw new InvalidOperationException($"Failed to use a GL context: {SDL_GetError()}");
+        }
+    }
+
+    /// <summary>Leaves the calling thread without a context, as <see cref="Dispose"/> needs.</summary>
+    public static void Release() => SDL_GL_MakeCurrent(null, null);
+
+    /// <summary>Destroys the context and window. Call from the main thread after the rendering thread released it.</summary>
+    public void Dispose()
+    {
+        SDL_GL_DestroyContext(Context);
+        SDL_DestroyWindow(Window);
+    }
 }

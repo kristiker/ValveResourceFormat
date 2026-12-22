@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
-using OpenTK.Windowing.GraphicsLibraryFramework;
+using SDL;
+using static SDL.SDL3;
 
 namespace FastUi;
 
@@ -7,16 +8,18 @@ namespace FastUi;
 internal static unsafe partial class AppHost
 {
     private static readonly List<ChildWindow> Children = [];
-    private const uint MinimizeBoxStyle = 0x00020000;
-    private const uint FrameChangedNoSizeMove = 0x0020 | 0x0001 | 0x0002 | 0x0004 | 0x0010;
+
+    /// <summary>The newest open modal window, which alone takes input, or null.</summary>
+    private static ChildWindow? ModalChild => Children.FindLast(static child => child.IsOpen && child.Modal);
 
     /// <summary>
-    /// Opens a native window of <paramref name="width"/> by <paramref name="height"/> logical pixels over the main one,
-    /// built by <paramref name="build"/> each frame. A modal window disables the main window until it closes.
+    /// Opens a native window of <paramref name="width"/> by <paramref name="height"/> logical pixels over the main
+    /// one or the open modal one, built by <paramref name="build"/> each frame. A modal window keeps
+    /// input from the others until it closes, when <paramref name="closed"/> runs.
     /// </summary>
-    public static ChildWindow OpenWindow(string title, float width, float height, Action<Ui> build, bool modal = true)
+    public static ChildWindow OpenWindow(string title, float width, float height, Action<Ui> build, Action? closed = null, bool modal = true)
     {
-        var child = new ChildWindow(title, width, height, build, modal);
+        var child = new ChildWindow(title, width, height, build, closed, modal);
         Children.Add(child);
 
         // Layout that settles over a second frame needs one more build than the first frame gives
@@ -39,11 +42,6 @@ internal static unsafe partial class AppHost
         {
             var child = Children[i];
 
-            if (child.IsOpen && GLFW.WindowShouldClose(child.Handle))
-            {
-                child.Close();
-            }
-
             if (!child.IsOpen)
             {
                 child.Destroy();
@@ -60,13 +58,13 @@ internal static unsafe partial class AppHost
 
         if (ran)
         {
-            GLFW.MakeContextCurrent(MainWindow);
+            SDL_GL_MakeCurrent(MainWindow, MainContext);
         }
 
         return wantsFrame;
     }
 
-    /// <summary>The earliest timed frame any child window asked for, in GLFW time.</summary>
+    /// <summary>The earliest timed frame any child window asked for, in <see cref="Now"/> time.</summary>
     private static double NextChildTimedFrame()
     {
         var next = double.PositiveInfinity;
@@ -83,151 +81,129 @@ internal static unsafe partial class AppHost
     internal sealed class ChildWindow : IHostWindow
     {
         private readonly Action<Ui> Build;
-        private readonly bool Modal;
+        private readonly Action? Closed;
+        private readonly GlWindow GlWindow;
         private readonly QuadRenderer Renderer;
+        private readonly Ui Ui;
+        private readonly WindowInput Input;
         private DrawList CurrentList;
         private DrawList PreviousList;
         private int PresentedWidth;
         private int PresentedHeight;
         private double LastFrameTime;
-        private double LastPressTime;
-        private Vector2 LastPressPosition;
-        private Cursor* ShownCursor;
 
-        // GLFW keeps raw pointers to these, so they must stay rooted
-        private readonly GLFWCallbacks.CursorPosCallback CursorPosCallback;
-        private readonly GLFWCallbacks.MouseButtonCallback MouseButtonCallback;
-        private readonly GLFWCallbacks.ScrollCallback ScrollCallback;
-        private readonly GLFWCallbacks.KeyCallback KeyCallback;
-        private readonly GLFWCallbacks.CharCallback CharCallback;
-        private readonly GLFWCallbacks.WindowFocusCallback FocusCallback;
-        private readonly GLFWCallbacks.WindowRefreshCallback RefreshCallback;
+        /// <summary>Child window this one is over, or null for the main window.</summary>
+        private ChildWindow? Owner;
 
-        public Window* Handle { get; }
+        public SDL_Window* Window => GlWindow.Window;
 
-        private Ui Ui { get; }
+        public bool Modal { get; }
 
         public bool IsOpen { get; private set; } = true;
 
-        /// <summary>When the window asked to be built again, in GLFW time, or infinity.</summary>
+        /// <summary>When the window asked to be built again, in <see cref="Now"/> time, or infinity.</summary>
         public double TimedFrameAt { get; private set; } = double.PositiveInfinity;
 
-        public ChildWindow(string title, float width, float height, Action<Ui> build, bool modal)
+        public ChildWindow(string title, float width, float height, Action<Ui> build, Action? closed, bool modal)
         {
             Build = build;
+            Closed = closed;
             Modal = modal;
-
-            SetContextHints();
-            GLFW.WindowHint(WindowHintBool.Decorated, true);
-            GLFW.WindowHint(WindowHintBool.Resizable, false);
-            GLFW.WindowHint(WindowHintBool.ScaleToMonitor, true);
-
-            Handle = GLFW.CreateWindow((int)width, (int)height, title, null, MainWindow);
-
-            if (Handle == null)
-            {
-                throw new InvalidOperationException("Failed to create a child window");
-            }
-
-            GLFW.MakeContextCurrent(Handle);
+            Owner = ModalChild;
+            GlWindow = CreateGlWindow(title, width, height, WindowUnits(MainWindow), 0);
 
             // The main window waits for the display refresh, so a child presenting too would halve the frame rate
-            GLFW.SwapInterval(0);
+            SDL_GL_SetSwapInterval(0);
             Renderer = new QuadRenderer(coldShaders: false);
             CurrentList = new DrawList(Atlas);
             PreviousList = new DrawList(Atlas);
-            GLFW.MakeContextCurrent(MainWindow);
 
-            GLFW.GetWindowContentScale(Handle, out var scale, out _);
-            Ui = new Ui { Scale = scale, Window = this, FocusRingColor = AppHost.Ui.FocusRingColor };
-
-            CursorPosCallback = (_, x, y) =>
+            Ui = new Ui
             {
-                InputArrived = true;
-                var (scaleX, scaleY) = FramebufferScale(Handle);
-                Ui.Input.MouseX = (float)x * scaleX;
-                Ui.Input.MouseY = (float)y * scaleY;
+                Scale = SDL_GetWindowDisplayScale(Window),
+                Window = this,
+                FocusRingColor = AppHost.Ui.FocusRingColor,
             };
-            MouseButtonCallback = (_, button, action, _) => OnMouseButton(button, action);
-            ScrollCallback = (_, _, y) =>
-            {
-                InputArrived = true;
-                Ui.Input.WheelY += (float)y;
-            };
-            KeyCallback = (_, key, _, action, mods) => ApplyKey(Ui.Input, key, action, mods);
-            CharCallback = (_, codepoint) => ApplyChar(Ui.Input, codepoint);
-            FocusCallback = (_, focused) => ApplyFocus(Ui, focused);
-            RefreshCallback = _ =>
-            {
-                RunFrame(force: true);
-                GLFW.MakeContextCurrent(MainWindow);
-            };
+            Input = new WindowInput(Ui);
 
-            GLFW.SetCursorPosCallback(Handle, CursorPosCallback);
-            GLFW.SetMouseButtonCallback(Handle, MouseButtonCallback);
-            GLFW.SetScrollCallback(Handle, ScrollCallback);
-            GLFW.SetKeyCallback(Handle, KeyCallback);
-            GLFW.SetCharCallback(Handle, CharCallback);
-            GLFW.SetWindowFocusCallback(Handle, FocusCallback);
-            GLFW.SetWindowRefreshCallback(Handle, RefreshCallback);
+            SetOwner(Owner);
+            CenterOnOwner();
+            StyleDialogFrame(Window);
+            AdoptSizeMoveFrames(Window);
 
-            CenterOnMainWindow();
-            AdoptOwner(this, modal);
+            if (modal)
+            {
+                AppHost.Ui.Input.ReleaseAll();
+                Owner?.Ui.Input.ReleaseAll();
+            }
 
             // A present made while the window is hidden is discarded, so show first and then draw
-            GLFW.ShowWindow(Handle);
+            SDL_ShowWindow(Window);
             RunFrame(force: true);
-            GLFW.MakeContextCurrent(MainWindow);
+            SDL_GL_MakeCurrent(MainWindow, MainContext);
         }
 
-        private void OnMouseButton(MouseButton button, InputAction action)
+        public void ApplyEvent(SDL_Event* e)
         {
-            InputArrived = true;
-            var input = Ui.Input;
-
-            switch (button)
+            switch ((SDL_EventType)e->type)
             {
-                case MouseButton.Left when action == InputAction.Press:
-                    var now = GLFW.GetTime();
-                    var position = new Vector2(input.MouseX, input.MouseY);
-                    input.MouseDown = true;
-                    input.MousePressed = true;
-                    input.DoubleClick = now - LastPressTime < 0.4 && Vector2.Distance(position, LastPressPosition) < Ui.Px(DoubleClickSlop);
-                    LastPressTime = input.DoubleClick ? 0 : now;
-                    LastPressPosition = position;
-                    break;
-                case MouseButton.Left when action == InputAction.Release:
-                    input.MouseDown = false;
-                    input.MouseReleased = true;
-                    break;
-                case MouseButton.Right:
-                    input.RightDown = action == InputAction.Press;
-                    input.RightPressed |= action == InputAction.Press;
-                    input.RightReleased |= action == InputAction.Release;
-                    break;
-                case MouseButton.Middle:
-                    input.MiddleDown = action == InputAction.Press;
-                    input.MiddlePressed |= action == InputAction.Press;
-                    break;
+                case SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+                    InputArrived = true;
+                    Close();
+                    return;
+                case SDL_EventType.SDL_EVENT_WINDOW_EXPOSED:
+                    InputArrived = true;
+                    Ui.ForcePresent = true;
+                    return;
             }
+
+            if (ModalChild is { } modal && modal != this && IsPointerOrKey((SDL_EventType)e->type))
+            {
+                return;
+            }
+
+            InputArrived |= Input.Apply(Window, e);
         }
 
-        private void CenterOnMainWindow()
+        /// <summary>Keeps the window above another child, or the main window for null, and modal to it.</summary>
+        private void SetOwner(ChildWindow? owner)
         {
-            GLFW.GetWindowPos(MainWindow, out var mainX, out var mainY);
-            GLFW.GetWindowSize(MainWindow, out var mainWidth, out var mainHeight);
-            GLFW.GetWindowSize(Handle, out var width, out var height);
-            GLFW.GetWindowFrameSize(Handle, out var left, out var top, out var right, out var bottom);
+            // SDL keeps the parent of a modal window fixed
+            SDL_SetWindowModal(Window, false);
+            Owner = owner;
+            SDL_SetWindowParent(Window, OwnerWindow);
+            SDL_SetWindowModal(Window, Modal);
+        }
+
+        private SDL_Window* OwnerWindow => Owner != null ? Owner.Window : MainWindow;
+
+        private void CenterOnOwner()
+        {
+            int ownerX;
+            int ownerY;
+            int ownerWidth;
+            int ownerHeight;
+            int width;
+            int height;
+            int top;
+            int left;
+            int bottom;
+            int right;
+            SDL_GetWindowPosition(OwnerWindow, &ownerX, &ownerY);
+            SDL_GetWindowSize(OwnerWindow, &ownerWidth, &ownerHeight);
+            SDL_GetWindowSize(Window, &width, &height);
+            SDL_GetWindowBordersSize(Window, &top, &left, &bottom, &right);
+
             var outerWidth = width + left + right;
             var outerHeight = height + top + bottom;
-            GLFW.SetWindowPos(Handle, mainX + ((mainWidth - outerWidth) / 2) + left, mainY + ((mainHeight - outerHeight) / 2) + top);
+            SDL_SetWindowPosition(Window, ownerX + ((ownerWidth - outerWidth) / 2) + left, ownerY + ((ownerHeight - outerHeight) / 2) + top);
         }
 
         /// <summary>Builds the window, presenting only when the draw data changed. Leaves its context current.</summary>
         public bool RunFrame(bool force)
         {
-            GLFW.MakeContextCurrent(Handle);
-            GLFW.GetFramebufferSize(Handle, out var width, out var height);
+            GlWindow.MakeCurrent();
+            var (width, height) = PixelSize(Window);
 
             if (width == 0 || height == 0)
             {
@@ -235,12 +211,10 @@ internal static unsafe partial class AppHost
                 return false;
             }
 
-            var now = GLFW.GetTime();
+            var now = Now;
             var deltaTime = LastFrameTime == 0 ? 0 : (float)(now - LastFrameTime);
             LastFrameTime = now;
-
-            GLFW.GetWindowContentScale(Handle, out var scale, out _);
-            Ui.Scale = scale;
+            Ui.Scale = SDL_GetWindowDisplayScale(Window);
 
             Ui.BeginFrame(width, height, deltaTime);
             Build(Ui);
@@ -255,26 +229,16 @@ internal static unsafe partial class AppHost
             {
                 Ui.ForcePresent = false;
                 Renderer.Render(CurrentList, width, height, App.ClearColor);
-                GLFW.SwapBuffers(Handle);
+                SDL_GL_SwapWindow(Window);
                 PresentedWidth = width;
                 PresentedHeight = height;
                 (CurrentList, PreviousList) = (PreviousList, CurrentList);
             }
 
-            TimedFrameAt = GLFW.GetTime() + Ui.NextTimedFrame;
-            UpdateChildCursor();
+            TimedFrameAt = Now + Ui.NextTimedFrame;
+            UpdateCursor(Window, Ui);
+            UpdateTextInput(Window, Ui);
             return Ui.WantsAnotherFrame;
-        }
-
-        private void UpdateChildCursor()
-        {
-            var cursor = StandardCursor(Ui.WantedCursor);
-
-            if (cursor != ShownCursor)
-            {
-                ShownCursor = cursor;
-                GLFW.SetCursor(Handle, cursor);
-            }
         }
 
         /// <summary>Closes the window at the end of the frame.</summary>
@@ -286,26 +250,52 @@ internal static unsafe partial class AppHost
             }
 
             IsOpen = false;
-            ReleaseOwner(Modal);
+
+            // SDL destroys a window's children with it
+            foreach (var child in Children)
+            {
+                if (child.IsOpen && child.Owner == this)
+                {
+                    child.SetOwner(Owner);
+                }
+            }
+
+            // Enable the owner before this window goes, or Windows activates another app's window
+            SDL_SetWindowModal(Window, false);
+
+            if (ModalChild is { } modal)
+            {
+                modal.Activate();
+            }
+            else
+            {
+                SDL_RaiseWindow(MainWindow);
+            }
+
             RequestBuild();
+            Closed?.Invoke();
         }
 
         /// <summary>Deletes the GL objects and the window. Called by the main loop once the window is closed.</summary>
         public void Destroy()
         {
-            GLFW.MakeContextCurrent(Handle);
+            GlWindow.MakeCurrent();
             Renderer.Delete();
-            GLFW.MakeContextCurrent(MainWindow);
-            GLFW.DestroyWindow(Handle);
+            SDL_GL_MakeCurrent(MainWindow, MainContext);
+            GlWindow.Dispose();
         }
+
+        public nint Handle => (nint)Window;
+
+        public nint NativeHandle => Win32Handle(Window);
+
+        public bool CanDrag { get; set; }
 
         public bool IsMaximized => false;
 
         public bool IsFullscreen => false;
 
-        public nint NativeHandle => OperatingSystem.IsWindows() ? GLFW.GetWin32Window(Handle) : 0;
-
-        public void Minimize() => GLFW.IconifyWindow(Handle);
+        public void Minimize() => SDL_MinimizeWindow(Window);
 
         public void ToggleMaximize()
         {
@@ -315,37 +305,25 @@ internal static unsafe partial class AppHost
         {
         }
 
-        public void Activate() => GLFW.FocusWindow(Handle);
+        public void Activate() => SDL_RaiseWindow(Window);
 
         public void BeginMove()
         {
         }
 
-        public SharedGlContext CreateSharedContext() => AppHost.Ui.Window.CreateSharedContext();
+        public GlWindow CreateSharedContext() => AppHost.Ui.Window.CreateSharedContext();
 
         public void SetVerticalSync(bool enabled)
         {
         }
-
-        public string? GetClipboard() => GLFW.GetClipboardString(Handle);
-
-        public void SetClipboard(string text) => GLFW.SetClipboardString(Handle, text);
     }
 
-    private static (float X, float Y) FramebufferScale(Window* window)
+    /// <summary>Gives a dialog on Windows a frame without minimize and maximize boxes, colored like the app.</summary>
+    private static void StyleDialogFrame(SDL_Window* dialog)
     {
-        GLFW.GetWindowSize(window, out var windowWidth, out var windowHeight);
-        GLFW.GetFramebufferSize(window, out var width, out var height);
-        return windowWidth == 0 || windowHeight == 0 ? (1, 1) : ((float)width / windowWidth, (float)height / windowHeight);
-    }
-
-    /// <summary>
-    /// Makes the main window own a child, so it stays above it and out of the taskbar, gives it a dark caption on a
-    /// dark theme, keeps frames running while it is dragged, and disables the main window while a modal child is open.
-    /// </summary>
-    private static void AdoptOwner(ChildWindow child, bool modal)
-    {
-        const int OwnerIndex = -8;
+        const int StyleIndex = -16;
+        const nint MinimizeAndMaximizeBoxStyles = 0x00030000;
+        const uint FrameChangedNoSizeMove = 0x0020 | 0x0001 | 0x0002 | 0x0004 | 0x0010;
         const int ImmersiveDarkModeAttribute = 20;
         const int CaptionColorAttribute = 35;
 
@@ -354,16 +332,9 @@ internal static unsafe partial class AppHost
             return;
         }
 
-        var window = child.NativeHandle;
-        var main = GLFW.GetWin32Window(MainWindow);
-        _ = SetWindowLongPtr(window, OwnerIndex, main);
-
-        // A fixed dialog frame: no minimize or maximize box
-        var style = (uint)GetWindowLongPtr(window, StyleIndex);
-        _ = SetWindowLongPtr(window, StyleIndex, (nint)(style & ~(MinimizeBoxStyle | MaximizeBoxStyle)));
+        var window = Win32Handle(dialog);
+        _ = SetWindowLongPtr(window, StyleIndex, GetWindowLongPtr(window, StyleIndex) & ~MinimizeAndMaximizeBoxStyles);
         _ = SetWindowPos(window, 0, 0, 0, 0, 0, FrameChangedNoSizeMove);
-        UseExeIcon(child.Handle);
-        AdoptSizeMoveFrames(window);
 
         // RGBA8 keeps red in the low byte like a COLORREF
         var color = App.ClearColor & 0x00FFFFFF;
@@ -371,29 +342,14 @@ internal static unsafe partial class AppHost
         var dark = luminance < 128_000 ? 1 : 0;
         _ = DwmSetWindowAttribute(window, ImmersiveDarkModeAttribute, &dark, sizeof(int));
         _ = DwmSetWindowAttribute(window, CaptionColorAttribute, &color, sizeof(uint));
-
-        if (modal)
-        {
-            _ = EnableWindow(main, false);
-            Ui.Input.ReleaseAll();
-        }
     }
 
-    private static void ReleaseOwner(bool modal)
-    {
-        if (!OperatingSystem.IsWindows() || !modal)
-        {
-            return;
-        }
-
-        // Enable the owner before the child goes, or Windows activates another app's window
-        var main = GLFW.GetWin32Window(MainWindow);
-        _ = EnableWindow(main, true);
-        GLFW.FocusWindow(MainWindow);
-    }
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial nint GetWindowLongPtr(nint window, int index);
 
     [LibraryImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool EnableWindow(nint window, [MarshalAs(UnmanagedType.Bool)] bool enable);
+    private static partial bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
 }

@@ -1,361 +1,249 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
+using SDL;
+using ValveResourceFormat;
+using ValveResourceFormat.IO;
+using ValveResourceFormat.Utils;
+using static SDL.SDL3;
 
 namespace FastUi;
 
+/// <summary>A choice in the type list of a file dialog.</summary>
+/// <param name="Extensions">Extensions without the dot, separated by semicolons, or * for all files.</param>
+internal readonly record struct FileType(string Name, string Extensions);
+
 /// <summary>
-/// The Windows open and save file dialogs and the folder picker. They show on the <see cref="DialogThread"/>, and the
-/// picked paths arrive in callbacks on the UI thread, so nothing waits for them.
+/// The system's open and save file dialogs and folder picker. Picked paths arrive in callbacks on the UI thread, so
+/// nothing waits for them.
 /// </summary>
-internal static partial class FileDialog
+internal static unsafe class FileDialog
 {
-    private const int OFN_ALLOWMULTISELECT = 0x200;
-    private const int OFN_FILEMUSTEXIST = 0x1000;
-    private const int OFN_PATHMUSTEXIST = 0x800;
-    private const int OFN_NOCHANGEDIR = 0x8;
-    private const int OFN_EXPLORER = 0x80000;
-    private const int OFN_OVERWRITEPROMPT = 0x2;
-    private const int MaxPath = 32768;
+    private static readonly FileType AllFiles = new("All files", "*");
+    private static readonly FileType Package = new("Valve Pak", "vpk");
+    private static readonly FileType ChunkedPackage = new("Valve Pak split into chunk files", "vpk");
+    private static readonly FileType[] SearchPathTypes = [new("Valve Pak or gameinfo.gi", "vpk;gi"), AllFiles];
 
-    // Large enough for the folder and names of many files picked at once
-    private const int MaxMultiSelect = 1 << 20;
+    private static FileType[] OpenTypes => field ??= [new("Valve files", "vpk;" + ListCompiledExtensions()), AllFiles];
 
-    // Pairs of label and patterns, each ended by a null
-    private const string OpenFilter = "Valve files (*.vpk, *_c)\0*.vpk;*_c\0All files (*.*)\0*.*\0\0";
-    private const string SaveFilter = "All files (*.*)\0*.*\0\0";
-    private const string PackageFilter = "Valve Pak (*.vpk)\0*.vpk\0\0";
-    private const string SearchPathFilter = "Valve Pak (*.vpk) or gameinfo.gi\0*.vpk;gameinfo.gi\0All files (*.*)\0*.*\0\0";
-    private const string SavePackageFilter = "Valve Pak\0*.vpk\0Valve Pak split into chunk files\0*_dir.vpk\0\0";
-
-    private const int FOS_NOCHANGEDIR = 0x8;
-    private const int FOS_PICKFOLDERS = 0x20;
-    private const int FOS_FORCEFILESYSTEM = 0x40;
-    private const int FOS_ALLOWMULTISELECT = 0x200;
-    private const int FOS_PATHMUSTEXIST = 0x800;
-    private const uint SIGDN_FILESYSPATH = 0x80058000;
-    private const int CLSCTX_INPROC_SERVER = 1;
-
-    private static readonly Guid FileOpenDialogClass = new("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7");
-    private static readonly Guid FileOpenDialogInterface = new("D57C7288-D4AD-4768-BE02-9D969532D960");
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct OpenFileName
+    /// <summary>A shown dialog, which keeps the type list SDL reads until it closes.</summary>
+    private sealed class Request(FileType[] types, Action<string[], int> picked, Action? cancelled)
     {
-        public int StructSize;
-        public nint Owner;
-        public nint Instance;
-        public nint Filter;
-        public nint CustomFilter;
-        public int MaxCustomFilter;
-        public int FilterIndex;
-        public nint File;
-        public int MaxFile;
-        public nint FileTitle;
-        public int MaxFileTitle;
-        public nint InitialDir;
-        public nint Title;
-        public int Flags;
-        public short FileOffset;
-        public short FileExtension;
-        public nint DefaultExtension;
-        public nint CustomData;
-        public nint Hook;
-        public nint TemplateName;
-        public nint Reserved;
-        public int ReservedFlags;
-        public int FlagsEx;
+        public SDL_DialogFileFilter* Filters { get; } = CreateFilters(types);
+
+        public int FilterCount => types.Length;
+
+        private static SDL_DialogFileFilter* CreateFilters(FileType[] types)
+        {
+            var filters = (SDL_DialogFileFilter*)NativeMemory.AllocZeroed((nuint)types.Length, (nuint)sizeof(SDL_DialogFileFilter));
+
+            for (var i = 0; i < types.Length; i++)
+            {
+                filters[i].name = Utf8StringMarshaller.ConvertToUnmanaged(types[i].Name);
+                filters[i].pattern = Utf8StringMarshaller.ConvertToUnmanaged(types[i].Extensions);
+            }
+
+            return filters;
+        }
+
+        /// <summary>Frees the type list and hands the paths over on the UI thread; null paths are an error.</summary>
+        public void Finish(string[]? paths, int type, string error)
+        {
+            for (var i = 0; i < types.Length; i++)
+            {
+                Utf8StringMarshaller.Free(Filters[i].name);
+                Utf8StringMarshaller.Free(Filters[i].pattern);
+            }
+
+            NativeMemory.Free(Filters);
+
+            AppHost.Post(() =>
+            {
+                if (paths is { Length: > 0 })
+                {
+                    picked(paths, type);
+                    return;
+                }
+
+                if (paths == null)
+                {
+                    MessageDialog.Error($"The system could not show a file dialog.\n{error}", "File dialog");
+                }
+
+                cancelled?.Invoke();
+            });
+        }
     }
 
-    [LibraryImport("comdlg32.dll", EntryPoint = "GetOpenFileNameW")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static unsafe partial bool GetOpenFileName(OpenFileName* info);
+    /// <summary>Extensions of every compiled resource type, separated by semicolons.</summary>
+    private static string ListCompiledExtensions()
+    {
+        var extensions = new List<string>();
 
-    [LibraryImport("comdlg32.dll", EntryPoint = "GetSaveFileNameW")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static unsafe partial bool GetSaveFileName(OpenFileName* info);
+        foreach (var type in Enum.GetValues<ResourceType>())
+        {
+            if (type.GetExtension() is { } extension)
+            {
+                extensions.Add(extension + GameFileLoader.CompiledFileSuffix);
+            }
+        }
 
-    [LibraryImport("ole32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static unsafe partial int CoCreateInstance(Guid* classId, nint outer, int context, Guid* interfaceId, void** instance);
-
-    [LibraryImport("ole32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial void CoTaskMemFree(nint memory);
+        return string.Join(';', extensions);
+    }
 
     /// <summary>Asks for a file to open.</summary>
-    public static void Open(nint owner, Action<string> picked) => Show(owner, string.Empty, OpenFilter, save: false, picked);
+    public static void Open(nint owner, Action<string> picked) => Open(owner, OpenTypes, multiple: false, paths => picked(paths[0]));
 
     /// <summary>Asks for a package to open.</summary>
-    public static void OpenPackage(nint owner, Action<string> picked) => Show(owner, string.Empty, PackageFilter, save: false, picked);
+    public static void OpenPackage(nint owner, Action<string> picked) => Open(owner, [Package], multiple: false, paths => picked(paths[0]));
 
     /// <summary>Asks for a package or gameinfo.gi to search for referenced files.</summary>
-    public static void OpenSearchPath(nint owner, Action<string> picked) => Show(owner, string.Empty, SearchPathFilter, save: false, picked);
-
-    /// <summary>Asks where to save a file, starting with <paramref name="fileName"/>.</summary>
-    public static void Save(nint owner, string fileName, Action<string> picked) => Show(owner, fileName, SaveFilter, save: true, picked);
-
-    /// <summary>Asks where to save a file of one of the types in <paramref name="filter"/>, pairs of label and patterns each ended by a null.</summary>
-    public static void Save(nint owner, string fileName, string filter, string defaultExtension, Action<string> picked)
-        => Show(owner, fileName, filter, save: true, defaultExtension, filterIndex: 1, (path, _) => picked(path), cancelled: null);
-
-    /// <summary>Asks where to save a package, offering the chunk file type first when <paramref name="splitIntoChunks"/> is set; hands over the path and whether that type was picked.</summary>
-    public static void SavePackage(nint owner, string fileName, bool splitIntoChunks, Action<string, bool> picked, Action? cancelled = null)
-    {
-        var filterIndex = splitIntoChunks ? 2 : 1;
-        Show(owner, fileName, SavePackageFilter, save: true, "vpk", filterIndex, (path, index) => picked(path, index == 2), cancelled);
-    }
-
-    private static void Show(nint owner, string fileName, string filter, bool save, Action<string> picked)
-        => Show(owner, fileName, filter, save, defaultExtension: null, filterIndex: 1, (path, _) => picked(path), cancelled: null);
-
-    private static void Show(nint owner, string fileName, string filter, bool save, string? defaultExtension, int filterIndex, Action<string, int> picked, Action? cancelled)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            cancelled?.Invoke();
-            return;
-        }
-
-        var initialDirectory = save ? AppSettings.SaveDirectory : AppSettings.OpenDirectory;
-
-        DialogThread.Run(() => ShowFileDialog(owner, fileName, filter, save, defaultExtension, filterIndex, initialDirectory), result =>
-        {
-            if (result.Path == null)
-            {
-                cancelled?.Invoke();
-                return;
-            }
-
-            RememberDirectory(result.Path, save);
-            picked(result.Path, result.FilterIndex);
-        });
-    }
-
-    private static unsafe (string? Path, int FilterIndex) ShowFileDialog(nint owner, string fileName, string filter, bool save, string? defaultExtension, int filterIndex, string initialDirectory)
-    {
-        var buffer = new char[MaxPath];
-        fileName.CopyTo(buffer);
-
-        fixed (char* file = buffer)
-        fixed (char* filters = filter)
-        fixed (char* extension = defaultExtension)
-        fixed (char* directory = initialDirectory)
-        {
-            var info = new OpenFileName
-            {
-                StructSize = sizeof(OpenFileName),
-                Owner = owner,
-                Filter = (nint)filters,
-                FilterIndex = filterIndex,
-                File = (nint)file,
-                MaxFile = MaxPath,
-                DefaultExtension = (nint)extension,
-                InitialDir = initialDirectory.Length > 0 ? (nint)directory : 0,
-                Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER,
-            };
-
-            info.Flags |= save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST;
-
-            var accepted = save ? GetSaveFileName(&info) : GetOpenFileName(&info);
-            return accepted ? (new string(file), info.FilterIndex) : (null, info.FilterIndex);
-        }
-    }
-
-    /// <summary>Keeps the folder of a picked file for the next dialog of the same kind to start in.</summary>
-    private static void RememberDirectory(string path, bool save)
-    {
-        if (Path.GetDirectoryName(path) is not { Length: > 0 } directory)
-        {
-            return;
-        }
-
-        if (save)
-        {
-            AppSettings.SaveDirectory = directory;
-        }
-        else
-        {
-            AppSettings.OpenDirectory = directory;
-        }
-
-        AppSettings.Save();
-    }
+    public static void OpenSearchPath(nint owner, Action<string> picked) => Open(owner, SearchPathTypes, multiple: false, paths => picked(paths[0]));
 
     /// <summary>Asks for any number of files to open.</summary>
-    public static void OpenFiles(nint owner, Action<string[]> picked)
+    public static void OpenFiles(nint owner, Action<string[]> picked) => Open(owner, [AllFiles], multiple: true, picked);
+
+    private static void Open(nint owner, FileType[] types, bool multiple, Action<string[]> picked)
     {
-        if (!OperatingSystem.IsWindows())
+        var request = new Request(types, (paths, _) =>
         {
-            return;
-        }
+            AppSettings.OpenDirectory = Path.GetDirectoryName(paths[0]) ?? string.Empty;
+            AppSettings.Save();
+            picked(paths);
+        }, cancelled: null);
 
-        var initialDirectory = AppSettings.OpenDirectory;
-
-        DialogThread.Run(() => ShowOpenFiles(owner, initialDirectory), files =>
-        {
-            if (files == null)
-            {
-                return;
-            }
-
-            RememberDirectory(files[0], save: false);
-            picked(files);
-        });
-    }
-
-    private static unsafe string[]? ShowOpenFiles(nint owner, string initialDirectory)
-    {
-        var buffer = new char[MaxMultiSelect];
-
-        fixed (char* file = buffer)
-        fixed (char* filter = SaveFilter)
-        fixed (char* directory = initialDirectory)
-        {
-            var info = new OpenFileName
-            {
-                StructSize = sizeof(OpenFileName),
-                Owner = owner,
-                Filter = (nint)filter,
-                FilterIndex = 1,
-                File = (nint)file,
-                MaxFile = MaxMultiSelect,
-                InitialDir = initialDirectory.Length > 0 ? (nint)directory : 0,
-                Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT,
-            };
-
-            if (!GetOpenFileName(&info))
-            {
-                return null;
-            }
-        }
-
-        // One file is its full path; several are the folder followed by each name, separated and ended by nulls
-        var parts = new string(buffer, 0, buffer.AsSpan().IndexOf("\0\0")).Split('\0');
-
-        if (parts.Length == 1)
-        {
-            return parts;
-        }
-
-        var files = new string[parts.Length - 1];
-
-        for (var i = 1; i < parts.Length; i++)
-        {
-            files[i - 1] = Path.Combine(parts[0], parts[i]);
-        }
-
-        return files;
+        Show(SDL_FileDialogType.SDL_FILEDIALOG_OPENFILE, owner, title: null, CreateLocation(AppSettings.OpenDirectory, string.Empty), multiple, request);
     }
 
     /// <summary>Asks for folders, several when <paramref name="multiple"/> is set.</summary>
     public static void PickFolders(nint owner, string title, bool multiple, Action<string[]> picked, Action? cancelled = null)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            cancelled?.Invoke();
-            return;
-        }
+        var request = new Request([], (paths, _) => picked(paths), cancelled);
+        Show(SDL_FileDialogType.SDL_FILEDIALOG_OPENFOLDER, owner, title, location: null, multiple, request);
+    }
 
-        DialogThread.Run(() => ShowFolderPicker(owner, title, multiple), folders =>
+    /// <summary>Asks where to save a file, starting with <paramref name="fileName"/>.</summary>
+    public static void Save(nint owner, string fileName, Action<string> picked) => Save(owner, fileName, [AllFiles], picked);
+
+    /// <summary>Asks where to save a file of one of <paramref name="types"/>, whose extension is added when the user types none.</summary>
+    public static void Save(nint owner, string fileName, FileType[] types, Action<string> picked)
+        => Save(owner, fileName, types, (path, _) => picked(path), cancelled: null);
+
+    /// <summary>Asks where to save a package, offering the chunk file type first when <paramref name="splitIntoChunks"/> is set; hands over the path and whether that type was picked.</summary>
+    public static void SavePackage(nint owner, string fileName, bool splitIntoChunks, Action<string, bool> picked, Action? cancelled = null)
+    {
+        FileType[] types = splitIntoChunks ? [ChunkedPackage, Package] : [Package, ChunkedPackage];
+
+        Save(owner, fileName, types, (path, type) =>
         {
-            if (folders is not { Length: > 0 })
+            // Without the picked type the name tells, as only the directory of a split package ends like this
+            var chunked = type >= 0 ? types[type] == ChunkedPackage : path.EndsWith("_dir.vpk", StringComparison.OrdinalIgnoreCase);
+            picked(path, chunked);
+        }, cancelled);
+    }
+
+    private static void Save(nint owner, string fileName, FileType[] types, Action<string, int> picked, Action? cancelled)
+    {
+        var request = new Request(types, (paths, type) =>
+        {
+            var path = ApplyExtension(paths[0], types, type);
+            AppSettings.SaveDirectory = Path.GetDirectoryName(path) ?? string.Empty;
+            AppSettings.Save();
+
+            // The dialog asked to replace a file only under the name typed into it
+            if (path != paths[0] && File.Exists(path))
             {
-                cancelled?.Invoke();
+                MessageDialog.Confirm($"\"{Path.GetFileName(path)}\" already exists. Replace it?", "Save file", () => picked(path, type), cancelled);
                 return;
             }
 
-            picked(folders);
-        });
+            picked(path, type);
+        }, cancelled);
+
+        Show(SDL_FileDialogType.SDL_FILEDIALOG_SAVEFILE, owner, title: null, CreateLocation(AppSettings.SaveDirectory, fileName), multiple: false, request);
     }
 
-    private static unsafe string[]? ShowFolderPicker(nint owner, string title, bool multiple)
+    /// <summary>
+    /// Gives a path the extension of the picked type in place of none or another type's. <paramref name="type"/> is
+    /// -1 on systems that do not tell it, where a typed extension stays and the first type is the default.
+    /// </summary>
+    private static string ApplyExtension(string path, FileType[] types, int type)
     {
-        // IFileOpenDialog is called through its vtable: QueryInterface, AddRef and Release come first
-        void** dialog = null;
-        var classId = FileOpenDialogClass;
-        var interfaceId = FileOpenDialogInterface;
+        var wanted = types[Math.Max(type, 0)].Extensions;
+        var current = Path.GetExtension(path).TrimStart('.');
 
-        if (CoCreateInstance(&classId, 0, CLSCTX_INPROC_SERVER, &interfaceId, (void**)&dialog) < 0)
+        if (wanted == AllFiles.Extensions || string.Equals(current, wanted, StringComparison.OrdinalIgnoreCase))
         {
-            return null;
+            return path;
         }
 
-        void** results = null;
-
-        try
+        if (current.Length == 0)
         {
-            var vtable = (void**)*dialog;
-            var options = FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR;
-
-            if (multiple)
-            {
-                options |= FOS_ALLOWMULTISELECT;
-            }
-
-            // SetOptions, SetTitle, Show (IModalWindow) and GetResults
-            ((delegate* unmanaged[Stdcall]<void*, int, int>)vtable[9])(dialog, options);
-
-            fixed (char* titleText = title)
-            {
-                ((delegate* unmanaged[Stdcall]<void*, char*, int>)vtable[17])(dialog, titleText);
-            }
-
-            // Show fails with ERROR_CANCELLED when the dialog is closed without picking
-            if (((delegate* unmanaged[Stdcall]<void*, nint, int>)vtable[3])(dialog, owner) < 0
-                || ((delegate* unmanaged[Stdcall]<void*, void***, int>)vtable[27])(dialog, &results) < 0)
-            {
-                return null;
-            }
-
-            return GetPaths(results);
+            return $"{path.TrimEnd('.')}.{wanted}";
         }
-        finally
-        {
-            Release(results);
-            Release(dialog);
-        }
+
+        var isOtherType = Array.Exists(types, other => string.Equals(current, other.Extensions, StringComparison.OrdinalIgnoreCase));
+        return type >= 0 && isOtherType ? Path.ChangeExtension(path, wanted) : path;
     }
 
-    /// <summary>File system paths of the items of an IShellItemArray.</summary>
-    private static unsafe string[] GetPaths(void** items)
+    /// <summary>Folder and file name a dialog starts with, or null for the system's choice.</summary>
+    private static string? CreateLocation(string directory, string fileName)
     {
-        var vtable = (void**)*items;
-        uint count = 0;
-
-        // IShellItemArray.GetCount and GetItemAt
-        ((delegate* unmanaged[Stdcall]<void*, uint*, int>)vtable[7])(items, &count);
-        var paths = new List<string>((int)count);
-
-        for (uint i = 0; i < count; i++)
+        if (Directory.Exists(directory))
         {
-            void** item = null;
-
-            if (((delegate* unmanaged[Stdcall]<void*, uint, void***, int>)vtable[8])(items, i, &item) < 0)
-            {
-                continue;
-            }
-
-            nint name = 0;
-
-            // IShellItem.GetDisplayName
-            if (((delegate* unmanaged[Stdcall]<void*, uint, nint*, int>)((void**)*item)[5])(item, SIGDN_FILESYSPATH, &name) >= 0)
-            {
-                paths.Add(Marshal.PtrToStringUni(name)!);
-                CoTaskMemFree(name);
-            }
-
-            Release(item);
+            return Path.Join(directory, fileName.Length > 0 ? fileName : Path.DirectorySeparatorChar.ToString());
         }
 
-        return [.. paths];
+        return fileName.Length > 0 ? fileName : null;
     }
 
-    private static unsafe void Release(void** instance)
+    private static void Show(SDL_FileDialogType kind, nint owner, string? title, string? location, bool multiple, Request request)
     {
-        if (instance != null)
+        var properties = SDL_CreateProperties();
+        SDL_SetPointerProperty(properties, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, owner);
+        SDL_SetBooleanProperty(properties, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, multiple);
+
+        if (request.FilterCount > 0)
         {
-            ((delegate* unmanaged[Stdcall]<void*, uint>)((void**)*instance)[2])(instance);
+            SDL_SetPointerProperty(properties, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, (nint)request.Filters);
+            SDL_SetNumberProperty(properties, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, request.FilterCount);
         }
+
+        if (title != null)
+        {
+            SDL_SetStringProperty(properties, SDL_PROP_FILE_DIALOG_TITLE_STRING, title);
+        }
+
+        if (location != null)
+        {
+            SDL_SetStringProperty(properties, SDL_PROP_FILE_DIALOG_LOCATION_STRING, location);
+        }
+
+        SDL_ShowFileDialogWithProperties(kind, &Closed, GCHandle.ToIntPtr(GCHandle.Alloc(request)), properties);
+        SDL_DestroyProperties(properties);
+    }
+
+    /// <summary>Called by SDL, on a thread of its own on some systems, with a null-terminated list of paths, or null for an error.</summary>
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void Closed(nint userdata, byte** files, int type)
+    {
+        var handle = GCHandle.FromIntPtr(userdata);
+        var request = (Request)handle.Target!;
+        handle.Free();
+
+        if (files == null)
+        {
+            request.Finish(null, type, SDL_GetError() ?? string.Empty);
+            return;
+        }
+
+        var paths = new List<string>();
+
+        for (var file = files; *file != null; file++)
+        {
+            paths.Add(Utf8StringMarshaller.ConvertToManaged(*file)!);
+        }
+
+        request.Finish([.. paths], type, string.Empty);
     }
 }

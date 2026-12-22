@@ -335,15 +335,15 @@ internal sealed partial class PackageView
                 break;
             case MenuCommand.CopyName:
                 var name = entry?.GetFileName() ?? folder!.Name;
-                ui.Window.SetClipboard(name);
+                Clipboard.SetText(name);
                 break;
             case MenuCommand.CopyPath:
                 var path = entry?.GetFullPath() ?? folder!.FullPath;
-                ui.Window.SetClipboard(path);
+                Clipboard.SetText(path);
                 break;
             case MenuCommand.CopyUrl:
                 var innerPath = entry?.GetFullPath() ?? folder!.FullPath;
-                ui.Window.SetClipboard(Tree.GetLink(innerPath.Length == 0 ? null : innerPath));
+                Clipboard.SetText(Tree.GetLink(innerPath.Length == 0 ? null : innerPath));
                 break;
             case MenuCommand.SearchInFolder:
                 SelectFolder(folder!);
@@ -387,7 +387,7 @@ internal sealed partial class PackageView
 
                 break;
             case MenuCommand.CopySelectionNames or MenuCommand.CopySelectionPaths or MenuCommand.CopySelectionUrls:
-                ui.Window.SetClipboard(DescribeSelection(ContextCommands[picked]));
+                Clipboard.SetText(DescribeSelection(ContextCommands[picked]));
                 break;
         }
     }

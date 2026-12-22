@@ -45,6 +45,8 @@ internal sealed class FileBrowser : UiApp
     private string CurrentKey = string.Empty;
 
     public override string Title => "FastUi";
+
+    public override string AppId => "FastUi";
     public override uint ClearColor => Background;
     public override bool IsReady => Listing.Done;
 

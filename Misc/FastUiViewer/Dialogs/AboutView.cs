@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Reflection;
 
 namespace FastUi;
@@ -72,7 +70,7 @@ internal static class AboutView
                 {
                     if (Sidebar.Button(ui, label))
                     {
-                        OpenWithShell(url);
+                        Shell.OpenUrl(url);
                     }
                 }
 
@@ -91,12 +89,12 @@ internal static class AboutView
             {
                 if (Sidebar.Button(ui, "Download new version", enabled: UpdateCheck.Newer != null))
                 {
-                    OpenWithShell(UpdateCheck.Newer!.Url);
+                    Shell.OpenUrl(UpdateCheck.Newer!.Url);
                 }
 
                 if (Sidebar.Button(ui, "View release notes", enabled: UpdateCheck.ReleaseNotesUrl != null))
                 {
-                    OpenWithShell(UpdateCheck.ReleaseNotesUrl!);
+                    Shell.OpenUrl(UpdateCheck.ReleaseNotesUrl!);
                 }
             }
 
@@ -156,21 +154,7 @@ internal static class AboutView
 
         if (Sidebar.Button(ui, "Copy version"))
         {
-            ui.Window.SetClipboard(Version);
-        }
-    }
-
-    /// <summary>Opens a URL, file or folder with the app the system associates with it, logging when none can.</summary>
-    public static void OpenWithShell(string target)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
-        }
-        catch (Win32Exception e)
-        {
-            // Linux without xdg-open has no shell to open with
-            Log.Error(nameof(AboutView), $"Failed to open {target}: {e.Message}");
+            Clipboard.SetText(Version);
         }
     }
 }

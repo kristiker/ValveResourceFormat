@@ -1,4 +1,4 @@
-using OpenTK.Windowing.GraphicsLibraryFramework;
+using SDL;
 
 namespace FastUi;
 
@@ -152,7 +152,7 @@ internal static unsafe class Gl
 
     private static void* Get(string name)
     {
-        var address = GLFW.GetProcAddress(name);
+        var address = SDL3.SDL_GL_GetProcAddress(name);
         return address == 0 ? throw new EntryPointNotFoundException(name) : (void*)address;
     }
 }

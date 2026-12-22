@@ -214,12 +214,12 @@ internal sealed class SettingsView
         {
             if (Sidebar.Button(ui, "Add .vpk or gameinfo.gi"))
             {
-                FileDialog.OpenSearchPath(ui.Window.NativeHandle, AddSearchPathFile);
+                FileDialog.OpenSearchPath(ui.Window.Handle, AddSearchPathFile);
             }
 
             if (Sidebar.Button(ui, "Add folder"))
             {
-                FileDialog.PickFolders(ui.Window.NativeHandle, "Choose a folder to search", multiple: false, static folders => AppSettings.AddGameSearchPath(folders[0]));
+                FileDialog.PickFolders(ui.Window.Handle, "Choose a folder to search", multiple: false, static folders => AppSettings.AddGameSearchPath(folders[0]));
             }
 
             if (SelectedSearchPath < paths.Count && Sidebar.Button(ui, "Remove"))

@@ -771,7 +771,7 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
         if (PendingClipboard is { } text)
         {
             PendingClipboard = null;
-            ui.Window.SetClipboard(text);
+            Clipboard.SetText(text);
         }
 
         using var section = Sidebar.Section(ui, "Camera");
@@ -811,9 +811,9 @@ internal sealed partial class WorldView(RenderThread thread, Package? package, s
 
         using (Sidebar.LabeledRow(ui, "Clipboard:"))
         {
-            if (Sidebar.Button(ui, "setpos") && ui.Window.GetClipboard() is { } clipboard)
+            if (Sidebar.Button(ui, "setpos"))
             {
-                Post(clipboard, SetPositionFromText);
+                Post(Clipboard.GetText(), SetPositionFromText);
             }
 
             if (Sidebar.Button(ui, "getpos"))

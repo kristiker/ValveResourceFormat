@@ -36,13 +36,13 @@ internal abstract partial class SceneView
     [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The sound player owns the device and disposes it")]
     protected void InitializeSoundPlayer()
     {
-        WaveOutAudioDevice device;
+        StreamAudioDevice device;
 
         try
         {
-            device = new WaveOutAudioDevice();
+            device = new StreamAudioDevice();
         }
-        catch (Exception e) when (e is IOException or PlatformNotSupportedException)
+        catch (IOException e)
         {
             Console.WriteLine("SceneView [Warning]: No audio device available, sound playback disabled: " + e.Message);
             return;

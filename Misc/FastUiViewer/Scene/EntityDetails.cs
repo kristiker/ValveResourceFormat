@@ -417,6 +417,6 @@ internal sealed class EntityDetails
             return;
         }
 
-        ui.Window.SetClipboard(string.Join('\t', table.Rows[SelectedDetailRow]));
+        Clipboard.SetText(string.Join('\t', table.Rows[SelectedDetailRow]));
     }
 }

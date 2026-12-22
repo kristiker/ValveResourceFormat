@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
-using OpenTK.Windowing.GraphicsLibraryFramework;
+using SDL;
+using static SDL.SDL3;
 
 namespace FastUi;
 
@@ -19,48 +21,29 @@ internal static unsafe partial class AppHost
     private static readonly long StartTimestamp = Stopwatch.GetTimestamp();
     private static readonly List<(string Stage, double Milliseconds)> Timeline = [];
 
-    private static Window* MainWindow;
+    private static SDL_Window* MainWindow;
+    private static SDL_GLContextState* MainContext;
+    private static WindowInput Input = null!;
     private static Ui Ui = null!;
     private static UiApp App = null!;
     private static QuadRenderer Renderer = null!;
     private static DrawList CurrentList = null!;
     private static DrawList PreviousList = null!;
     private static GlyphAtlas Atlas = null!;
-    private static Cursor* HandCursor;
-    private static Cursor* ResizeEWCursor;
-    private static Cursor* ResizeNSCursor;
-    private static Cursor* TextCursor;
-    private static Cursor* ResizeNWSECursor;
-    private static Cursor* ResizeNESWCursor;
-    private static Cursor* ShownCursor;
-    private static bool CursorCaptured;
+    /// <summary>System cursors by <see cref="UiCursor"/>.</summary>
+    private static readonly SDL_Cursor*[] Cursors = new SDL_Cursor*[Enum.GetValues<UiCursor>().Length];
+    private static UiCursor ShownCursor;
 
     /// <summary>Distance from a borderless window's edge that resizes it, in logical pixels.</summary>
     private const float ResizeBorder = 6;
 
-    [Flags]
-    private enum Edges
-    {
-        None = 0,
-        Left = 1,
-        Right = 2,
-        Top = 4,
-        Bottom = 8,
-    }
+    /// <summary>Smallest width and height the window resizes to, in logical pixels.</summary>
+    private const float MinimumWindowSize = 320;
 
-    private static Edges HoveredEdges;
-    private static Edges ResizingEdges;
-    private static bool Moving;
-    private static double CursorX;
-    private static double CursorY;
-    private static (double X, double Y) DragStartCursor;
-    private static (int X, int Y, int Width, int Height) DragStartRect;
+    /// <summary>Whether the window was asked to close, taken by the main loop.</summary>
+    private static bool CloseRequested;
+
     private static double LastFrameTime;
-    private static double LastPressTime;
-    private static Vector2 LastPressPosition;
-
-    /// <summary>Logical pixels the second press of a double-click may land from the first, and a press may move.</summary>
-    private const float DoubleClickSlop = 8;
     private static int PresentedWidth;
     private static int PresentedHeight;
     private static double LastFrameMicroseconds;
@@ -75,45 +58,43 @@ internal static unsafe partial class AppHost
     /// <summary>Whether input reached any window since the last build.</summary>
     private static bool InputArrived;
 
+    /// <summary>Whether the system dropped what the main window shows, so it must be presented again.</summary>
+    private static bool ForcePresent;
+
     /// <summary>Set from any thread by <see cref="RequestBuild"/>, taken by the main loop.</summary>
     private static int BuildRequested;
 
-    /// <summary>When the main window asked to be built again, in GLFW time, or infinity.</summary>
+    /// <summary>When the main window asked to be built again, in <see cref="Now"/> time, or infinity.</summary>
     private static double TimedFrameAt = double.PositiveInfinity;
 
-    /// <summary>Refresh rate in hertz of the monitor under the middle of the main window.</summary>
-    private static volatile int RefreshRate = 60;
-
-    /// <summary>Main window position <see cref="RefreshRate"/> was found for.</summary>
-    private static (int X, int Y) RefreshRatePosition = (int.MinValue, int.MinValue);
+    /// <summary>Refresh rate in hertz of the monitor showing the main window.</summary>
+    private static volatile float RefreshRate = 60;
 
     /// <summary>Seconds between refreshes of the monitor showing the main window, readable from any thread.</summary>
     public static double RefreshInterval => 1.0 / RefreshRate;
 
-    // GLFW keeps raw pointers to these, so they must stay rooted
-    private static GLFWCallbacks.CursorPosCallback? CursorPosCallback;
-    private static GLFWCallbacks.MouseButtonCallback? MouseButtonCallback;
-    private static GLFWCallbacks.ScrollCallback? ScrollCallback;
-    private static GLFWCallbacks.KeyCallback? KeyCallback;
-    private static GLFWCallbacks.WindowRefreshCallback? RefreshCallback;
-    private static GLFWCallbacks.CharCallback? CharCallback;
-    private static GLFWCallbacks.WindowFocusCallback? FocusCallback;
-    private static GLFWCallbacks.WindowIconifyCallback? IconifyCallback;
-    private static GLFWCallbacks.DropCallback? DropCallback;
+    /// <summary>Framebuffer pixels per logical pixel in the main window.</summary>
+    public static float UiScale => Ui.Scale;
+
+    /// <summary>Seconds since the app started, readable from any thread.</summary>
+    public static double Now => Stopwatch.GetElapsedTime(StartTimestamp).TotalSeconds;
 
     public static int Run(UiApp app, string[] args)
     {
         Mark("main entered");
         App = app;
 
-        if (!GLFW.Init())
+        SetHints();
+
+        if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO))
         {
-            Console.Error.WriteLine("GLFW init failed");
+            Console.Error.WriteLine($"SDL init failed: {SDL_GetError()}");
             return 1;
         }
 
-        GLFW.GetMonitorContentScale(GLFW.GetPrimaryMonitor(), out var scale, out _);
-        Mark("glfw init");
+        WakeEvent = SDL_RegisterEvents(1);
+        var scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
+        Mark("sdl init");
 
         var appArgs = new List<string>();
         string? screenshotPath = null;
@@ -164,7 +145,17 @@ internal static unsafe partial class AppHost
         };
         fontThread.Start();
 
-        CreateWindow();
+        try
+        {
+            CreateWindow(scale);
+        }
+        catch (InvalidOperationException e)
+        {
+            Console.Error.WriteLine(e.Message);
+            SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_ERROR, App.Title, e.Message, null);
+            return 1;
+        }
+
         Mark("window + context");
 
         Gl.Load();
@@ -175,28 +166,24 @@ internal static unsafe partial class AppHost
         if (fontError != null)
         {
             Console.Error.WriteLine(fontError);
+            SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_ERROR, App.Title, fontError.Message, null);
             return 1;
         }
 
         Ui = new Ui { Scale = scale };
+        Input = new WindowInput(Ui);
         CurrentList = new DrawList(Atlas);
         PreviousList = new DrawList(Atlas);
         App.Initialize(Ui, font!);
-        HandCursor = GLFW.CreateStandardCursor(CursorShape.PointingHand);
-        ResizeEWCursor = GLFW.CreateStandardCursor(CursorShape.ResizeEW);
-        ResizeNSCursor = GLFW.CreateStandardCursor(CursorShape.ResizeNS);
-        TextCursor = GLFW.CreateStandardCursor(CursorShape.IBeam);
-        ResizeNWSECursor = GLFW.CreateStandardCursor(CursorShape.ResizeNWSE);
-        ResizeNESWCursor = GLFW.CreateStandardCursor(CursorShape.ResizeNESW);
-        Ui.Window = new GlfwHostWindow();
-        InstallCallbacks();
-
-        UseExeIcon(MainWindow);
-        AdoptSystemFrame();
+        CreateCursors();
+        Ui.Window = new SdlHostWindow();
+        SDL_SetWindowHitTest(MainWindow, &HitTest, 0);
+        AdoptSizeMoveFrames(MainWindow);
+        UpdateRefreshRate();
         UpdateWindowFrame();
 
         // A present made while the window is hidden is discarded, so show first and then draw
-        GLFW.ShowWindow(MainWindow);
+        SDL_ShowWindow(MainWindow);
         Mark("window shown");
         RunFrame(force: true);
         Mark("first frame presented");
@@ -219,7 +206,6 @@ internal static unsafe partial class AppHost
 
             ScreenshotPath = screenshotPath;
             RunFrame(force: true);
-            GLFW.Terminate();
             return 0;
         }
 
@@ -227,60 +213,69 @@ internal static unsafe partial class AppHost
         {
             WaitUntilReady();
             BenchAllocations();
-            GLFW.Terminate();
             return 0;
         }
 
         while (true)
         {
-            if (GLFW.WindowShouldClose(MainWindow))
+            if (CloseRequested)
             {
+                CloseRequested = false;
+
                 if (App.CanClose())
                 {
                     break;
                 }
-
-                GLFW.SetWindowShouldClose(MainWindow, false);
             }
 
-            var timedFrameAt = Math.Min(TimedFrameAt, NextChildTimedFrame());
-
-            if (WantsFrame)
-            {
-                GLFW.PollEvents();
-            }
-            else if (double.IsFinite(timedFrameAt))
-            {
-                GLFW.WaitEventsTimeout(Math.Max(timedFrameAt - GLFW.GetTime(), 0));
-            }
-            else
-            {
-                GLFW.WaitEvents();
-            }
-
+            WaitForEvents(Math.Min(TimedFrameAt, NextChildTimedFrame()));
             RunWindowFrames();
-            UpdateRefreshRate();
             TrackRestoredBounds();
             UpdateWindowFrame();
             RunSystemMove();
         }
 
         TrackRestoredBounds();
-        App.SaveWindowPlacement(RestoredBounds, GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Maximized));
+        App.SaveWindowPlacement(RestoredBounds, HasFlag(MainWindow, SDL_WindowFlags.SDL_WINDOW_MAXIMIZED));
 
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{FrameCount} frames built, {PresentCount} presented, last present {LastFrameMicroseconds:0} us CPU"));
-        GLFW.Terminate();
         return 0;
     }
+
+    /// <summary>Behavior of a desktop app where SDL defaults to that of a game.</summary>
+    private static void SetHints()
+    {
+        SDL_SetAppMetadata(App.Title, null, App.AppId);
+        SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1"u8);
+        SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0"u8);
+        SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0"u8);
+
+        // A click that activates the window also presses what is under it
+        SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1"u8);
+
+        // .NET handles the termination signals
+        SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1"u8);
+    }
+
+    private static bool HasFlag(SDL_Window* window, SDL_WindowFlags flag) => (SDL_GetWindowFlags(window) & flag) != 0;
 
     /// <summary>Whether the title bar area of a saved window position is on a connected monitor, so it can be dragged.</summary>
     private static bool IsOnAMonitor((int X, int Y, int Width, int Height) bounds)
     {
-        foreach (var monitor in GLFW.GetMonitors())
-        {
-            GLFW.GetMonitorWorkarea(monitor, out var x, out var y, out var width, out var height);
+        using var displays = SDL_GetDisplays();
 
-            if (bounds.X + 64 > x && bounds.X + 64 < x + width && bounds.Y + 8 > y && bounds.Y + 8 < y + height)
+        if (displays == null)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < displays.Count; i++)
+        {
+            SDL_Rect area;
+
+            if (SDL_GetDisplayUsableBounds(displays[i], &area)
+                && bounds.X + 64 > area.x && bounds.X + 64 < area.x + area.w
+                && bounds.Y + 8 > area.y && bounds.Y + 8 < area.y + area.h)
             {
                 return true;
             }
@@ -289,56 +284,255 @@ internal static unsafe partial class AppHost
         return false;
     }
 
-    /// <summary>Finds the refresh rate of the monitor under the middle of the main window once it moved.</summary>
     private static void UpdateRefreshRate()
     {
-        GLFW.GetWindowPos(MainWindow, out var x, out var y);
+        var mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(MainWindow));
 
-        if ((x, y) == RefreshRatePosition)
+        if (mode != null && mode->refresh_rate > 0)
+        {
+            RefreshRate = mode->refresh_rate;
+        }
+    }
+
+    /// <summary>Position and size of the window when last neither maximized, minimized nor fullscreen.</summary>
+    private static (int X, int Y, int Width, int Height) RestoredBounds;
+
+    private static void TrackRestoredBounds()
+    {
+        if (HasFlag(MainWindow, SDL_WindowFlags.SDL_WINDOW_MAXIMIZED | SDL_WindowFlags.SDL_WINDOW_MINIMIZED | SDL_WindowFlags.SDL_WINDOW_FULLSCREEN))
         {
             return;
         }
 
-        RefreshRatePosition = (x, y);
-        GLFW.GetWindowSize(MainWindow, out var width, out var height);
-        var centerX = x + (width / 2);
-        var centerY = y + (height / 2);
+        int x;
+        int y;
+        int width;
+        int height;
+        SDL_GetWindowPosition(MainWindow, &x, &y);
+        SDL_GetWindowSize(MainWindow, &width, &height);
+        RestoredBounds = (x, y, width, height);
+    }
 
-        foreach (var monitor in GLFW.GetMonitors())
+    /// <summary>Waits for an event unless a frame is wanted, at most until <paramref name="timedFrameAt"/>, then applies every event queued.</summary>
+    private static void WaitForEvents(double timedFrameAt)
+    {
+        SDL_Event e;
+
+        if (!WantsFrame)
         {
-            GLFW.GetMonitorPos(monitor, out var monitorX, out var monitorY);
-            var mode = GLFW.GetVideoMode(monitor);
+            var timeout = -1;
 
-            if (centerX >= monitorX && centerX < monitorX + mode->Width && centerY >= monitorY && centerY < monitorY + mode->Height)
+            if (double.IsFinite(timedFrameAt))
             {
-                RefreshRate = Math.Max(mode->RefreshRate, 1);
+                timeout = (int)Math.Clamp(Math.Ceiling((timedFrameAt - Now) * 1000), 0, int.MaxValue);
+            }
+
+            if (SDL_WaitEventTimeout(&e, timeout))
+            {
+                ApplyEvent(&e);
+            }
+        }
+
+        SDL_PumpEvents();
+        ApplyQueuedEvents();
+    }
+
+    /// <summary>Applies the events already queued, without asking the system for more.</summary>
+    private static void ApplyQueuedEvents()
+    {
+        const int BatchSize = 32;
+        var events = stackalloc SDL_Event[BatchSize];
+
+        while (true)
+        {
+            var count = SDL_PeepEvents(events, BatchSize, SDL_EventAction.SDL_GETEVENT, (uint)SDL_EventType.SDL_EVENT_FIRST, (uint)SDL_EventType.SDL_EVENT_LAST);
+
+            for (var i = 0; i < count; i++)
+            {
+                ApplyEvent(&events[i]);
+            }
+
+            if (count < BatchSize)
+            {
                 return;
             }
         }
     }
 
-    /// <summary>Remembers the restored position of the window, which GLFW cannot read while it is maximized.</summary>
-    private static (int X, int Y, int Width, int Height) RestoredBounds;
-
-    private static void TrackRestoredBounds()
+    private static void ApplyEvent(SDL_Event* e)
     {
-        if (GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Maximized) || GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Iconified) || Ui.Window.IsFullscreen)
+        if (e->type == WakeEvent)
+        {
+            Volatile.Write(ref WakePosted, 0);
+            return;
+        }
+
+        switch ((SDL_EventType)e->type)
+        {
+            case SDL_EventType.SDL_EVENT_QUIT:
+                CloseRequested = true;
+                return;
+            case SDL_EventType.SDL_EVENT_SYSTEM_THEME_CHANGED:
+                InputArrived = true;
+                App.SystemThemeChanged();
+                return;
+            case SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+            case SDL_EventType.SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+                UpdateRefreshRate();
+                return;
+        }
+
+        var window = SDL_GetWindowFromEvent(e);
+
+        if (window == null)
         {
             return;
         }
 
-        GLFW.GetWindowPos(MainWindow, out var x, out var y);
-        GLFW.GetWindowSize(MainWindow, out var width, out var height);
-        RestoredBounds = (x, y, width, height);
+        if (window == MainWindow)
+        {
+            ApplyMainWindowEvent(e);
+            return;
+        }
+
+        foreach (var child in Children)
+        {
+            if (child.Window == window)
+            {
+                child.ApplyEvent(e);
+                return;
+            }
+        }
+    }
+
+    private static void ApplyMainWindowEvent(SDL_Event* e)
+    {
+        switch ((SDL_EventType)e->type)
+        {
+            case SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+                CloseRequested = true;
+                return;
+            case SDL_EventType.SDL_EVENT_WINDOW_EXPOSED:
+                ForcePresent = true;
+                return;
+            case SDL_EventType.SDL_EVENT_WINDOW_MINIMIZED:
+                InputArrived = true;
+                Ui.RaiseWindowMinimized();
+                return;
+            case SDL_EventType.SDL_EVENT_WINDOW_MAXIMIZED:
+            case SDL_EventType.SDL_EVENT_WINDOW_RESTORED:
+            case SDL_EventType.SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+            case SDL_EventType.SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+            case SDL_EventType.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+                InputArrived = true;
+                return;
+            case SDL_EventType.SDL_EVENT_WINDOW_HIT_TEST:
+                CountTitleBarPress();
+                return;
+        }
+
+        // Not every window manager keeps input from the owner of a modal window
+        if (ModalChild is { } modal && IsPointerOrKey((SDL_EventType)e->type))
+        {
+            if ((SDL_EventType)e->type == SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN)
+            {
+                modal.Activate();
+            }
+
+            return;
+        }
+
+        InputArrived |= Input.Apply(MainWindow, e);
+    }
+
+    private static bool IsPointerOrKey(SDL_EventType type) => type
+        is (>= SDL_EventType.SDL_EVENT_KEY_DOWN and <= SDL_EventType.SDL_EVENT_KEYBOARD_LAST)
+        or (>= SDL_EventType.SDL_EVENT_MOUSE_MOTION and <= SDL_EventType.SDL_EVENT_MOUSE_LAST)
+        or (>= SDL_EventType.SDL_EVENT_FINGER_DOWN and <= SDL_EventType.SDL_EVENT_PINCH_LAST)
+        or SDL_EventType.SDL_EVENT_DROP_FILE;
+
+    /// <summary>
+    /// Toggles maximize on the second press of a double-click on the title bar, where the system takes the presses to
+    /// move the window. Windows reports hovering this way too, but gets its title bar presses as input.
+    /// </summary>
+    private static void CountTitleBarPress()
+    {
+        if (OperatingSystem.IsWindows() || !Ui.Window.CanDrag)
+        {
+            return;
+        }
+
+        float x;
+        float y;
+        SDL_GetMouseState(&x, &y);
+
+        if (Input.CountPress(new Vector2(x, y) * SDL_GetWindowPixelDensity(MainWindow)))
+        {
+            Ui.Window.ToggleMaximize();
+        }
+    }
+
+    /// <summary>Tells the system which parts of a borderless window resize or move it.</summary>
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static SDL_HitTestResult HitTest(SDL_Window* window, SDL_Point* point, nint data)
+    {
+        if (!App.CustomTitleBar || HasFlag(window, SDL_WindowFlags.SDL_WINDOW_FULLSCREEN))
+        {
+            return SDL_HitTestResult.SDL_HITTEST_NORMAL;
+        }
+
+        if (!HasFlag(window, SDL_WindowFlags.SDL_WINDOW_MAXIMIZED))
+        {
+            var edge = HitEdge(window, point->x, point->y);
+
+            if (edge != SDL_HitTestResult.SDL_HITTEST_NORMAL)
+            {
+                return edge;
+            }
+        }
+
+        // Windows would keep hover from a title bar it moves, so there BeginMove starts the drag
+        if (!OperatingSystem.IsWindows() && Ui.Window.CanDrag)
+        {
+            return SDL_HitTestResult.SDL_HITTEST_DRAGGABLE;
+        }
+
+        return SDL_HitTestResult.SDL_HITTEST_NORMAL;
+    }
+
+    private static SDL_HitTestResult HitEdge(SDL_Window* window, int x, int y)
+    {
+        int width;
+        int height;
+        SDL_GetWindowSize(window, &width, &height);
+        var border = ResizeBorder * Ui.Scale / SDL_GetWindowPixelDensity(window);
+        var left = x < border;
+        var right = x >= width - border;
+        var top = y < border;
+        var bottom = y >= height - border;
+
+        return (left, right, top, bottom) switch
+        {
+            (true, _, true, _) => SDL_HitTestResult.SDL_HITTEST_RESIZE_TOPLEFT,
+            (true, _, _, true) => SDL_HitTestResult.SDL_HITTEST_RESIZE_BOTTOMLEFT,
+            (true, _, _, _) => SDL_HitTestResult.SDL_HITTEST_RESIZE_LEFT,
+            (_, true, true, _) => SDL_HitTestResult.SDL_HITTEST_RESIZE_TOPRIGHT,
+            (_, true, _, true) => SDL_HitTestResult.SDL_HITTEST_RESIZE_BOTTOMRIGHT,
+            (_, true, _, _) => SDL_HitTestResult.SDL_HITTEST_RESIZE_RIGHT,
+            (_, _, true, _) => SDL_HitTestResult.SDL_HITTEST_RESIZE_TOP,
+            (_, _, _, true) => SDL_HitTestResult.SDL_HITTEST_RESIZE_BOTTOM,
+            _ => SDL_HitTestResult.SDL_HITTEST_NORMAL,
+        };
     }
 
     private static void WaitUntilReady()
     {
         // Maps take tens of seconds to load in Debug builds
-        var deadline = GLFW.GetTime() + 60;
-        while (!App.IsReady && GLFW.GetTime() < deadline)
+        var deadline = Now + 60;
+        while (!App.IsReady && Now < deadline)
         {
-            GLFW.WaitEventsTimeout(0.05);
+            WantsFrame = false;
+            WaitForEvents(Now + 0.05);
 
             // Views may only start loading once built, such as file tabs whose viewer is made on first build
             RunFrame(force: false);
@@ -351,7 +545,7 @@ internal static unsafe partial class AppHost
         const int WarmupFrames = 2000;
         const int MeasuredFrames = 1000;
 
-        GLFW.GetFramebufferSize(MainWindow, out var width, out var height);
+        var (width, height) = PixelSize(MainWindow);
         var collectionsBefore = 0;
         var processBefore = 0L;
         var keyFrames = 0;
@@ -409,304 +603,96 @@ internal static unsafe partial class AppHost
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{collections} gen0 collections, last frame {PreviousList.Count} quads in {PreviousList.Batches.Count} draws"));
     }
 
-    /// <summary>Resets the GLFW window hints to a hidden window with the OpenGL 4.6 core context every window and shared context uses.</summary>
-    private static void SetContextHints()
+    private static (int Width, int Height) PixelSize(SDL_Window* window)
     {
-        GLFW.DefaultWindowHints();
-        GLFW.WindowHint(WindowHintClientApi.ClientApi, ClientApi.OpenGlApi);
-        GLFW.WindowHint(WindowHintInt.ContextVersionMajor, 4);
-        GLFW.WindowHint(WindowHintInt.ContextVersionMinor, 6);
-        GLFW.WindowHint(WindowHintOpenGlProfile.OpenGlProfile, OpenGlProfile.Core);
-        GLFW.WindowHint(WindowHintBool.OpenGLForwardCompat, true);
-        GLFW.WindowHint(WindowHintInt.DepthBits, 0);
-        GLFW.WindowHint(WindowHintInt.StencilBits, 0);
-        GLFW.WindowHint(WindowHintBool.Visible, false);
+        int width;
+        int height;
+        SDL_GetWindowSizeInPixels(window, &width, &height);
+        return (width, height);
     }
 
-    private static void CreateWindow()
+    /// <summary>
+    /// Creates a hidden window of a size in logical pixels with the OpenGL 4.6 core context every window uses, in the
+    /// share group of the main window's, and leaves the context current.
+    /// </summary>
+    private static GlWindow CreateGlWindow(string title, float width, float height, float scale, SDL_WindowFlags flags)
     {
-        SetContextHints();
-        GLFW.WindowHint(WindowHintBool.ScaleToMonitor, true);
-        GLFW.WindowHint(WindowHintBool.Decorated, !App.CustomTitleBar);
+        SDL_GL_SetAttribute(SDL_GLAttr.SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+        SDL_GL_SetAttribute(SDL_GLAttr.SDL_GL_CONTEXT_MINOR_VERSION, 6);
+        SDL_GL_SetAttribute(SDL_GLAttr.SDL_GL_CONTEXT_PROFILE_MASK, (int)SDL_GLProfile.SDL_GL_CONTEXT_PROFILE_CORE);
+        SDL_GL_SetAttribute(SDL_GLAttr.SDL_GL_CONTEXT_FLAGS, (int)SDL_GLContextFlag.SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+        SDL_GL_SetAttribute(SDL_GLAttr.SDL_GL_DEPTH_SIZE, 0);
+        SDL_GL_SetAttribute(SDL_GLAttr.SDL_GL_STENCIL_SIZE, 0);
 
-        MainWindow = GLFW.CreateWindow(1100, 700, App.Title, null, null);
-        if (MainWindow == null)
+        if (MainContext != null)
         {
-            throw new InvalidOperationException("Failed to create an OpenGL 4.6 core window");
+            SDL_GL_MakeCurrent(MainWindow, MainContext);
+            SDL_GL_SetAttribute(SDL_GLAttr.SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
         }
+
+        flags |= SDL_WindowFlags.SDL_WINDOW_OPENGL | SDL_WindowFlags.SDL_WINDOW_HIDDEN | SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        var window = SDL_CreateWindow(title, (int)(width * scale), (int)(height * scale), flags);
+
+        if (window == null)
+        {
+            throw new InvalidOperationException($"Failed to create a window: {SDL_GetError()}");
+        }
+
+        var context = SDL_GL_CreateContext(window);
+
+        if (context == null)
+        {
+            throw new InvalidOperationException($"This app needs a graphics driver with OpenGL 4.6: {SDL_GetError()}");
+        }
+
+        return new GlWindow(window, context);
+    }
+
+    /// <summary>Window units per logical pixel: the content scale where windows are sized in pixels, 1 where they are sized in points.</summary>
+    private static float WindowUnits(SDL_Window* window) => SDL_GetWindowDisplayScale(window) / SDL_GetWindowPixelDensity(window);
+
+    private static void CreateWindow(float scale)
+    {
+        var flags = SDL_WindowFlags.SDL_WINDOW_RESIZABLE;
+
+        if (App.CustomTitleBar)
+        {
+            flags |= SDL_WindowFlags.SDL_WINDOW_BORDERLESS;
+        }
+
+        var created = CreateGlWindow(App.Title, 1100, 700, scale, flags);
+        MainWindow = created.Window;
+        MainContext = created.Context;
+
+        var minimumSize = (int)(MinimumWindowSize * WindowUnits(MainWindow));
+        SDL_SetWindowMinimumSize(MainWindow, minimumSize, minimumSize);
 
         if (App.WindowBounds is { } bounds && IsOnAMonitor(bounds))
         {
-            GLFW.SetWindowPos(MainWindow, bounds.X, bounds.Y);
-            GLFW.SetWindowSize(MainWindow, bounds.Width, bounds.Height);
-        }
-        else
-        {
-            // A borderless window opens at the work area origin, so center it like a decorated one
-            GLFW.GetMonitorWorkarea(GLFW.GetPrimaryMonitor(), out var areaX, out var areaY, out var areaWidth, out var areaHeight);
-            GLFW.GetWindowSize(MainWindow, out var width, out var height);
-            GLFW.SetWindowPos(MainWindow, areaX + ((areaWidth - width) / 2), areaY + ((areaHeight - height) / 2));
+            SDL_SetWindowPosition(MainWindow, bounds.X, bounds.Y);
+            SDL_SetWindowSize(MainWindow, bounds.Width, bounds.Height);
         }
 
         if (App.WindowMaximized)
         {
-            GLFW.MaximizeWindow(MainWindow);
+            SDL_MaximizeWindow(MainWindow);
         }
 
-        // Applies only while the cursor is disabled, so captured motion skips pointer acceleration
-        if (GLFW.RawMouseMotionSupported())
-        {
-            GLFW.SetInputMode(MainWindow, RawMouseMotionAttribute.RawMouseMotion, true);
-        }
-
-        GLFW.MakeContextCurrent(MainWindow);
-        GLFW.SwapInterval(1);
+        SDL_GL_SetSwapInterval(1);
     }
 
-    private static void InstallCallbacks()
+    private static void CreateCursors()
     {
-        CursorPosCallback = (_, x, y) =>
+        foreach (var cursor in Enum.GetValues<UiCursor>())
         {
-            InputArrived = true;
-            var (scaleX, scaleY) = FramebufferScale(MainWindow);
-
-            // Hold the captured cursor where it was taken, so it cannot hover the sidebar or the resize border
-            if (CursorCaptured)
+            Cursors[(int)cursor] = SDL_CreateSystemCursor(cursor switch
             {
-                Ui.Input.CapturedDelta += new Vector2((float)(x - CursorX) * scaleX, (float)(y - CursorY) * scaleY);
-                CursorX = x;
-                CursorY = y;
-                return;
-            }
-
-            CursorX = x;
-            CursorY = y;
-
-            if (Moving || ResizingEdges != Edges.None)
-            {
-                DragWindow();
-                return;
-            }
-
-            HoveredEdges = HitEdges(x, y);
-            UpdateCursor();
-
-            Ui.Input.MouseX = (float)x * scaleX;
-            Ui.Input.MouseY = (float)y * scaleY;
-        };
-
-        MouseButtonCallback = (_, button, action, _) =>
-        {
-            InputArrived = true;
-
-            switch (button)
-            {
-                case MouseButton.Left when action == InputAction.Press && HoveredEdges != Edges.None:
-                    ResizingEdges = HoveredEdges;
-                    StartDrag();
-                    break;
-                case MouseButton.Left when action == InputAction.Press:
-                    var now = GLFW.GetTime();
-                    Ui.Input.MouseDown = true;
-                    Ui.Input.MousePressed = true;
-                    Ui.Input.Touch = IsTouchMessage();
-                    var position = new Vector2(Ui.Input.MouseX, Ui.Input.MouseY);
-                    Ui.Input.DoubleClick = now - LastPressTime < 0.4 && Vector2.Distance(position, LastPressPosition) < Ui.Px(DoubleClickSlop);
-                    LastPressTime = Ui.Input.DoubleClick ? 0 : now;
-                    LastPressPosition = position;
-                    break;
-                case MouseButton.Left when action == InputAction.Release:
-                    // A press that moved, such as a swipe, starts no double-click
-                    if (Vector2.Distance(new Vector2(Ui.Input.MouseX, Ui.Input.MouseY), LastPressPosition) >= Ui.Px(DoubleClickSlop))
-                    {
-                        LastPressTime = 0;
-                    }
-
-                    Moving = false;
-                    ResizingEdges = Edges.None;
-                    Ui.Input.MouseDown = false;
-                    Ui.Input.MouseReleased = true;
-                    break;
-                case MouseButton.Right:
-                    Ui.Input.RightDown = action == InputAction.Press;
-                    Ui.Input.RightPressed |= action == InputAction.Press;
-                    Ui.Input.RightReleased |= action == InputAction.Release;
-                    break;
-                case MouseButton.Middle:
-                    Ui.Input.MiddleDown = action == InputAction.Press;
-                    Ui.Input.MiddlePressed |= action == InputAction.Press;
-                    break;
-                case MouseButton.Button4 when action == InputAction.Press:
-                    Ui.Input.Keys.Add(UiKey.Back);
-                    break;
-                case MouseButton.Button5 when action == InputAction.Press:
-                    Ui.Input.Keys.Add(UiKey.Forward);
-                    break;
-            }
-        };
-
-        ScrollCallback = (_, _, y) =>
-        {
-            InputArrived = true;
-            Ui.Input.WheelY += (float)y;
-        };
-
-        KeyCallback = (_, key, _, action, mods) => ApplyKey(Ui.Input, key, action, mods);
-
-        CharCallback = (_, codepoint) => ApplyChar(Ui.Input, codepoint);
-        FocusCallback = (_, focused) => ApplyFocus(Ui, focused);
-
-        IconifyCallback = (_, iconified) =>
-        {
-            InputArrived = true;
-
-            if (iconified)
-            {
-                Ui.RaiseWindowMinimized();
-            }
-        };
-
-        DropCallback = (_, count, paths) =>
-        {
-            InputArrived = true;
-
-            for (var i = 0; i < count; i++)
-            {
-                Ui.Input.Dropped.Add(Marshal.PtrToStringUTF8((nint)paths[i])!);
-            }
-        };
-
-        // Windows blocks the event loop while resizing, so draw from the refresh callback
-        RefreshCallback = _ => RunFrame(force: true);
-
-        GLFW.SetCursorPosCallback(MainWindow, CursorPosCallback);
-        GLFW.SetMouseButtonCallback(MainWindow, MouseButtonCallback);
-        GLFW.SetScrollCallback(MainWindow, ScrollCallback);
-        GLFW.SetKeyCallback(MainWindow, KeyCallback);
-        GLFW.SetCharCallback(MainWindow, CharCallback);
-        GLFW.SetWindowFocusCallback(MainWindow, FocusCallback);
-        GLFW.SetWindowIconifyCallback(MainWindow, IconifyCallback);
-        GLFW.SetDropCallback(MainWindow, DropCallback);
-        GLFW.SetWindowRefreshCallback(MainWindow, RefreshCallback);
-    }
-
-    /// <summary>Applies a GLFW key event to the input of a window: modifiers, held keys and pressed keys.</summary>
-    private static void ApplyChar(InputState input, uint codepoint)
-    {
-        InputArrived = true;
-
-        // Characters outside the BMP are rare in paths and searches, so they are dropped
-        if (codepoint is >= 32 and < 0xFFFF)
-        {
-            input.Typed.Add((char)codepoint);
-        }
-    }
-
-    private static void ApplyFocus(Ui ui, bool focused)
-    {
-        InputArrived = true;
-        ui.WindowFocused = focused;
-
-        if (!focused)
-        {
-            ui.Input.ReleaseAll();
-        }
-    }
-
-    private static Cursor* StandardCursor(UiCursor cursor) => cursor switch
-    {
-        UiCursor.Hand => HandCursor,
-        UiCursor.ResizeHorizontal => ResizeEWCursor,
-        UiCursor.ResizeVertical => ResizeNSCursor,
-        UiCursor.Text => TextCursor,
-        _ => null,
-    };
-
-    private static void ApplyKey(InputState input, Keys key, InputAction action, KeyModifiers mods)
-    {
-        InputArrived = true;
-        var alt = (mods & KeyModifiers.Alt) != 0;
-        input.Ctrl = (mods & KeyModifiers.Control) != 0;
-        input.Shift = (mods & KeyModifiers.Shift) != 0;
-        input.Alt = alt;
-
-        UiKey? held = key switch
-        {
-            Keys.W => UiKey.W,
-            Keys.A => UiKey.A,
-            Keys.S => UiKey.S,
-            Keys.D => UiKey.D,
-            Keys.Q => UiKey.Q,
-            Keys.E => UiKey.E,
-            Keys.C => UiKey.C,
-            Keys.F => UiKey.F,
-            Keys.O => UiKey.O,
-            Keys.V => UiKey.V,
-            Keys.X => UiKey.X,
-            Keys.Y => UiKey.Y,
-            Keys.Z => UiKey.Z,
-            Keys.Escape => UiKey.Escape,
-            Keys.Space => UiKey.Space,
-            Keys.Up => UiKey.Up,
-            Keys.Down => UiKey.Down,
-            Keys.Left => UiKey.Left,
-            Keys.Right => UiKey.Right,
-            Keys.D1 => UiKey.One,
-            Keys.D2 => UiKey.Two,
-            Keys.D3 => UiKey.Three,
-            Keys.D4 => UiKey.Four,
-            Keys.LeftShift or Keys.RightShift => UiKey.Shift,
-            Keys.LeftControl or Keys.RightControl => UiKey.Ctrl,
-            Keys.LeftAlt or Keys.RightAlt => UiKey.Alt,
-            _ => null,
-        };
-
-        if (held is { } heldKey)
-        {
-            input.SetHeld(heldKey, action != InputAction.Release);
-        }
-
-        if (action == InputAction.Release)
-        {
-            return;
-        }
-
-        UiKey? mapped = key switch
-        {
-            Keys.Up => UiKey.Up,
-            Keys.Down => UiKey.Down,
-            Keys.PageUp => UiKey.PageUp,
-            Keys.PageDown => UiKey.PageDown,
-            Keys.Home => UiKey.Home,
-            Keys.End => UiKey.End,
-            Keys.Enter or Keys.KeyPadEnter => UiKey.Enter,
-            Keys.Backspace => UiKey.Backspace,
-            Keys.Left when alt => UiKey.Back,
-            Keys.Right when alt => UiKey.Forward,
-            Keys.Left => UiKey.Left,
-            Keys.Right => UiKey.Right,
-            Keys.Escape => UiKey.Escape,
-            Keys.Tab => UiKey.Tab,
-            Keys.Delete => UiKey.Delete,
-            Keys.F5 => UiKey.F5,
-            Keys.F3 => UiKey.F3,
-            Keys.F4 => UiKey.F4,
-            Keys.F10 => UiKey.F10,
-            Keys.Menu => UiKey.ContextMenu,
-            Keys.F11 => UiKey.F11,
-            Keys.H => UiKey.H,
-            Keys.L => UiKey.L,
-            Keys.R => UiKey.R,
-            Keys.U => UiKey.U,
-            Keys.D0 or Keys.KeyPad0 => UiKey.Zero,
-            Keys.Equal or Keys.KeyPadAdd => UiKey.Plus,
-            Keys.Minus or Keys.KeyPadSubtract => UiKey.Minus,
-            _ => held,
-        };
-
-        if (mapped is { } uiKey)
-        {
-            input.Keys.Add(uiKey);
+                UiCursor.Hand => SDL_SystemCursor.SDL_SYSTEM_CURSOR_POINTER,
+                UiCursor.ResizeHorizontal => SDL_SystemCursor.SDL_SYSTEM_CURSOR_EW_RESIZE,
+                UiCursor.ResizeVertical => SDL_SystemCursor.SDL_SYSTEM_CURSOR_NS_RESIZE,
+                UiCursor.Text => SDL_SystemCursor.SDL_SYSTEM_CURSOR_TEXT,
+                _ => SDL_SystemCursor.SDL_SYSTEM_CURSOR_DEFAULT,
+            });
         }
     }
 
@@ -729,9 +715,23 @@ internal static unsafe partial class AppHost
     /// <summary>Wakes the main loop to present the new images of <see cref="LiveTexture"/>s, from any thread.</summary>
     public static void WakeToPresent() => WakeMainLoop();
 
+    /// <summary>Type of the event that wakes the main loop, registered with SDL.</summary>
+    private static uint WakeEvent;
+
+    /// <summary>1 while a wake event waits in the queue, set from any thread.</summary>
+    private static int WakePosted;
+
     private static void WakeMainLoop()
     {
-        GLFW.PostEmptyEvent();
+        if (Interlocked.Exchange(ref WakePosted, 1) == 0)
+        {
+            var e = new SDL_Event { type = WakeEvent };
+
+            if (!SDL_PushEvent(&e))
+            {
+                Volatile.Write(ref WakePosted, 0);
+            }
+        }
 
         // The move and size loop never returns to the main loop, so it runs the frame instead
         if (SizeMoveDepth > 0)
@@ -764,7 +764,7 @@ internal static unsafe partial class AppHost
         var timedFrameAt = Math.Min(TimedFrameAt, NextChildTimedFrame());
 
         // Every window builds on input to any, as a dialog's controls can change the main window and the reverse
-        var build = WantsFrame || InputArrived || Interlocked.Exchange(ref BuildRequested, 0) != 0 || GLFW.GetTime() >= timedFrameAt;
+        var build = WantsFrame || InputArrived || Interlocked.Exchange(ref BuildRequested, 0) != 0 || Now >= timedFrameAt;
         InputArrived = false;
 
         // Children first, so what their controls change shows in the main window this frame
@@ -780,23 +780,25 @@ internal static unsafe partial class AppHost
     private static bool RunMainFrame(bool build)
     {
         var newImages = false;
+        var exposed = ForcePresent;
+        ForcePresent = false;
 
         foreach (var texture in PreviousList.LiveTextures)
         {
             newImages |= texture.TakeImage();
         }
 
-        GLFW.GetFramebufferSize(MainWindow, out var width, out var height);
+        var (width, height) = PixelSize(MainWindow);
 
         if (build || width != PresentedWidth || height != PresentedHeight)
         {
-            return RunFrame(force: newImages);
+            return RunFrame(force: newImages || exposed);
         }
 
-        if (newImages)
+        if (newImages || exposed)
         {
             Renderer.Render(PreviousList, width, height, App.ClearColor);
-            GLFW.SwapBuffers(MainWindow);
+            SDL_GL_SwapWindow(MainWindow);
             PresentCount++;
         }
 
@@ -808,7 +810,7 @@ internal static unsafe partial class AppHost
     {
         force |= CapturePath != null;
 
-        GLFW.GetFramebufferSize(MainWindow, out var width, out var height);
+        var (width, height) = PixelSize(MainWindow);
         if (width == 0 || height == 0)
         {
             // Restoring a minimized window builds it, so wait for nothing until then
@@ -818,12 +820,11 @@ internal static unsafe partial class AppHost
 
         var start = Stopwatch.GetTimestamp();
         FrameCount++;
-        var now = GLFW.GetTime();
+        var now = Now;
         var deltaTime = (float)(now - LastFrameTime);
         LastFrameTime = now;
 
-        GLFW.GetWindowContentScale(MainWindow, out var scale, out _);
-        Ui.Scale = scale;
+        Ui.Scale = SDL_GetWindowDisplayScale(MainWindow);
 
         Ui.BeginFrame(width, height, deltaTime);
         App.Build(Ui);
@@ -854,245 +855,127 @@ internal static unsafe partial class AppHost
                 CaptureDone!.SetResult();
             }
 
-            GLFW.SwapBuffers(MainWindow);
+            SDL_GL_SwapWindow(MainWindow);
             PresentCount++;
             PresentedWidth = width;
             PresentedHeight = height;
             (CurrentList, PreviousList) = (PreviousList, CurrentList);
         }
 
-        TimedFrameAt = GLFW.GetTime() + Ui.NextTimedFrame;
-        UpdateCursor();
+        TimedFrameAt = Now + Ui.NextTimedFrame;
         UpdateCursorCapture();
+        UpdateCursor(MainWindow, Ui);
+        UpdateTextInput(MainWindow, Ui);
         return Ui.WantsAnotherFrame;
     }
 
     private static void UpdateCursorCapture()
     {
-        if (Ui.WantsCursorCaptured == CursorCaptured)
+        if (Ui.WantsCursorCaptured != Input.Captured)
         {
-            return;
-        }
-
-        CursorCaptured = Ui.WantsCursorCaptured;
-        HoveredEdges = Edges.None;
-        var mode = CursorCaptured ? CursorModeValue.CursorDisabled : CursorModeValue.CursorNormal;
-        GLFW.SetInputMode(MainWindow, CursorStateAttribute.Cursor, mode);
-    }
-
-    private static void UpdateCursor()
-    {
-        var cursor = (HoveredEdges | ResizingEdges) switch
-        {
-            Edges.Left or Edges.Right => ResizeEWCursor,
-            Edges.Top or Edges.Bottom => ResizeNSCursor,
-            Edges.Left | Edges.Top or Edges.Right | Edges.Bottom => ResizeNWSECursor,
-            Edges.Right | Edges.Top or Edges.Left | Edges.Bottom => ResizeNESWCursor,
-            _ => null,
-        };
-
-        if (cursor == null)
-        {
-            cursor = StandardCursor(Ui.WantedCursor);
-        }
-
-        if (cursor != ShownCursor)
-        {
-            ShownCursor = cursor;
-            GLFW.SetCursor(MainWindow, cursor);
+            Input.Captured = Ui.WantsCursorCaptured;
+            SDL_SetWindowRelativeMouseMode(MainWindow, Input.Captured);
         }
     }
 
-    /// <summary>Edges of a borderless, restored window under the cursor, in window coordinates.</summary>
-    private static Edges HitEdges(double x, double y)
+    /// <summary>Shows the cursor a window wants while the mouse is over it.</summary>
+    private static void UpdateCursor(SDL_Window* window, Ui ui)
     {
-        if (!App.CustomTitleBar || GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Maximized))
+        if (SDL_GetMouseFocus() == window && ui.WantedCursor != ShownCursor)
         {
-            return Edges.None;
+            ShownCursor = ui.WantedCursor;
+            SDL_SetCursor(Cursors[(int)ShownCursor]);
         }
-
-        GLFW.GetWindowSize(MainWindow, out var width, out var height);
-        var border = ResizeBorder * Ui.Scale;
-        var edges = Edges.None;
-
-        if (x < border)
-        {
-            edges |= Edges.Left;
-        }
-        else if (x >= width - border)
-        {
-            edges |= Edges.Right;
-        }
-
-        if (y < border)
-        {
-            edges |= Edges.Top;
-        }
-        else if (y >= height - border)
-        {
-            edges |= Edges.Bottom;
-        }
-
-        return edges;
     }
 
-    private static void StartDrag()
+    /// <summary>Takes typed text, with input methods, only while a control reads it, so keys that move the camera compose nothing.</summary>
+    private static void UpdateTextInput(SDL_Window* window, Ui ui)
     {
-        GLFW.GetWindowPos(MainWindow, out var x, out var y);
-        GLFW.GetWindowSize(MainWindow, out var width, out var height);
-        DragStartRect = (x, y, width, height);
-        DragStartCursor = (x + CursorX, y + CursorY);
+        if (ui.WantsText != SDL_TextInputActive(window))
+        {
+            if (ui.WantsText)
+            {
+                SDL_StartTextInput(window);
+            }
+            else
+            {
+                SDL_StopTextInput(window);
+            }
+        }
+
+        if (ui.WantsText)
+        {
+            var density = SDL_GetWindowPixelDensity(window);
+            var caret = ui.CaretRect;
+            var area = new SDL_Rect
+            {
+                x = (int)(caret.X / density),
+                y = (int)(caret.Y / density),
+                w = (int)(caret.Width / density),
+                h = (int)(caret.Height / density),
+            };
+            SDL_SetTextInputArea(window, &area, 0);
+        }
     }
 
-    /// <summary>Moves or resizes the window by the cursor travel in screen coordinates since the drag started.</summary>
-    private static void DragWindow()
+    private sealed class SdlHostWindow : IHostWindow
     {
-        const int MinimumSize = 320;
+        public nint Handle => (nint)MainWindow;
 
-        GLFW.GetWindowPos(MainWindow, out var windowX, out var windowY);
-        var deltaX = (int)(windowX + CursorX - DragStartCursor.X);
-        var deltaY = (int)(windowY + CursorY - DragStartCursor.Y);
-        var (x, y, width, height) = DragStartRect;
+        public nint NativeHandle => Win32Handle(MainWindow);
 
-        if (Moving)
-        {
-            GLFW.SetWindowPos(MainWindow, x + deltaX, y + deltaY);
-            return;
-        }
+        public bool CanDrag { get; set; }
 
-        if ((ResizingEdges & Edges.Left) != 0)
-        {
-            deltaX = Math.Min(deltaX, width - MinimumSize);
-            x += deltaX;
-            width -= deltaX;
-        }
-        else if ((ResizingEdges & Edges.Right) != 0)
-        {
-            width = Math.Max(MinimumSize, width + deltaX);
-        }
+        public bool IsMaximized => HasFlag(MainWindow, SDL_WindowFlags.SDL_WINDOW_MAXIMIZED);
 
-        if ((ResizingEdges & Edges.Top) != 0)
-        {
-            deltaY = Math.Min(deltaY, height - MinimumSize);
-            y += deltaY;
-            height -= deltaY;
-        }
-        else if ((ResizingEdges & Edges.Bottom) != 0)
-        {
-            height = Math.Max(MinimumSize, height + deltaY);
-        }
-
-        GLFW.SetWindowPos(MainWindow, x, y);
-        GLFW.SetWindowSize(MainWindow, width, height);
-    }
-
-    private sealed class GlfwHostWindow : IHostWindow
-    {
-        public bool IsMaximized => GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Maximized);
-
-        private (int X, int Y, int Width, int Height)? Windowed;
-
-        public bool IsFullscreen => Windowed != null;
+        public bool IsFullscreen => HasFlag(MainWindow, SDL_WindowFlags.SDL_WINDOW_FULLSCREEN);
 
         public void Activate()
         {
-            if (GLFW.GetWindowAttrib(MainWindow, WindowAttributeGetBool.Iconified))
+            if (HasFlag(MainWindow, SDL_WindowFlags.SDL_WINDOW_MINIMIZED))
             {
-                GLFW.RestoreWindow(MainWindow);
+                SDL_RestoreWindow(MainWindow);
             }
 
-            GLFW.FocusWindow(MainWindow);
+            SDL_RaiseWindow(MainWindow);
         }
 
-        public void SetFullscreen(bool fullscreen)
+        public void SetFullscreen(bool fullscreen) => SDL_SetWindowFullscreen(MainWindow, fullscreen);
+
+        public void Minimize() => SDL_MinimizeWindow(MainWindow);
+
+        public void Close()
         {
-            if (fullscreen == IsFullscreen)
-            {
-                return;
-            }
-
-            if (Windowed is { } windowed)
-            {
-                Windowed = null;
-                GLFW.SetWindowMonitor(MainWindow, null, windowed.X, windowed.Y, windowed.Width, windowed.Height, 0);
-                return;
-            }
-
-            GLFW.GetWindowPos(MainWindow, out var x, out var y);
-            GLFW.GetWindowSize(MainWindow, out var width, out var height);
-            Windowed = (x, y, width, height);
-
-            var monitor = GLFW.GetPrimaryMonitor();
-            var mode = GLFW.GetVideoMode(monitor);
-            GLFW.SetWindowMonitor(MainWindow, monitor, 0, 0, mode->Width, mode->Height, mode->RefreshRate);
+            CloseRequested = true;
+            WakeMainLoop();
         }
-
-        public void Minimize() => GLFW.IconifyWindow(MainWindow);
-
-        public void Close() => GLFW.SetWindowShouldClose(MainWindow, true);
 
         public void ToggleMaximize()
         {
             if (IsMaximized)
             {
-                GLFW.RestoreWindow(MainWindow);
+                SDL_RestoreWindow(MainWindow);
             }
             else
             {
-                GLFW.MaximizeWindow(MainWindow);
+                SDL_MaximizeWindow(MainWindow);
             }
         }
 
-        public void BeginMove()
+        public void BeginMove() => SystemMovePending = OperatingSystem.IsWindows();
+
+        public GlWindow CreateSharedContext()
         {
-            if (HasSystemMove)
-            {
-                SystemMovePending = true;
-                return;
-            }
-
-            if (IsMaximized)
-            {
-                // Restore under the cursor, keeping its relative position along the title bar
-                GLFW.GetWindowSize(MainWindow, out var maximizedWidth, out _);
-                GLFW.GetWindowPos(MainWindow, out var maximizedX, out var maximizedY);
-                var fraction = CursorX / maximizedWidth;
-                GLFW.RestoreWindow(MainWindow);
-                GLFW.GetWindowSize(MainWindow, out var width, out _);
-                var restoredX = (int)(maximizedX + CursorX - (fraction * width));
-                GLFW.SetWindowPos(MainWindow, restoredX, maximizedY);
-                CursorX = fraction * width;
-            }
-
-            Moving = true;
-            StartDrag();
+            var window = CreateGlWindow(string.Empty, 1, 1, 1, 0);
+            SDL_GL_MakeCurrent(MainWindow, MainContext);
+            return window;
         }
-
-        public SharedGlContext CreateSharedContext()
-        {
-            SetContextHints();
-            var window = GLFW.CreateWindow(1, 1, string.Empty, null, MainWindow);
-
-            if (window == null)
-            {
-                throw new InvalidOperationException("Failed to create a shared GL context.");
-            }
-
-            var handle = (nint)window;
-            return new SharedGlContext(() => GLFW.MakeContextCurrent((Window*)handle), () => GLFW.DestroyWindow((Window*)handle));
-        }
-
-        public nint NativeHandle => OperatingSystem.IsWindows() ? GLFW.GetWin32Window(MainWindow) : 0;
 
         public void SetVerticalSync(bool enabled)
         {
-            GLFW.MakeContextCurrent(MainWindow);
-            GLFW.SwapInterval(enabled ? 1 : 0);
+            SDL_GL_MakeCurrent(MainWindow, MainContext);
+            SDL_GL_SetSwapInterval(enabled ? 1 : 0);
         }
-
-        public string? GetClipboard() => GLFW.GetClipboardString(MainWindow);
-
-        public void SetClipboard(string text) => GLFW.SetClipboardString(MainWindow, text);
     }
 
     private static void Mark(string stage)

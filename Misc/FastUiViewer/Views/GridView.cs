@@ -153,7 +153,7 @@ internal sealed class GridView : IResourceViewer
 
         if (SelectedRow >= 0 && ui.Input.CtrlPressed(UiKey.C))
         {
-            ui.Window.SetClipboard(string.Join('\t', Rows[SelectedRow]));
+            Clipboard.SetText(string.Join('\t', Rows[SelectedRow]));
         }
     }
 

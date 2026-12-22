@@ -558,7 +558,7 @@ internal sealed class CodeView
 
         if (input.CtrlPressed(UiKey.C) && Anchor != Head)
         {
-            ui.Window.SetClipboard(SelectedText());
+            Clipboard.SetText(SelectedText());
         }
     }
 

@@ -15,14 +15,15 @@ namespace FastUi;
 /// <summary>
 /// Sound player with info text, a waveform and seek bar to scrub, play, loop and rewind buttons, the time and a volume
 /// slider, laid out like the Source 2 Viewer audio panel. Decodes with the renderer's <see cref="SoundCache"/> and plays
-/// through <see cref="WaveOut"/> on a thread of its own.
+/// through <see cref="AudioOutput"/> on a thread of its own.
 /// </summary>
 internal sealed class SoundView : IResourceViewer
 {
     private const int SampleRate = 48000;
     private const int Channels = 2;
-    private const int BufferFrames = 1024;
-    private const int BufferCount = 6;
+
+    /// <summary>Frames to queue ahead of the device, 85 ms, which is also how late a volume change is heard.</summary>
+    private const int QueueFrames = 4096;
     private const double SeekStepSeconds = 5;
     private const float VolumeStep = 0.05f;
     private const float SliderInset = 7;
@@ -69,15 +70,22 @@ internal sealed class SoundView : IResourceViewer
 
     // Shared with the playback thread under Sync; frames are positions in the decoded sound
     private volatile bool Disposed;
-    private WaveOut? Output;
+    private AudioOutput? Output;
     private bool Playing;
     private bool Looping;
+
+    /// <summary>Next frame to queue.</summary>
     private int Position;
-    private int PlayedFrame;
-    private long PlayedTimestamp;
-    private int OldestBuffer;
-    private int BuffersInFlight;
-    private readonly int[] BufferEnds = new int[BufferCount];
+
+    /// <summary>Whether <see cref="Position"/> went back to the loop start since the last seek.</summary>
+    private bool Wrapped;
+
+    /// <summary>Whether the end of the sound is queued.</summary>
+    private bool ReachedEnd;
+
+    /// <summary>Frame that is heard next while paused.</summary>
+    private int PausedFrame;
+    private readonly short[] WriteBuffer = new short[1024 * Channels];
 
     // UI thread only
     private float Progress;
@@ -247,7 +255,7 @@ internal sealed class SoundView : IResourceViewer
             return;
         }
 
-        WaveOut? output;
+        AudioOutput? output;
 
         lock (Sync)
         {
@@ -258,9 +266,9 @@ internal sealed class SoundView : IResourceViewer
 
             try
             {
-                Output = new WaveOut(SampleRate, Channels, BufferFrames, BufferCount);
+                Output = new AudioOutput(SampleRate, Channels, isFloat: false);
             }
-            catch (Exception e) when (e is IOException or PlatformNotSupportedException)
+            catch (IOException e)
             {
                 OutputError = e.Message;
             }
@@ -288,45 +296,37 @@ internal sealed class SoundView : IResourceViewer
                 Step(output);
             }
 
-            output.Completed.WaitOne();
+            output.Pulled.WaitOne();
         }
     }
 
-    /// <summary>Takes back the buffers the device finished and queues new ones while playing. Caller holds Sync.</summary>
-    private void Step(WaveOut output)
+    /// <summary>Queues samples while playing, and stops once the end was heard. Caller holds Sync.</summary>
+    private void Step(AudioOutput output)
     {
-        while (BuffersInFlight > 0 && output.IsDone(OldestBuffer))
-        {
-            PlayedFrame = BufferEnds[OldestBuffer];
-            PlayedTimestamp = Stopwatch.GetTimestamp();
-            OldestBuffer = (OldestBuffer + 1) % BufferCount;
-            BuffersInFlight--;
-        }
-
         if (!Playing)
         {
             return;
         }
 
-        while (BuffersInFlight < BufferCount)
+        while (!ReachedEnd && output.QueuedFrames < QueueFrames)
         {
-            var index = (OldestBuffer + BuffersInFlight) % BufferCount;
-            var frames = Fill(output.GetBuffer(index));
+            var frames = Fill(WriteBuffer);
 
             if (frames == 0)
             {
+                ReachedEnd = true;
+                output.Flush();
                 break;
             }
 
-            output.Write(index, frames);
-            BufferEnds[index] = Position;
-            BuffersInFlight++;
+            output.Write<short>(WriteBuffer.AsSpan(0, frames * Channels));
         }
 
-        if (BuffersInFlight == 0)
+        if (ReachedEnd && output.UnplayedFrames == 0)
         {
             Playing = false;
-            PlayedFrame = TotalFrames;
+            PausedFrame = TotalFrames;
+            output.Pause();
             Wake();
         }
     }
@@ -350,6 +350,7 @@ internal sealed class SoundView : IResourceViewer
                 }
 
                 Position = LoopStart;
+                Wrapped = true;
             }
 
             var count = Math.Min(frames - written, end - Position);
@@ -368,38 +369,34 @@ internal sealed class SoundView : IResourceViewer
         return written;
     }
 
-    /// <summary>The frame being heard, advanced by the time since the last finished buffer. Caller holds Sync.</summary>
+    /// <summary>The frame being heard. Caller holds Sync.</summary>
     private int CurrentFrame()
     {
-        if (!Playing || BuffersInFlight == 0)
+        if (!Playing)
         {
-            return PlayedFrame;
+            return PausedFrame;
         }
 
-        var elapsed = Math.Min(Stopwatch.GetElapsedTime(PlayedTimestamp).TotalSeconds * SampleRate, BufferFrames);
-        var frame = PlayedFrame + (int)elapsed;
+        var frame = Position - Output!.UnplayedFrames;
 
-        if (Looping && PlayedFrame < LoopEnd && frame >= LoopEnd)
+        // Frames queued before the wrap are at the end of the loop
+        while (Wrapped && frame < LoopStart)
         {
-            frame -= LoopEnd - LoopStart;
+            frame += LoopEnd - LoopStart;
         }
 
-        return Math.Min(frame, TotalFrames);
+        return Math.Clamp(frame, 0, TotalFrames);
     }
 
     /// <summary>Moves playback to a frame, dropping the audio already queued. Caller holds Sync.</summary>
     private void SeekLocked(int frame)
     {
-        if (BuffersInFlight > 0)
-        {
-            Output!.Reset();
-            BuffersInFlight = 0;
-        }
-
+        Output?.Clear();
         Position = Math.Clamp(frame, 0, TotalFrames);
-        PlayedFrame = Position;
-        PlayedTimestamp = Stopwatch.GetTimestamp();
-        Output?.Completed.Set();
+        PausedFrame = Position;
+        Wrapped = false;
+        ReachedEnd = false;
+        Output?.Pulled.Set();
     }
 
     private void Seek(float progress)
@@ -427,14 +424,14 @@ internal sealed class SoundView : IResourceViewer
                 return;
             }
 
-            if (PlayedFrame >= TotalFrames)
+            if (PausedFrame >= TotalFrames)
             {
                 SeekLocked(0);
             }
 
             Playing = true;
-            PlayedTimestamp = Stopwatch.GetTimestamp();
-            Output.Completed.Set();
+            Output.Resume();
+            Output.Pulled.Set();
         }
     }
 
@@ -451,6 +448,7 @@ internal sealed class SoundView : IResourceViewer
             // Resume from what was heard rather than from what was queued
             var frame = CurrentFrame();
             Playing = false;
+            Output!.Pause();
             SeekLocked(frame);
         }
     }
@@ -460,6 +458,7 @@ internal sealed class SoundView : IResourceViewer
         lock (Sync)
         {
             Looping = !Looping;
+            ReachedEnd = false;
         }
     }
 
@@ -739,7 +738,7 @@ internal sealed class SoundView : IResourceViewer
         lock (Sync)
         {
             Disposed = true;
-            Output?.Completed.Set();
+            Output?.Pulled.Set();
         }
 
         // Output is opened after decoding, so the thread is in its wait loop and stops at the signal

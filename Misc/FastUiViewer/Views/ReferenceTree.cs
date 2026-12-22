@@ -97,7 +97,7 @@ internal sealed class ReferenceTree : IResourceViewer
 
         if (Selected?.Path is { } selectedPath && !ui.TextFocused && ui.Input.CtrlPressed(UiKey.C))
         {
-            ui.Window.SetClipboard(selectedPath);
+            Clipboard.SetText(selectedPath);
         }
 
         var list = ui.Node().Expand().FlowDir(Axis.Y).PaddingY(4).ScrollY().Background(Theme.AppMiddle);

@@ -139,7 +139,7 @@ internal sealed class ExportView(FolderExport export) : IDisposable
             {
                 if (Sidebar.Button(ui, "Open folder"))
                 {
-                    AboutView.OpenWithShell(OutputPath!);
+                    Shell.OpenPath(OutputPath!);
                 }
             }
 
