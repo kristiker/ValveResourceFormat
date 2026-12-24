@@ -415,6 +415,10 @@ namespace ValveResourceFormat.Renderer.SceneNodes
         /// <summary>Hands the effect and its children the points a control point carries, which outlast a restart.</summary>
         public void SetControlPointSnapshot(int index, ParticleSnapshot snapshot) => ParticleSimulation.SetControlPointSnapshot(index, snapshot);
 
+        /// <summary>Gives a control point a model, for the functions that place particles on its bones.</summary>
+        public void SetControlPointModel(int index, Model model, ModelSceneNode modelNode)
+            => GetControlPoint(index).ModelObject = new ParticleModelNodeObject(model, modelNode, Scene.RendererContext.FileLoader);
+
         /// <summary>
         /// Places a control point at a transform, taking its position, forward direction and rotation.
         /// Control point 0 is seeded from this node's transform with the same computation.
