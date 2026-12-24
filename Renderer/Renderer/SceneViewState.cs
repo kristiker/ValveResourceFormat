@@ -740,8 +740,7 @@ public sealed class SceneViewState
                 if ((customPasses & (CustomRenderPasses.EffectsBloom | CustomRenderPasses.EffectsBloomOccluder)) != 0)
                 {
                     effectsBloomRenderList.Add(customRender);
-                    HasEffectsBloom |= (customPasses & CustomRenderPasses.EffectsBloom) != 0
-                        && node is not (ParticleSceneNode { IsPlaying: false } or ParticleSceneNode { IsFinished: true });
+                    HasEffectsBloom |= (customPasses & CustomRenderPasses.EffectsBloom) != 0;
                 }
 
                 if ((customPasses & CustomRenderPasses.ScreenSpace) != 0)

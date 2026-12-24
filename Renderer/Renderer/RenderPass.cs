@@ -91,8 +91,8 @@ namespace ValveResourceFormat.Renderer
         ScreenSpace = 1 << 7,
 
         /// <summary>
-        /// Draws into the effects bloom map like <see cref="EffectsBloom"/>, but only in frames where something
-        /// else glows. For geometry that hides glow and has none of its own.
+        /// Hides the glow of <see cref="EffectsBloom"/> nodes behind it, without glowing itself. Does not cause the
+        /// effects bloom map to be drawn when nothing glows.
         /// </summary>
         EffectsBloomOccluder = 1 << 8,
 
