@@ -1,10 +1,10 @@
 #version 460
 
+#include "common/multisampling.slang"
+
 layout (local_size_x = 8, local_size_y = 8) in;
 
-#define D_MSAA_SAMPLES 0
-
-uniform sampler2DMS g_tSourceDepthMsaa;
+uniform sampler2DSamples g_tSourceDepthMsaa;
 layout(binding = 1, r32f) uniform writeonly image2D g_tDestDepth;
 
 void main()

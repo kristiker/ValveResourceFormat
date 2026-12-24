@@ -3,6 +3,7 @@
 #include "common/utils.slang"
 #include "common/view_constants.slang"
 #include "common/luminance_histogram.slang"
+#include "common/multisampling.slang"
 
 layout (local_size_x = 8, local_size_y = 8) in;
 
@@ -11,9 +12,7 @@ layout (local_size_x = 8, local_size_y = 8) in;
 // Also bins the average luminance of each pixel's samples into the auto exposure histogram
 #define D_HISTOGRAM 0
 
-uniform int g_iSampleCount;
-
-uniform sampler2DMS g_tSourceMsaa;
+uniform sampler2DSamples g_tSourceMsaa;
 layout(binding = 1, rgba16f) uniform writeonly image2D g_tDest;
 
 #if D_HISTOGRAM == 1
@@ -29,13 +28,13 @@ shared uint localHistogram[256];
 uniform mat4 g_invViewProjMatrix;
 uniform vec4 g_vLensPlane;
 uniform vec4 g_vNearFarScaleBias;
-uniform sampler2DMS g_tSceneDepthMsaa; // bound above the reserved slots, this is a per draw input
+uniform sampler2DSamples g_tSceneDepthMsaa; // bound above the reserved slots, this is a per draw input
 #endif
 
 // Writes the resolved pixel and returns the average color of its samples
 vec3 ResolvePixel(ivec2 coord)
 {
-    float invNumSamples = 1.0 / float(g_iSampleCount);
+    float invNumSamples = 1.0 / float(D_MSAA_SAMPLES);
     vec3 resolved = vec3(0.0);
     vec3 averageColor = vec3(0.0);
 
@@ -48,7 +47,7 @@ vec3 ResolvePixel(ivec2 coord)
     float outputAlpha = 0.0;
 #endif
 
-    for (int i = 0; i < g_iSampleCount; i++)
+    for (int i = 0; i < D_MSAA_SAMPLES; i++)
     {
         vec4 texel = texelFetch(g_tSourceMsaa, coord, i);
         // Flush NaN/+Inf to 0; clamp(NaN/+Inf, ...) otherwise returns 65504 (white) on NVIDIA and blows up bloom.

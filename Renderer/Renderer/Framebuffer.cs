@@ -35,7 +35,7 @@ public class Framebuffer
     public int NumMips { get; set; } = 1;
 
     /// <summary>
-    /// Number of MSAA samples; 0 means no multisampling.
+    /// Number of MSAA samples; 0 or 1 means no multisampling.
     /// </summary>
     public int NumSamples { get; set; }
 
@@ -182,7 +182,7 @@ public class Framebuffer
     /// <param name="name">Debug label for the framebuffer.</param>
     /// <param name="width">Width in pixels.</param>
     /// <param name="height">Height in pixels.</param>
-    /// <param name="msaa">Number of MSAA samples; 0 disables multisampling.</param>
+    /// <param name="msaa">Number of MSAA samples; 0 or 1 disables multisampling.</param>
     /// <param name="colorFormat">Color attachment format, or <see langword="null"/> for depth-only.</param>
     /// <param name="depthFormat">Depth attachment format, or <see langword="null"/> for color-only.</param>
     public static Framebuffer Prepare(string name, int width, int height, int msaa, ImageFormat? colorFormat, ImageFormat? depthFormat)
@@ -271,8 +271,9 @@ public class Framebuffer
         return true;
     }
 
+    // Drivers may round a multisampled texture of one sample up to two, and Vulkan does not allow one
     private static TextureTarget TargetForSampleCount(int numSamples)
-        => numSamples > 0 ? TextureTarget.Texture2DMultisample : TextureTarget.Texture2D;
+        => numSamples > 1 ? TextureTarget.Texture2DMultisample : TextureTarget.Texture2D;
 
     private void CreateAttachments()
     {

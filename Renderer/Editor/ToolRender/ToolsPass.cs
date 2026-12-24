@@ -107,9 +107,9 @@ public sealed class ToolsPass : IDisposable
         // Drawn so the samples average as linear colors
         using (GraphicsContext.RenderState.Scope(depthTest: false, depthWrite: false, blend: false))
         {
-            resolveShader.Use();
-            resolveShader.SetTexture("g_tSourceMsaa", output.Color);
-            resolveShader.SetUniform("g_iSampleCount", output.NumSamples);
+            var shader = resolveShader.WithCombo("D_MSAA_SAMPLES", (byte)output.NumSamples);
+            shader.Use();
+            shader.SetTexture("g_tSourceMsaa", output.Color);
 
             GL.BindVertexArray(rendererContext.MeshBufferCache.EmptyVAO);
             GL.DrawArrays(PrimitiveType.Triangles, 0, 3);

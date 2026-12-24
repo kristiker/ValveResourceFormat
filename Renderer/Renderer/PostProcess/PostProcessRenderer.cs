@@ -133,11 +133,11 @@ namespace ValveResourceFormat.Renderer.PostProcess
         /// <summary>
         /// Loads all post-processing shaders and initializes sub-renderers for the given MSAA sample count.
         /// </summary>
-        /// <param name="msaaSamples">The MSAA sample count used to select shader variants.</param>
+        /// <param name="msaaSamples">The MSAA sample count whose shader variants are loaded up front.</param>
         public void Load(int msaaSamples)
         {
             var msaa = (byte)msaaSamples;
-            shaderMsaaResolve = RendererContext.ShaderLoader.LoadShader("msaa_resolve");
+            shaderMsaaResolve = RendererContext.ShaderLoader.LoadShader("msaa_resolve", ("D_MSAA_SAMPLES", msaa));
             shaderDepthResolve = RendererContext.ShaderLoader.LoadShader("depth_resolve", ("D_MSAA_SAMPLES", msaa));
             shaderPostProcess = RendererContext.ShaderLoader.LoadShader("post_processing", ("D_BLOOM", 0));
             shaderPostProcessBloom = RendererContext.ShaderLoader.LoadShader("post_processing", ("D_BLOOM", 1));
@@ -172,9 +172,9 @@ namespace ValveResourceFormat.Renderer.PostProcess
 
             if (resolveColor)
             {
-                shaderMsaaResolve.Use();
-                shaderMsaaResolve.SetTexture("g_tSourceMsaa", source.Color);
-                shaderMsaaResolve.SetUniform("g_iSampleCount", source.NumSamples);
+                var shader = shaderMsaaResolve.WithCombo("D_MSAA_SAMPLES", (byte)source.NumSamples);
+                shader.Use();
+                shader.SetTexture("g_tSourceMsaa", source.Color);
                 GL.BindImageTexture(1, destColor.Handle, 0, false, 0,
                     TextureAccess.WriteOnly, SizedInternalFormat.Rgba16f);
                 GL.DispatchCompute(groupsX, groupsY, 1);
@@ -182,8 +182,9 @@ namespace ValveResourceFormat.Renderer.PostProcess
 
             if (resolveDepth)
             {
-                shaderDepthResolve.Use();
-                shaderDepthResolve.SetTexture("g_tSourceDepthMsaa", source.Depth);
+                var shader = shaderDepthResolve.WithCombo("D_MSAA_SAMPLES", (byte)source.NumSamples);
+                shader.Use();
+                shader.SetTexture("g_tSourceDepthMsaa", source.Depth);
                 GL.BindImageTexture(1, destDepth.Handle, 0, false, 0,
                     TextureAccess.WriteOnly, SizedInternalFormat.R32f);
                 GL.DispatchCompute(groupsX, groupsY, 1);
@@ -316,13 +317,13 @@ namespace ValveResourceFormat.Renderer.PostProcess
             {
                 var dofCombo = (byte)(DOF.Enabled ? 1 : 0);
                 var histogramCombo = (byte)(meterLuminance ? 1 : 0);
-                var msaaResolveShader = shaderMsaaResolve.WithCombo("D_DOF", dofCombo).WithCombo("D_HISTOGRAM", histogramCombo);
+                var msaaResolveShader = shaderMsaaResolve.WithCombo("D_MSAA_SAMPLES", (byte)colorBufferRead.NumSamples)
+                    .WithCombo("D_DOF", dofCombo).WithCombo("D_HISTOGRAM", histogramCombo);
 
                 msaaResolveShader.Use();
                 msaaResolveShader.SetTexture("g_tSourceMsaa", colorBufferRead.Color);
                 GL.BindImageTexture(1, resolveTarget.Handle, 0, false, 0,
                     TextureAccess.WriteOnly, SizedInternalFormat.Rgba16f);
-                msaaResolveShader.SetUniform("g_iSampleCount", colorBufferRead.NumSamples);
 
                 if (DOF.Enabled)
                 {
