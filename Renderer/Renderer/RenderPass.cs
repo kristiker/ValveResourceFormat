@@ -90,6 +90,12 @@ namespace ValveResourceFormat.Renderer
         /// </summary>
         ScreenSpace = 1 << 7,
 
+        /// <summary>
+        /// Draws into the effects bloom map like <see cref="EffectsBloom"/>, but only in frames where something
+        /// else glows. For geometry that hides glow and has none of its own.
+        /// </summary>
+        EffectsBloomOccluder = 1 << 8,
+
         /// <summary>Draws in the opaque and translucent passes, the default for a node that draws itself.</summary>
         Default = Opaque | Translucent,
     }

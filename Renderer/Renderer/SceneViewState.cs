@@ -33,8 +33,8 @@ public sealed class SceneViewState
     /// <summary>Gets whether anything is queued to draw into the water effects map this frame.</summary>
     public bool HasWaterEffects => waterEffectsRenderList.Count > 0;
 
-    /// <summary>Gets whether anything is queued to draw into the effects bloom map this frame.</summary>
-    public bool HasEffectsBloom => effectsBloomRenderList.Count > 0;
+    /// <summary>Gets whether anything that glows is queued to draw into the effects bloom map this frame.</summary>
+    public bool HasEffectsBloom { get; private set; }
 
     /// <summary>Gets whether any opaque draw that overrides its bloom amount is queued this frame.</summary>
     public bool HasBloomAmount => bloomAmountRenderList.Count > 0;
@@ -508,6 +508,7 @@ public sealed class SceneViewState
 
         waterEffectsRenderList.Clear();
         effectsBloomRenderList.Clear();
+        HasEffectsBloom = false;
         bloomAmountRenderList.Clear();
         screenSpaceRenderList.Clear();
         orderIndependentFills.Clear();
@@ -736,9 +737,11 @@ public sealed class SceneViewState
                     waterEffectsRenderList.Add(customRender);
                 }
 
-                if ((customPasses & CustomRenderPasses.EffectsBloom) != 0)
+                if ((customPasses & (CustomRenderPasses.EffectsBloom | CustomRenderPasses.EffectsBloomOccluder)) != 0)
                 {
                     effectsBloomRenderList.Add(customRender);
+                    HasEffectsBloom |= (customPasses & CustomRenderPasses.EffectsBloom) != 0
+                        && node is not (ParticleSceneNode { IsPlaying: false } or ParticleSceneNode { IsFinished: true });
                 }
 
                 if ((customPasses & CustomRenderPasses.ScreenSpace) != 0)
