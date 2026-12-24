@@ -1752,6 +1752,12 @@ public class Renderer : ISceneHost
 
         if (isStandardPass)
         {
+            // With the viewmodel in it, which hides the glow behind it
+            if (NeedsLayerMap(mainView, RenderLayer.Bloom) || NeedsLayerMap(mainView, RenderLayer.BloomAmount))
+            {
+                GrabFramebufferCopy(renderContext.Framebuffer, copyColor: false, copyDepth: true);
+            }
+
             RenderEffectsBloomMap(mainView, renderContext);
             RenderBloomAmountMap(mainView, renderContext);
         }
@@ -2258,6 +2264,19 @@ public class Renderer : ISceneHost
                 {
                     case RenderLayer.Bloom:
                         state.RenderEffectsBloomLayer(renderContext);
+
+                        if (state.HasViewmodelEffectsBloom)
+                        {
+                            using var viewmodelRange = GraphicsContext.RenderState.ScopeDynamic(depthRange: DepthRange.Viewmodel);
+
+                            SetViewConstants(ViewmodelView(view), state);
+                            SetLightCullConstants(state, targetRemap);
+                            ViewBuffer.Update();
+
+                            renderContext.Camera = ViewmodelCamera;
+                            state.RenderViewmodelEffectsBloomLayer(renderContext);
+                        }
+
                         break;
 
                     case RenderLayer.BloomAmount:

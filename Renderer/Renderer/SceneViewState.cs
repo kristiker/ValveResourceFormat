@@ -36,6 +36,9 @@ public sealed class SceneViewState
     /// <summary>Gets whether anything that glows is queued to draw into the effects bloom map this frame.</summary>
     public bool HasEffectsBloom { get; private set; }
 
+    /// <summary>Gets whether any of the effects bloom layer belongs to the viewmodel.</summary>
+    public bool HasViewmodelEffectsBloom => viewmodelEffectsBloomRenderList.Count > 0;
+
     /// <summary>Gets whether any opaque draw that overrides its bloom amount is queued this frame.</summary>
     public bool HasBloomAmount => bloomAmountRenderList.Count > 0;
 
@@ -115,6 +118,7 @@ public sealed class SceneViewState
     /// <summary>Translucent draws that go to the water effects map instead of the scene.</summary>
     private readonly List<MeshBatchRenderer.Request> waterEffectsRenderList = [];
     private readonly List<MeshBatchRenderer.Request> effectsBloomRenderList = [];
+    private readonly List<MeshBatchRenderer.Request> viewmodelEffectsBloomRenderList = [];
 
     /// <summary>Opaque draws of materials that override their bloom amount, which draw again into the bloom amount map.</summary>
     private readonly List<MeshBatchRenderer.Request> bloomAmountRenderList = [];
@@ -508,6 +512,7 @@ public sealed class SceneViewState
 
         waterEffectsRenderList.Clear();
         effectsBloomRenderList.Clear();
+        viewmodelEffectsBloomRenderList.Clear();
         HasEffectsBloom = false;
         bloomAmountRenderList.Clear();
         screenSpaceRenderList.Clear();
@@ -739,7 +744,7 @@ public sealed class SceneViewState
 
                 if ((customPasses & (CustomRenderPasses.EffectsBloom | CustomRenderPasses.EffectsBloomOccluder)) != 0)
                 {
-                    effectsBloomRenderList.Add(customRender);
+                    (isViewmodel ? viewmodelEffectsBloomRenderList : effectsBloomRenderList).Add(customRender);
                     HasEffectsBloom |= (customPasses & CustomRenderPasses.EffectsBloom) != 0;
                 }
 
@@ -1518,6 +1523,17 @@ public sealed class SceneViewState
         renderContext.RenderPass = RenderPass.Translucent;
         renderContext.Layer = RenderLayer.Bloom;
         MeshBatchRenderer.Render(effectsBloomRenderList, renderContext);
+    }
+
+    /// <summary>Renders what the viewmodel adds to the effects bloom layer.</summary>
+    /// <param name="renderContext">The render context for this pass, expected to use the dedicated viewmodel camera and depth range.</param>
+    public void RenderViewmodelEffectsBloomLayer(Scene.RenderContext renderContext)
+    {
+        using var _ = new GLDebugGroup("Viewmodel Effects Bloom Render");
+
+        renderContext.RenderPass = RenderPass.Translucent;
+        renderContext.Layer = RenderLayer.Bloom;
+        MeshBatchRenderer.Render(viewmodelEffectsBloomRenderList, renderContext);
     }
 
     /// <summary>Renders the draw calls that fill the bloom amount map; the caller owns the render target.</summary>

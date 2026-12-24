@@ -33,7 +33,10 @@ namespace ValveResourceFormat.Blocks
         /// </summary>
         internal int Serial { get; private set; }
 
-        internal void SetParticleCount(uint count)
+        /// <summary>
+        /// Sets how many rows a runtime snapshot holds, after its attribute arrays were rewritten in place.
+        /// </summary>
+        public void SetParticleCount(uint count)
         {
             NumParticles = count;
             Serial++;

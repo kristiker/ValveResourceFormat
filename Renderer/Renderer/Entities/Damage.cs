@@ -19,6 +19,9 @@ public enum DamageType
 
     /// <summary>Physics impacts, from falling or being struck. Not scaled.</summary>
     Crush,
+
+    /// <summary>Fire. Not scaled.</summary>
+    Burn,
 }
 
 /// <summary>Which part of a character a hit landed on, the group ids its hitboxes carry.</summary>
