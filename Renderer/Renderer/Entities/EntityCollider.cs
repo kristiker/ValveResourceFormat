@@ -103,7 +103,7 @@ public sealed class EntityCollider
         var localFrom = Vector3.Transform(from, inverseTransform);
         var localTo = Vector3.Transform(to, inverseTransform);
 
-        var result = Shape.TraceAABB(localFrom, localTo, halfExtents, CollisionGroup.Player, detectStartSolid);
+        var result = Shape.TraceAABB(localFrom, localTo, halfExtents, "player", detectStartSolid);
 
         if (!result.Hit)
         {
@@ -151,7 +151,7 @@ public sealed class EntityCollider
             return false;
         }
 
-        return Shape.IntersectsAABB(Vector3.Transform(center, inverseTransform), halfExtents, CollisionGroup.Player);
+        return Shape.IntersectsAABB(Vector3.Transform(center, inverseTransform), halfExtents, "player");
     }
 
     /// <summary>Tests whether a world-space point is inside this shape's solid volume.</summary>
