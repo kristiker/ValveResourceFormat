@@ -478,7 +478,7 @@ namespace ValveResourceFormat.Renderer.Particles.Renderers
                 return;
             }
 
-            drawShader.Use();
+            drawShader.UseWithMaterial();
             VertexArray.Bind(vaoHandle, drawShader);
             material.Render(drawShader);
 

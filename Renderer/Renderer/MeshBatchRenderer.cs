@@ -269,7 +269,7 @@ namespace ValveResourceFormat.Renderer
                             uniforms.ShaderProgramId = shader.GetUniformLocation("shaderProgramId");
                         }
 
-                        shader.Use();
+                        shader.UseWithMaterial();
 
                         Debug.Assert(context.Scene.InstanceBufferGpu != null && context.Scene.TransformBufferGpu != null);
                         context.Scene.TransformBufferGpu.BindBufferBase();

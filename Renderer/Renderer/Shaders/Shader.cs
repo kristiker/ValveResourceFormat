@@ -572,6 +572,21 @@ namespace ValveResourceFormat.Renderer.Shaders
             Default.BindGlobals(this);
         }
 
+        /// <summary>
+        /// Makes this the current program for a <see cref="RenderMaterial.Render"/> that follows, which binds the
+        /// constant buffer of the material.
+        /// </summary>
+        internal void UseWithMaterial()
+        {
+            EnsureLoaded();
+            GL.UseProgram(Program);
+
+            if (IgnoreMaterialData)
+            {
+                Default.BindGlobals(this);
+            }
+        }
+
         /// <summary>Sets a packed global uniform in this shader's own constant buffer.</summary>
         /// <remarks>
         /// For shaders drawn without a material. When a material is bound, the draw reads the constant buffer
@@ -781,6 +796,37 @@ namespace ValveResourceFormat.Renderer.Shaders
             return textureUnits.GetValueOrDefault(name, -1);
         }
 
+        private readonly List<(string Name, int Unit, RenderTexture Texture)> unitTextures = [];
+        private uint? unitTexturesVersion;
+
+        /// <summary>
+        /// Gets the samplers a material binds to texture units, with their units and default textures. Mostly
+        /// empty, as packed samplers are read by handle.
+        /// </summary>
+        internal List<(string Name, int Unit, RenderTexture Texture)> UnitTextures
+        {
+            get
+            {
+                EnsureLoaded();
+
+                if (unitTexturesVersion != Default.Textures.Version)
+                {
+                    unitTexturesVersion = Default.Textures.Version;
+                    unitTextures.Clear();
+
+                    foreach (var (name, texture) in Default.Textures)
+                    {
+                        if (textureUnits.TryGetValue(name, out var unit))
+                        {
+                            unitTextures.Add((name, unit, texture));
+                        }
+                    }
+                }
+
+                return unitTextures;
+            }
+        }
+
         /// <summary>
         /// Points the named sampler at a texture, returning <see langword="false"/> if the texture or the sampler is absent.
         /// </summary>
@@ -848,6 +894,7 @@ namespace ValveResourceFormat.Renderer.Shaders
 
             Uniforms.Clear();
             textureUnits.Clear();
+            unitTexturesVersion = null;
         }
 #endif
     }

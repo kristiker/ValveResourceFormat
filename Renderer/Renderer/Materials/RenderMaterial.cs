@@ -845,16 +845,8 @@ namespace ValveResourceFormat.Renderer.Materials
 
             var userConfigSampler = GetUserConfigSampler(shader);
 
-            // Packed samplers have no texture unit, as they are read by handle from the buffer just bound
-            foreach (var (name, defaultTexture) in shader.Default.Textures)
+            foreach (var (name, unit, defaultTexture) in shader.UnitTextures)
             {
-                var unit = shader.GetTextureUnit(name);
-
-                if (unit < 0)
-                {
-                    continue;
-                }
-
                 var texture = Textures.GetValueOrDefault(name, defaultTexture);
                 GL.BindTextureUnit(unit, texture.Handle);
 
