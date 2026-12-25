@@ -1042,7 +1042,7 @@ public abstract partial class BaseEntity
 
         foreach (var pusher in pushers)
         {
-            if (pusher.IsCollidable && pusher.Collider!.OverlapsVolume(center, probeExtents))
+            if (pusher.IsCollidable && pusher.Collider!.OverlapsVolume(center, probeExtents, CollisionGroup.Player))
             {
                 return true;
             }

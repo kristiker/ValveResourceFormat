@@ -259,7 +259,7 @@ public class ViewmodelSceneNode : ModelSceneNode
     private static Rubikon.TraceResult? TraceKnifeSwing(UserInput input, Vector3 from, Vector3 forward, float range)
     {
         var to = from + forward * range;
-        var trace = TraceWorldAndEntities(input, from, to);
+        var trace = TraceWorldAndEntities(input, from, to, CollisionGroup.Decal);
 
         if (trace.Hit)
         {
@@ -306,7 +306,7 @@ public class ViewmodelSceneNode : ModelSceneNode
 
         // Swept hits carry no surface property, so find the struck surface with a ray toward the contact
         var direction = Vector3.Normalize(toContact);
-        var surface = TraceWorldAndEntities(input, from, contactPoint + direction * KnifeDecalTraceOvershoot);
+        var surface = TraceWorldAndEntities(input, from, contactPoint + direction * KnifeDecalTraceOvershoot, CollisionGroup.Decal);
 
         if (!surface.Hit)
         {
@@ -340,7 +340,7 @@ public class ViewmodelSceneNode : ModelSceneNode
             0f);
 
         var end = camera.Location + direction * BulletRange;
-        var trace = TraceWorldAndEntities(input, camera.Location, end);
+        var trace = TraceWorldAndEntities(input, camera.Location, end, CollisionGroup.Decal);
 
         if (trace.Hit)
         {
@@ -390,10 +390,8 @@ public class ViewmodelSceneNode : ModelSceneNode
     }
 
     // Brush and prop entities carry their own colliders, which move with them, so the world alone misses doors
-    internal static Rubikon.TraceResult TraceWorldAndEntities(UserInput input, Vector3 from, Vector3 to, CollisionGroup? group = null)
+    internal static Rubikon.TraceResult TraceWorldAndEntities(UserInput input, Vector3 from, Vector3 to, CollisionGroup group)
     {
-        group ??= CollisionGroup.Decal;
-
         var trace = input.PhysicsWorld?.TraceRay(from, to, group) ?? new Rubikon.TraceResult();
         input.EntitySystem?.TraceRay(from, to, group, ref trace);
 
