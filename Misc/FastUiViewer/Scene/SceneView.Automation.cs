@@ -204,13 +204,13 @@ internal abstract partial class SceneView
 
         if (hull != null)
         {
-            hit = entities.PhysicsWorld.TraceAABB(start, end, extents, Rubikon.Cs2PlayerCollisionFilter, detectStartSolid: true);
+            hit = entities.PhysicsWorld.TraceAABB(start, end, extents, CollisionGroup.Player, detectStartSolid: true);
             entities.TraceAABB(start, end, extents, detectStartSolid: true, ref hit);
         }
         else
         {
-            hit = entities.PhysicsWorld.TraceRay(start, end, Rubikon.Cs2PlayerCollisionFilter);
-            entities.TraceRay(start, end, Rubikon.Cs2PlayerCollisionFilter, ref hit);
+            hit = entities.PhysicsWorld.TraceRay(start, end, CollisionGroup.Player);
+            entities.TraceRay(start, end, CollisionGroup.Player, ref hit);
         }
 
         if (triggers)
@@ -219,7 +219,7 @@ internal abstract partial class SceneView
             {
                 if (trigger is { IsEnabled: true, IsRemoved: false, Collider: { IsEmpty: false } collider })
                 {
-                    var triggerHit = hull != null ? collider.TraceAABB(start, end, extents, detectStartSolid: true) : collider.TraceRay(start, end, Rubikon.Cs2PlayerCollisionFilter);
+                    var triggerHit = hull != null ? collider.TraceAABB(start, end, extents, detectStartSolid: true) : collider.TraceRay(start, end, CollisionGroup.Player);
                     triggerHit.HitEntity = trigger;
                     hit.MinimizeWith(triggerHit);
                 }

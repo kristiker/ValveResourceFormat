@@ -859,12 +859,12 @@ public sealed class EntitySystem
     /// <summary>Gets whether an axis-aligned box overlaps any solid entity where it stands.</summary>
     /// <param name="center">Center of the box.</param>
     /// <param name="halfExtents">Half-extents of the box.</param>
-    /// <param name="collisionName">Collision interaction name used to filter shapes.</param>
-    public bool OverlapsSolidEntity(Vector3 center, Vector3 halfExtents, string collisionName = Rubikon.Cs2PlayerCollisionFilter)
+    /// <param name="group">What to collide with, or <see langword="null"/> for <see cref="CollisionGroup.Player"/>.</param>
+    public bool OverlapsSolidEntity(Vector3 center, Vector3 halfExtents, CollisionGroup? group = null)
     {
         foreach (var entity in entities)
         {
-            if (entity.IsCollidable && entity.Collider!.OverlapsVolume(center, halfExtents, collisionName))
+            if (entity.IsCollidable && entity.Collider!.OverlapsVolume(center, halfExtents, group))
             {
                 return true;
             }
@@ -877,7 +877,7 @@ public sealed class EntitySystem
     /// Traces a ray against every solid entity, narrowing <paramref name="result"/> to the nearest hit.
     /// </summary>
     /// <returns><see langword="true"/> when an entity produced the nearest hit.</returns>
-    public bool TraceRay(Vector3 from, Vector3 to, string collisionName, ref Rubikon.TraceResult result)
+    public bool TraceRay(Vector3 from, Vector3 to, CollisionGroup group, ref Rubikon.TraceResult result)
     {
         var hitEntity = false;
 
@@ -888,7 +888,7 @@ public sealed class EntitySystem
                 continue;
             }
 
-            var entityTrace = entity.Collider!.TraceRay(from, to, collisionName);
+            var entityTrace = entity.Collider!.TraceRay(from, to, group);
             entityTrace.HitEntity = entity;
 
             hitEntity |= result.MinimizeWith(entityTrace);
@@ -949,8 +949,8 @@ public sealed class EntitySystem
         // Not every water volume is tagged as water; some are plain untagged geometry
         static Rubikon.TraceResult TraceWater(EntityCollider collider, Vector3 from, Vector3 to)
         {
-            var trace = collider.TraceRay(from, to, Rubikon.WaterCollisionName);
-            trace.MinimizeWith(collider.TraceRay(from, to, Rubikon.DefaultGeometry));
+            var trace = collider.TraceRay(from, to, CollisionGroup.Water);
+            trace.MinimizeWith(collider.TraceRay(from, to, CollisionGroup.Default));
 
             return trace;
         }
@@ -1012,7 +1012,7 @@ public sealed class EntitySystem
     public BaseEntity? FindUseTarget(Vector3 from, Vector3 to)
     {
         // Seeded with the world, so a wall between the player and a button wins the trace
-        var nearest = PhysicsWorld.TraceRay(from, to, Rubikon.Cs2PlayerCollisionFilter);
+        var nearest = PhysicsWorld.TraceRay(from, to, CollisionGroup.Player);
         BaseEntity? target = null;
 
         foreach (var entity in entities)
@@ -1025,7 +1025,7 @@ public sealed class EntitySystem
                 continue;
             }
 
-            if (nearest.MinimizeWith(collider.TraceRay(from, to, Rubikon.Cs2PlayerCollisionFilter)))
+            if (nearest.MinimizeWith(collider.TraceRay(from, to, CollisionGroup.Player)))
             {
                 target = entity;
             }
