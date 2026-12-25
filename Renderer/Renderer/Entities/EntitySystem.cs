@@ -283,16 +283,28 @@ public sealed class EntitySystem
     }
 
     /// <summary>
-    /// Creates an entity at runtime and spawns and activates it there and then, into a spawn group that is
-    /// already spawned, such as the pieces a prop breaks into. Its keyvalues place it in the space of the
-    /// spawn group, as a map's own entities are.
+    /// Creates an entity from keyvalues, then spawns and activates it at once in a spawn group that has already
+    /// spawned. As in game, the origin and angles are in the world, while the entities of a map are moved by the
+    /// placement of their group.
     /// </summary>
     /// <param name="data">The entity's keyvalues.</param>
     /// <param name="spawnGroup">The spawn group the entity joins.</param>
-    /// <returns>The entity, or <see langword="null"/> if the keyvalues name no classname.</returns>
+    /// <returns>
+    /// The entity, or <see langword="null"/> if the keyvalues name no classname or a <c>worldspawn</c>.
+    /// </returns>
     public BaseEntity? SpawnEntity(Entity data, SpawnGroup spawnGroup)
     {
-        var entity = CreateEntity(data, spawnGroup);
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(spawnGroup);
+
+        var unplaced = new SpawnGroup(spawnGroup.MapName, spawnGroup.Scene, Matrix4x4.Identity)
+        {
+            Owner = spawnGroup.Owner ?? spawnGroup,
+            NameFixup = spawnGroup.NameFixup,
+            Layers = spawnGroup.Layers,
+        };
+
+        var entity = CreateEntity(data, unplaced);
 
         if (entity != null)
         {
@@ -303,8 +315,8 @@ public sealed class EntitySystem
     }
 
     /// <summary>
-    /// Spawns and then activates a batch of entities created by <see cref="CreateEntity"/>, which a spawn group
-    /// does once the groups it placed have finished.
+    /// Spawns and then activates a batch of entities created by <see cref="CreateEntity"/>. A spawn group
+    /// does this once the groups it placed have finished.
     /// </summary>
     /// <param name="batch">The entities, in the order they were created.</param>
     internal void SpawnEntities(List<BaseEntity> batch)
