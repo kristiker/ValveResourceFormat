@@ -270,10 +270,9 @@ bool testAABBOcclusion(vec3 bmin, vec3 bmax)
         return occluderDepth >= g_flDepthRangeMin;
     }
 
-    // Less popping in when crossing geometry
-    if (occluderDepth > 0.5)
+    // Less popping in when crossing geometry. Past the scene's range is the viewmodel, which hides all behind it
+    if (occluderDepth > 0.5 && occluderDepth <= g_flDepthRangeMax)
     {
-        // No occluder geometry, so not occluded
         return false;
     }
 
