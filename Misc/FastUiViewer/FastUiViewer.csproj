@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishAot>true</PublishAot>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <!-- XDocument parses the icon SVGs; without this the URL resolver links the whole HTTP stack -->
+    <XmlResolverIsNetworkingEnabledByDefault>false</XmlResolverIsNetworkingEnabledByDefault>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- SharpGLTF's unknown extension nodes serialize through reflection-based JsonNode APIs, and its assembly summaries count too -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2026;IL2104;IL3053</WarningsNotAsErrors>
+    <RootNamespace>FastUi</RootNamespace>
+    <ApplicationIcon>../Icons/source2viewer.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../FastUi/Framework/**/*.cs" LinkBase="Framework" />
+    <EmbeddedResource Include="../../GUI/Icons/**/*.svg" LogicalName="Icons/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../GUI/Icons/AssetTypes/aliases.txt" LogicalName="Icons/AssetTypes/aliases.txt" />
+    <EmbeddedResource Include="../../GUI/Utils/industrial_sunset_puresky.vtex_c" LogicalName="default_cubemap.vtex_c" />
+    <EmbeddedResource Include="../../THIRD_PARTY_NOTICES.txt" LogicalName="THIRD_PARTY_NOTICES.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ppy.SDL3-CS" Version="2026.1217.0" />
+    <PackageReference Include="FreeTypeSharp" Version="3.1.0" />
+    <ProjectReference Include="../../ValveResourceFormat/ValveResourceFormat.csproj" />
+    <ProjectReference Include="../../Renderer/Renderer.csproj" />
+  </ItemGroup>
+
+  <!-- Compiles the scripts of the eval automation tool -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+  </ItemGroup>
+</Project>

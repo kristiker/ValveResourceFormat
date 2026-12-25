@@ -1,0 +1,6 @@
+M:System.Threading.Tasks.Task.Wait;The UI thread draws every window, so continue in a callback, see Misc/FastUiViewer/AGENTS.md
+M:System.Threading.Tasks.Task.WaitAll;The UI thread draws every window, so continue in a callback, see Misc/FastUiViewer/AGENTS.md
+M:System.Threading.Tasks.Task.WaitAny;The UI thread draws every window, so continue in a callback, see Misc/FastUiViewer/AGENTS.md
+P:System.Threading.Tasks.Task`1.Result;The UI thread draws every window, so continue in a callback, see Misc/FastUiViewer/AGENTS.md
+M:System.Runtime.CompilerServices.TaskAwaiter.GetResult;The UI thread draws every window, so continue in a callback, see Misc/FastUiViewer/AGENTS.md
+M:System.Runtime.CompilerServices.TaskAwaiter`1.GetResult;The UI thread draws every window, so continue in a callback, see Misc/FastUiViewer/AGENTS.md

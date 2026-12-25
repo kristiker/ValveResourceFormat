@@ -1,0 +1,4 @@
+# Vendored code keeps its upstream style; analyzers and nullable checks skip it
+[*.cs]
+generated_code = true
+dotnet_analyzer_diagnostic.severity = none

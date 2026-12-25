@@ -196,8 +196,19 @@ public sealed class ToolGeometry
     /// <summary>Drops everything drawn, keeping the GL objects.</summary>
     public void Clear()
     {
-        batches.Clear();
-        handleBatches.Clear();
+        // Batches keep their lists, so shapes drawn again every frame allocate nothing
+        foreach (var batch in batches.Values)
+        {
+            batch.Lines.Clear();
+            batch.ThickLines.Clear();
+            batch.Triangles.Clear();
+        }
+
+        foreach (var batch in handleBatches.Values)
+        {
+            batch.Vertices.Clear();
+        }
+
         labels.Clear();
         ShapeCount = 0;
         Bounds = default;
@@ -267,7 +278,8 @@ public sealed class ToolGeometry
 
         foreach (var (state, batch) in batches)
         {
-            if (state.Layer != layer)
+            // Thick lines are also in Lines, so an empty batch has neither
+            if (state.Layer != layer || (batch.Lines.Count == 0 && batch.Triangles.Count == 0))
             {
                 continue;
             }
@@ -314,7 +326,7 @@ public sealed class ToolGeometry
 
         foreach (var (state, batch) in handleBatches)
         {
-            if (state.Layer != layer || !shaders.TryGetHandle(state, out var handle))
+            if (state.Layer != layer || batch.Vertices.Count == 0 || !shaders.TryGetHandle(state, out var handle))
             {
                 continue;
             }
