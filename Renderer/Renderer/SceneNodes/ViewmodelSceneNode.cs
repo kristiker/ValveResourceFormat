@@ -723,7 +723,7 @@ public class ViewmodelSceneNode : ModelSceneNode
 
         // A synthesized prop_physics_override, as if the map had authored one here; defaultanim
         // is the ground state the game's dropped weapons rest in
-        var data = new EntityLump.Entity { ParentLump = new EntityLump { Resource = new Resource() } };
+        var data = new EntityLump.Entity();
         data["classname"] = "prop_physics_override";
         data["model"] = modelPath;
         data["origin"] = FormattableString.Invariant($"{origin.X} {origin.Y} {origin.Z}");
@@ -772,7 +772,7 @@ public class ViewmodelSceneNode : ModelSceneNode
         var camera = input.Camera;
         var origin = camera.Location + camera.Forward with { Z = 0f } * RagdollSpawnDistance - new Vector3(0f, 0f, 40f);
 
-        var data = new EntityLump.Entity { ParentLump = new EntityLump { Resource = new Resource() } };
+        var data = new EntityLump.Entity();
         data["classname"] = "prop_ragdoll";
         data["model"] = ViewmodelResources[0];
         data["origin"] = FormattableString.Invariant($"{origin.X} {origin.Y} {origin.Z}");

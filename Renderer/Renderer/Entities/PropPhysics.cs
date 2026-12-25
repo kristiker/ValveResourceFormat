@@ -263,7 +263,7 @@ public sealed partial class PropPhysics : BaseModelEntity, ICarryable, IDamageab
         Vector3 linearVelocity, Vector3 angularVelocity, Vector3 massCenter, Vector3 direction)
     {
         var angles = EntityTransformHelper.ToEulerAngles(rotation);
-        var data = new EntityLump.Entity { ParentLump = new EntityLump { Resource = new Resource() } };
+        var data = new EntityLump.Entity();
         data["classname"] = "info_particle_system";
         data["effect_name"] = particle.Name;
         data["origin"] = FormattableString.Invariant($"{position.X} {position.Y} {position.Z}");
@@ -324,7 +324,7 @@ public sealed partial class PropPhysics : BaseModelEntity, ICarryable, IDamageab
             var origin = pose.Translation;
             var angles = EntityTransformHelper.ToEulerAngles(Quaternion.CreateFromRotationMatrix(pose));
 
-            var data = new EntityLump.Entity { ParentLump = new EntityLump { Resource = new Resource() } };
+            var data = new EntityLump.Entity();
             data["classname"] = "prop_physics";
             data["model"] = piece.Model;
             data["origin"] = FormattableString.Invariant($"{origin.X} {origin.Y} {origin.Z}");
