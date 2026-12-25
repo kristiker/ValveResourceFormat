@@ -261,8 +261,8 @@ namespace ValveResourceFormat.Renderer
         private readonly ParallelDispatch dynamicNodeDispatch = new(chunkSize: 256);
         private LightingRebindWork? lightingRebindWork;
 
-        // Most roots place in well under a microsecond, so they are claimed in chunks that keep the claims uncontended
-        private readonly ParallelDispatch placementDispatch = new(chunkSize: 64);
+        // Most roots place in well under a microsecond, but characters take far longer and are next to each other
+        private readonly ParallelDispatch placementDispatch = new(chunkSize: 8);
         private PlacementWork? placementWork;
 
         // Models whose animation crossed sound events while placed, played once placement is done
