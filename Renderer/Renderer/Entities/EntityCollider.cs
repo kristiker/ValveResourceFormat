@@ -144,14 +144,17 @@ public sealed class EntityCollider
     }
 
     /// <summary>Tests a resting axis-aligned box against this shape's solid volume, containment included.</summary>
-    public bool OverlapsVolume(Vector3 center, Vector3 halfExtents)
+    /// <param name="center">Center of the box.</param>
+    /// <param name="halfExtents">Half-extents of the box.</param>
+    /// <param name="collisionName">Collision interaction name used to filter shapes.</param>
+    public bool OverlapsVolume(Vector3 center, Vector3 halfExtents, string collisionName = Rubikon.Cs2PlayerCollisionFilter)
     {
         if (IsEmpty || !WorldBounds.Intersects(new AABB(center - halfExtents, center + halfExtents)))
         {
             return false;
         }
 
-        return Shape.IntersectsAABB(Vector3.Transform(center, inverseTransform), halfExtents, "player");
+        return Shape.IntersectsAABB(Vector3.Transform(center, inverseTransform), halfExtents, collisionName);
     }
 
     /// <summary>Tests whether a world-space point is inside this shape's solid volume.</summary>

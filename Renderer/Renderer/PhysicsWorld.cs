@@ -44,7 +44,7 @@ public sealed class PhysicsWorld
     public float? GroundPlane { get; set; }
 
     private float? GetGroundPlane(string collisionName)
-        => Rubikon.SkipsCollision(collisionName, [], []) ? null : GroundPlane;
+        => Rubikon.SkipsUntaggedGeometry(collisionName) ? null : GroundPlane;
 
     /// <summary>Adds a shape, placed by a rigid transform.</summary>
     /// <param name="owner">The scene of the spawn group the shape belongs to, for <see cref="Remove"/>.</param>

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -309,6 +310,11 @@ public class Rubikon
         /// <summary>Gets the ray end position.</summary>
         public readonly Vector3 EndPosition => Origin + Direction * Length;
 
+        /// <summary>Gets the hashes of the surface properties this trace passes through.</summary>
+        internal IReadOnlySet<uint>? IgnoredSurfaces { get; init; }
+
+        internal readonly bool Ignores(uint surfacePropertyHash) => IgnoredSurfaces != null && IgnoredSurfaces.Contains(surfacePropertyHash);
+
         /// <summary>Initializes a new ray trace context from start and end positions.</summary>
         /// <param name="start">Ray start position.</param>
         /// <param name="end">Ray end position.</param>
@@ -341,8 +347,8 @@ public class Rubikon
             return closestHit;
         }
 
-        RayTraceContext ray = new(from, to);
         var filter = CollisionFilter.Named(collisionName);
+        RayTraceContext ray = new(from, to) { IgnoredSurfaces = filter.IgnoredSurfaces };
 
         foreach (var compound in Compounds)
         {
@@ -418,6 +424,11 @@ public class Rubikon
         /// <summary>Gets the total sweep length.</summary>
         public float Length => Ray.Length;
 
+        /// <summary>Gets the hashes of the surface properties this trace passes through.</summary>
+        internal IReadOnlySet<uint>? IgnoredSurfaces { get; init; }
+
+        internal bool Ignores(uint surfacePropertyHash) => IgnoredSurfaces != null && IgnoredSurfaces.Contains(surfacePropertyHash);
+
         /// <summary>Initializes a new AABB trace context from start/end positions and box half-extents.</summary>
         /// <param name="start">Sweep start position.</param>
         /// <param name="end">Sweep end position.</param>
@@ -462,8 +473,8 @@ public class Rubikon
 
         var options = (detectStartSolid ? TraceOptions.DetectStartSolid : TraceOptions.None)
             | (computeContactPoint ? TraceOptions.ComputeContactPoint : TraceOptions.None);
-        var trace = new AABBTraceContext(from, to, halfExtents, options);
         var filter = CollisionFilter.Named(collisionName);
+        var trace = new AABBTraceContext(from, to, halfExtents, options) { IgnoredSurfaces = filter.IgnoredSurfaces };
 
         foreach (var compound in Compounds)
         {
@@ -554,7 +565,7 @@ public class Rubikon
                 continue;
             }
 
-            var meshQuery = new OverlapMeshQuery(center, halfExtents, mesh);
+            var meshQuery = new OverlapMeshQuery(center, halfExtents, filter, mesh);
             TraverseBvh(mesh.PhysicsTree, ref meshQuery);
 
             if (meshQuery.Overlaps)
@@ -673,7 +684,7 @@ public class Rubikon
         }
     }
 
-    private struct OverlapMeshQuery(Vector3 center, Vector3 halfExtents, PhysicsMeshData mesh) : IBvhQuery
+    private struct OverlapMeshQuery(Vector3 center, Vector3 halfExtents, CollisionFilter filter, PhysicsMeshData mesh) : IBvhQuery
     {
         public bool Overlaps;
 
@@ -685,6 +696,11 @@ public class Rubikon
         {
             for (var i = start; i < start + count; i++)
             {
+                if (filter.Ignores(mesh.GetSurfacePropertyHash(i)))
+                {
+                    continue;
+                }
+
                 var triangle = mesh.Triangles[i];
                 var v0 = mesh.VertexPositions[triangle.X];
                 var v1 = mesh.VertexPositions[triangle.Y];
@@ -720,7 +736,7 @@ public class Rubikon
                     continue;
                 }
 
-                if (HullVolumeOverlapsBox(hull, center, halfExtents))
+                if (!filter.Ignores(hull.SurfacePropertyHash) && HullVolumeOverlapsBox(hull, center, halfExtents))
                 {
                     Overlaps = true;
                     return true;
@@ -860,7 +876,7 @@ public class Rubikon
                 continue;
             }
 
-            var query = new CompoundOverlapQuery(center, halfExtents, compound, includeMeshes);
+            var query = new CompoundOverlapQuery(center, halfExtents, filter, compound, includeMeshes);
             TraverseCompound(compound.Tree, ref query);
 
             if (query.Overlaps)
@@ -872,7 +888,7 @@ public class Rubikon
         return false;
     }
 
-    private struct CompoundOverlapQuery(Vector3 center, Vector3 halfExtents, PhysicsCompoundData compound, bool includeMeshes) : ICompoundQuery
+    private struct CompoundOverlapQuery(Vector3 center, Vector3 halfExtents, CollisionFilter filter, PhysicsCompoundData compound, bool includeMeshes) : ICompoundQuery
     {
         public bool Overlaps;
 
@@ -887,7 +903,7 @@ public class Rubikon
                 if (includeMeshes)
                 {
                     var mesh = compound.Meshes[childId - compound.MeshBaseIndex];
-                    var meshQuery = new OverlapMeshQuery(center, halfExtents, mesh);
+                    var meshQuery = new OverlapMeshQuery(center, halfExtents, filter, mesh);
                     TraverseBvh(mesh.PhysicsTree, ref meshQuery);
                     Overlaps = meshQuery.Overlaps;
                 }
@@ -895,7 +911,7 @@ public class Rubikon
             else if (childId >= compound.HullBaseIndex)
             {
                 var hull = compound.Hulls[childId - compound.HullBaseIndex];
-                Overlaps = HullVolumeOverlapsBox(hull, center, halfExtents);
+                Overlaps = !filter.Ignores(hull.SurfacePropertyHash) && HullVolumeOverlapsBox(hull, center, halfExtents);
             }
 
             return Overlaps;
@@ -1057,6 +1073,33 @@ public class Rubikon
     /// <summary>Collision name of geometry players stand on, without the player clips, to find the surface underfoot.</summary>
     public const string FootstepCollisionName = "footstep";
 
+    /// <param name="StoppedBy">The interaction tags that stop it.</param>
+    /// <param name="IgnoredSurfaces">Hashes of the surface properties it passes through.</param>
+    /// <param name="OnlyTagged">Whether plain solid geometry does not stop it.</param>
+    private sealed record CollisionGroup(string[] StoppedBy, IReadOnlySet<uint>? IgnoredSurfaces = null, bool OnlyTagged = false);
+
+    private static readonly ConcurrentDictionary<string, CollisionGroup> CollisionGroups = new()
+    {
+        [DefaultGeometry] = new([]),
+        [DecalGeometry] = new(["passbullets"]),
+        [LadderCollisionName] = new(["ladder"], OnlyTagged: true),
+        [WaterCollisionName] = new(["water"], OnlyTagged: true),
+        [Cs2PlayerCollisionFilter] = new(["playerclip", "passbullets", "window"]),
+        [FootstepCollisionName] = new(["passbullets", "window"]),
+        [GrenadeCollisionName] = new(["csgo_grenadeclip", "passbullets", "window"]),
+    };
+
+    /// <summary>
+    /// Registers a collision name for traces and overlap tests, or replaces one, built in ones included. Plain solid
+    /// geometry stops it, as do shapes with one of the given tags. The tags are those the shapes carry, and can be new.
+    /// </summary>
+    /// <param name="collisionName">The collision name to pass to traces.</param>
+    /// <param name="stoppedBy">The interaction tags that stop it, such as <c>passbullets</c>.</param>
+    /// <param name="ignoredSurfaces">Hashes of surface properties it passes through, or <see langword="null"/> for none.</param>
+    /// <param name="onlyTagged">Whether only the tags stop it, and plain solid geometry does not.</param>
+    public static void RegisterCollisionGroup(string collisionName, string[] stoppedBy, IReadOnlySet<uint>? ignoredSurfaces = null, bool onlyTagged = false)
+        => CollisionGroups[collisionName] = new(stoppedBy, ignoredSurfaces, onlyTagged);
+
     /// <summary>Which shapes a query collides with, decided from each shape's interaction tags.</summary>
     private readonly struct CollisionFilter
     {
@@ -1068,12 +1111,18 @@ public class Rubikon
 
         private readonly Kind kind;
         private readonly string collisionName;
+        private readonly CollisionGroup? group;
 
         private CollisionFilter(Kind kind, string collisionName)
         {
             this.kind = kind;
             this.collisionName = collisionName;
+            group = CollisionGroups.GetValueOrDefault(collisionName);
         }
+
+        public IReadOnlySet<uint>? IgnoredSurfaces => group?.IgnoredSurfaces;
+
+        public bool Ignores(uint surfacePropertyHash) => IgnoredSurfaces is { } surfaces && surfaces.Contains(surfacePropertyHash);
 
         /// <summary>Filtered by a collision interaction name such as <see cref="Cs2PlayerCollisionFilter"/>.</summary>
         public static CollisionFilter Named(string collisionName) => new(Kind.Named, collisionName);
@@ -1082,53 +1131,34 @@ public class Rubikon
         public static CollisionFilter Everything => new(Kind.Everything, string.Empty);
 
         public bool Collides(string[] interactAs, string[] interactExclude)
-            => kind == Kind.Everything || !SkipsCollision(collisionName, interactAs, interactExclude);
+            => kind == Kind.Everything || !SkipsCollision(collisionName, group, interactAs, interactExclude);
     }
 
-    internal static bool SkipsCollision(string collisionName, string[] interactAs, string[] interactExclude)
+    internal static bool SkipsUntaggedGeometry(string collisionName) => SkipsCollision(collisionName, CollisionGroups.GetValueOrDefault(collisionName), [], []);
+
+    private static bool SkipsCollision(string collisionName, CollisionGroup? group, string[] interactAs, string[] interactExclude)
     {
-        if (collisionName == DefaultGeometry)
-        {
-            return interactAs.Length > 0;
-        }
-
-        if (collisionName == DecalGeometry)
-        {
-            return interactAs.Length > 0 && !ContainsString(interactAs, "passbullets");
-        }
-
         if (ContainsString(interactExclude, collisionName))
         {
             return true;
         }
 
-        if (collisionName is LadderCollisionName or WaterCollisionName)
-        {
-            return !ContainsString(interactAs, collisionName);
-        }
-
-        // Untagged geometry stops everything; a tagged shape only stops what its tags name. Older assets tag
-        // plain solid geometry CONTENTS_SOLID, which stops everything as well.
-        if (interactAs.Length == 0 || ContainsString(interactAs, "CONTENTS_SOLID"))
+        // Untagged geometry stops all groups but those of only tags; a tagged shape stops what its tags name. Older assets tag
+        // plain solid geometry CONTENTS_SOLID, which counts as untagged.
+        if (group == null || (!group.OnlyTagged && (interactAs.Length == 0 || ContainsString(interactAs, "CONTENTS_SOLID"))))
         {
             return false;
         }
 
-        return collisionName switch
+        foreach (var tag in group.StoppedBy)
         {
-            Cs2PlayerCollisionFilter => !ContainsString(interactAs, "playerclip")
-                && !ContainsString(interactAs, "passbullets")
-                && !ContainsString(interactAs, "window"),
+            if (ContainsString(interactAs, tag))
+            {
+                return false;
+            }
+        }
 
-            FootstepCollisionName => !ContainsString(interactAs, "passbullets")
-                && !ContainsString(interactAs, "window"),
-
-            GrenadeCollisionName => !ContainsString(interactAs, "csgo_grenadeclip")
-                && !ContainsString(interactAs, "passbullets")
-                && !ContainsString(interactAs, "window"),
-
-            _ => false,
-        };
+        return true;
     }
 
     private static bool ContainsString(string[] values, string value)
@@ -1146,6 +1176,11 @@ public class Rubikon
 
     private static void RayIntersectsWithHull(in RayTraceContext ray, PhysicsHullData hull, ref TraceResult closestHit)
     {
+        if (ray.Ignores(hull.SurfacePropertyHash))
+        {
+            return;
+        }
+
         // Skip hulls that cannot contain a hit closer than the best one found so far
         if (!RayIntersectsAABB(ray, hull.Min, hull.Max, out var entryDistance) || entryDistance > closestHit.Distance)
         {
@@ -1168,6 +1203,11 @@ public class Rubikon
 
     private static void AABBTraceHull(in AABBTraceContext trace, PhysicsHullData hull, ref TraceResult closestHit)
     {
+        if (trace.Ignores(hull.SurfacePropertyHash))
+        {
+            return;
+        }
+
         // Expand hull AABB by trace half extents for conservative culling, and skip
         // hulls that cannot contain a hit closer than the best one found so far
         if (!RayIntersectsAABB(trace.Ray, hull.Min - trace.HalfExtents, hull.Max + trace.HalfExtents, out var entryDistance) || entryDistance > closestHit.Distance)
@@ -1293,6 +1333,11 @@ public class Rubikon
         {
             for (var i = start; i < start + count; i++)
             {
+                if (ray.Ignores(mesh.GetSurfacePropertyHash(i)))
+                {
+                    continue;
+                }
+
                 var triangle = mesh.Triangles[i];
                 var v0 = mesh.VertexPositions[triangle.X];
                 var v1 = mesh.VertexPositions[triangle.Y];
@@ -1410,6 +1455,11 @@ public class Rubikon
         {
             for (var i = start; i < start + count; i++)
             {
+                if (trace.Ignores(mesh.GetSurfacePropertyHash(i)))
+                {
+                    continue;
+                }
+
                 var triangle = mesh.Triangles[i];
                 var v0 = mesh.VertexPositions[triangle.X];
                 var v1 = mesh.VertexPositions[triangle.Y];

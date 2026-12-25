@@ -857,11 +857,14 @@ public sealed class EntitySystem
     }
 
     /// <summary>Gets whether an axis-aligned box overlaps any solid entity where it stands.</summary>
-    public bool OverlapsSolidEntity(Vector3 center, Vector3 halfExtents)
+    /// <param name="center">Center of the box.</param>
+    /// <param name="halfExtents">Half-extents of the box.</param>
+    /// <param name="collisionName">Collision interaction name used to filter shapes.</param>
+    public bool OverlapsSolidEntity(Vector3 center, Vector3 halfExtents, string collisionName = Rubikon.Cs2PlayerCollisionFilter)
     {
         foreach (var entity in entities)
         {
-            if (entity.IsCollidable && entity.Collider!.OverlapsVolume(center, halfExtents))
+            if (entity.IsCollidable && entity.Collider!.OverlapsVolume(center, halfExtents, collisionName))
             {
                 return true;
             }
