@@ -33,11 +33,18 @@ namespace ValveResourceFormat.Blocks
         /// </summary>
         internal int Serial { get; private set; }
 
+        // How many rows every attribute array has room for
+        private uint capacity;
+
         /// <summary>
-        /// Sets how many rows a runtime snapshot holds, after its attribute arrays were rewritten in place.
+        /// Sets how many rows a snapshot from <see cref="Create"/> holds. Call it every time its attribute arrays were
+        /// rewritten in place, even with the same count, so its readers notice.
         /// </summary>
+        /// <param name="count">The number of rows, at most the length of the shortest attribute array.</param>
         public void SetParticleCount(uint count)
         {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(count, capacity);
+
             NumParticles = count;
             Serial++;
         }
@@ -53,6 +60,7 @@ namespace ValveResourceFormat.Blocks
                 Resource = null!,
                 NumParticles = numParticles,
                 AttributeData = attributeData,
+                capacity = attributeData.Values.OfType<ICollection>().Select(static data => (uint)data.Count).DefaultIfEmpty(numParticles).Min(),
             };
 
         /// <summary>
