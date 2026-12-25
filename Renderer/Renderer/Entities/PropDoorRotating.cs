@@ -924,7 +924,7 @@ public partial class PropDoorRotating : BaseToggle, IDamageable
                 continue;
             }
 
-            if (entity.Collider!.OverlapsVolume(center, halfExtents, CollisionGroup.Player))
+            if (entity.Collider!.OverlapsVolume(center, halfExtents))
             {
                 return false;
             }
