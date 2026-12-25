@@ -211,20 +211,22 @@ namespace ValveResourceFormat.Renderer.Materials
         {
             get
             {
-                if (optsOutOfZPrepassVersion != IntParams.Version || !optsOutOfZPrepassKnown)
+                var cached = optsOutOfZPrepass;
+                var version = IntParams.Version;
+
+                if ((cached & 2) == 0 || (uint)(cached >> 32) != version)
                 {
-                    optsOutOfZPrepass = IntParams.GetValueOrDefault("F_NO_Z_PREPASS") != 0 || IntParams.GetValueOrDefault("F_DISABLE_Z_PREPASS") != 0;
-                    optsOutOfZPrepassVersion = IntParams.Version;
-                    optsOutOfZPrepassKnown = true;
+                    var optsOut = IntParams.GetValueOrDefault("F_NO_Z_PREPASS") != 0 || IntParams.GetValueOrDefault("F_DISABLE_Z_PREPASS") != 0;
+                    cached = ((ulong)version << 32) | 2 | (optsOut ? 1ul : 0ul);
+                    optsOutOfZPrepass = cached;
                 }
 
-                return optsOutOfZPrepass;
+                return (cached & 1) != 0;
             }
         }
 
-        private bool optsOutOfZPrepass;
-        private bool optsOutOfZPrepassKnown;
-        private uint optsOutOfZPrepassVersion;
+        // Params version in the high bits, then whether it is known, then the answer, in one write as draw collection may run on a worker
+        private ulong optsOutOfZPrepass;
 
         private readonly RendererContext? Context;
 

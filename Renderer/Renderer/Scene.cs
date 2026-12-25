@@ -827,6 +827,35 @@ namespace ValveResourceFormat.Renderer
             }
 
             pendingAdds.Clear();
+
+            RefreshVisClusters();
+        }
+
+        // Spatial set version the static nodes' vis clusters were last brought up to date for
+        private int visClustersStaticVersion = -1;
+
+        // Views cull at once on workers, so the vis cluster cache of a node that moved is filled here, leaving them only reading it
+        private void RefreshVisClusters()
+        {
+            if (VoxelVisibility is not { } visibility)
+            {
+                return;
+            }
+
+            if (visClustersStaticVersion != SpatialSetVersion)
+            {
+                visClustersStaticVersion = SpatialSetVersion;
+
+                foreach (var node in staticNodes)
+                {
+                    node.GetVisClusters(visibility, WorldToVisibility);
+                }
+            }
+
+            foreach (var node in dynamicNodes)
+            {
+                node.GetVisClusters(visibility, WorldToVisibility);
+            }
         }
 
         private void UpdateNodes(Scene.UpdateContext updateContext)

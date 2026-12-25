@@ -75,7 +75,8 @@ public sealed class SceneViewState
     private bool hasGpuCulledCasters;
 
     // Set only while collecting a frame that measures texture demand
-    private TextureStreamingHelper? demandedTextures;
+    private bool recordsTextureDemand;
+    private readonly List<(SceneNode Node, DrawCall Call)> demandDraws = [];
 
     private readonly List<SceneNode> cullResults = [];
     private int staticCullCount;
@@ -396,9 +397,9 @@ public sealed class SceneViewState
             return;
         }
 
-        if (demandedTextures != null && request.Node is MeshCollectionNode or SceneAggregate.Fragment or SceneAggregate { InstanceTransforms.Count: > 0 })
+        if (recordsTextureDemand && request.Node is MeshCollectionNode or SceneAggregate.Fragment or SceneAggregate { InstanceTransforms.Count: > 0 })
         {
-            demandedTextures.AddDemand(request.Node, request.Call);
+            demandDraws.Add((request.Node, request.Call));
         }
 
         // Queue the opaque back face pass that draws before the translucent surface
@@ -530,13 +531,13 @@ public sealed class SceneViewState
     /// </summary>
     /// <param name="camera">The camera used to sort translucent draw calls by distance.</param>
     /// <param name="cullFrustum">An optional override frustum for culling; defaults to the camera frustum.</param>
-    /// <param name="textureDemand">When given, receives the draws that are kept, as the demand on the streamed textures they use.</param>
-    public void CollectSceneDrawCalls(Camera camera, Frustum? cullFrustum = null, TextureStreamingHelper? textureDemand = null)
+    /// <param name="recordTextureDemand">Whether to record the kept draws for <see cref="AddTextureDemand"/>.</param>
+    public void CollectSceneDrawCalls(Camera camera, Frustum? cullFrustum = null, bool recordTextureDemand = false)
     {
         ArgumentNullException.ThrowIfNull(camera);
 
-        demandedTextures = textureDemand;
-        demandedTextures?.BeginDemandView(camera);
+        recordsTextureDemand = recordTextureDemand;
+        demandDraws.Clear();
 
         foreach (var bucket in renderLists.All)
         {
@@ -585,8 +586,9 @@ public sealed class SceneViewState
         var visibleNodes = GetFrustumCullResults(frustum);
         var pvs = Pvs.Span;
 
-        PerfStats.Active.Count(Counter.SceneObjectInView, visibleNodes.Count + staticPvsCulledCount + indirectFragments.Count + indirectFragmentPvsCulledCount);
-        PerfStats.Active.Count(Counter.SceneObjectCulledByPvs, staticPvsCulledCount + indirectFragmentPvsCulledCount);
+        ResetCounts();
+        countedInView = visibleNodes.Count + staticPvsCulledCount + indirectFragments.Count + indirectFragmentPvsCulledCount;
+        countedCulledByPvs = staticPvsCulledCount + indirectFragmentPvsCulledCount;
 
         visibleAggregates.Clear();
         MarkIndirectFragments();
@@ -612,11 +614,11 @@ public sealed class SceneViewState
                     continue;
 
                 case NodeCull.Pvs:
-                    PerfStats.Active.Count(Counter.SceneObjectCulledByPvs, 1);
+                    countedCulledByPvs++;
                     continue;
 
                 case NodeCull.VisibilityBox:
-                    PerfStats.Active.Count(Counter.SceneObjectCulledByVisibilityBox, 1);
+                    countedCulledByBoxes++;
                     continue;
             }
 
@@ -718,7 +720,7 @@ public sealed class SceneViewState
             {
                 if (node is SceneLight light)
                 {
-                    PerfStats.Active.CountLightInView(light);
+                    countedLights.Add(light);
                 }
 
                 var customRender = new MeshBatchRenderer.Request
@@ -788,14 +790,57 @@ public sealed class SceneViewState
             }
         }
 
-        demandedTextures = null;
+        recordsTextureDemand = false;
 
         if (staticCullCount >= visibleNodes.Count)
         {
             staticTranslucentCount = translucentList.Count;
         }
+    }
 
-        // avoid buffer updates mid rendering
+    // Counted while collecting, which may run on a worker that the stats do not count on, and reported after
+    private int countedInView;
+    private int countedCulledByPvs;
+    private int countedCulledByBoxes;
+    private readonly List<SceneLight> countedLights = [];
+
+    private void ResetCounts()
+    {
+        countedInView = 0;
+        countedCulledByPvs = 0;
+        countedCulledByBoxes = 0;
+        countedLights.Clear();
+    }
+
+    /// <summary>Adds the counts of the last collection to the stats of the frame. Call on the thread that draws.</summary>
+    internal void ReportCounts()
+    {
+        var stats = PerfStats.Active;
+
+        if (collectsShadowCasters)
+        {
+            stats.Count(Counter.ShadowCasterCulledByPvs, countedCulledByPvs);
+            stats.Count(Counter.ShadowCasterCulledByVisibilityBox, countedCulledByBoxes);
+            return;
+        }
+
+        stats.Count(Counter.SceneObjectInView, countedInView);
+        stats.Count(Counter.SceneObjectCulledByPvs, countedCulledByPvs);
+        stats.Count(Counter.SceneObjectCulledByVisibilityBox, countedCulledByBoxes);
+
+        foreach (var light in countedLights)
+        {
+            stats.CountLightInView(light);
+        }
+    }
+
+    /// <summary>
+    /// Uploads the buffers of the custom nodes the last collection found, before any of them draws.
+    /// Kept apart from the collection, which issues no GL calls and can run on another thread.
+    /// </summary>
+    /// <param name="camera">The camera the draw calls were collected with.</param>
+    public void UpdateCustomBuffers(Camera camera)
+    {
         foreach (var node in customBufferNodes)
         {
             node.UpdateBuffers(camera);
@@ -808,7 +853,7 @@ public sealed class SceneViewState
     /// </summary>
     private void MarkIndirectFragments()
     {
-        if (!cpuVisibleActive && demandedTextures == null)
+        if (!cpuVisibleActive && !recordsTextureDemand)
         {
             return;
         }
@@ -820,7 +865,7 @@ public sealed class SceneViewState
         {
             if (boxes != null && boxes.IsCulled(fragments.GetBounds(index)))
             {
-                PerfStats.Active.Count(Counter.SceneObjectCulledByVisibilityBox, 1);
+                countedCulledByBoxes++;
                 continue;
             }
 
@@ -831,12 +876,95 @@ public sealed class SceneViewState
                 MathUtils.SetBit(cpuVisibleBits, (int)id);
             }
 
-            if (demandedTextures != null && fragments.GetNode(index) is SceneAggregate.Fragment { Visible: true } fragment
+            if (recordsTextureDemand && fragments.GetNode(index) is SceneAggregate.Fragment { Visible: true } fragment
                 && fragment.Parent.IsFragmentInActiveLod(fragment) && Scene.IsDrawn(fragment.DrawCall.Material, fragment))
             {
-                demandedTextures.AddDemand(fragment, fragment.DrawCall);
+                demandDraws.Add((fragment, fragment.DrawCall));
             }
         }
+    }
+
+    /// <summary>Adds the draws the last collection recorded to the texture demand, as seen through <paramref name="camera"/>.</summary>
+    /// <param name="streaming">The streaming whose demand pass is measuring.</param>
+    /// <param name="camera">The camera the draw calls were collected with.</param>
+    internal void AddTextureDemand(TextureStreamingHelper streaming, Camera camera)
+    {
+        if (demandDraws.Count == 0)
+        {
+            return;
+        }
+
+        streaming.BeginDemandView(camera);
+
+        foreach (var (node, call) in demandDraws)
+        {
+            streaming.AddDemand(node, call);
+        }
+    }
+
+    // Arguments of the cull RunQueuedCull runs: Boxes is set for shadow casters only
+    private struct QueuedCull
+    {
+        public Camera? Camera;
+        public Frustum? Frustum;
+        public bool RecordTextureDemand;
+        public VisibilityBoxCuller? Boxes;
+        public bool IncludeStatic;
+        public Vector3 DepthFitAxis;
+        public bool CullAggregatesOnGpu;
+    }
+
+    private QueuedCull queuedCull;
+
+    /// <summary>Gets the depth range the casters of the last queued cull span along its fit axis.</summary>
+    internal (float Min, float Max) CasterDepthRange { get; private set; }
+
+    /// <summary>Queues <see cref="CollectSceneDrawCalls"/> for <see cref="RunQueuedCull"/>.</summary>
+    internal void QueueSceneDrawCalls(Camera camera, Frustum? cullFrustum, bool recordTextureDemand)
+        => queuedCull = new QueuedCull { Camera = camera, Frustum = cullFrustum, RecordTextureDemand = recordTextureDemand };
+
+    /// <summary>Queues <see cref="CollectShadowCasters"/> for <see cref="RunQueuedCull"/>.</summary>
+    internal void QueueShadowCasters(Frustum frustum, bool includeStatic, VisibilityBoxCuller boxes, Vector3 depthFitAxis, bool cullAggregatesOnGpu, Camera camera)
+        => queuedCull = new QueuedCull
+        {
+            Camera = camera,
+            Frustum = frustum,
+            Boxes = boxes,
+            IncludeStatic = includeStatic,
+            DepthFitAxis = depthFitAxis,
+            CullAggregatesOnGpu = cullAggregatesOnGpu,
+        };
+
+    /// <summary>Runs the queued cull. Issues no GL calls and reports nothing, so views can run it at once on workers.</summary>
+    internal void RunQueuedCull()
+    {
+        var cull = queuedCull;
+
+        if (cull.Boxes is { } boxes)
+        {
+            CasterDepthRange = CollectShadowCasters(cull.Frustum!.Value, cull.IncludeStatic, boxes, cull.DepthFitAxis, cull.CullAggregatesOnGpu, cull.Camera!);
+            return;
+        }
+
+        CollectSceneDrawCalls(cull.Camera!, cull.Frustum, cull.RecordTextureDemand);
+    }
+
+    /// <summary>
+    /// Does the GL thread work after <see cref="RunQueuedCull"/>: reports the counts, uploads the custom node buffers
+    /// and adds the recorded texture demand.
+    /// </summary>
+    /// <param name="streaming">The texture streaming.</param>
+    internal void FinishQueuedCull(TextureStreamingHelper streaming)
+    {
+        ReportCounts();
+
+        if (queuedCull.Camera is { } camera)
+        {
+            UpdateCustomBuffers(camera);
+            AddTextureDemand(streaming, camera);
+        }
+
+        queuedCull = default;
     }
 
     private void EnsureIndirectDrawBuffers()
@@ -895,6 +1023,9 @@ public sealed class SceneViewState
             depthMax = Math.Max(depthMax, center + extent);
         }
 
+        ResetCounts();
+        customBufferNodes.Clear();
+
         visibleWords = MathUtils.DivideRoundUp(Math.Max(Scene.ObjectEntryCount, 1), 32);
 
         if (visibleBits.Length < visibleWords)
@@ -919,7 +1050,7 @@ public sealed class SceneViewState
         var pvs = Pvs.Span;
         var casterCandidates = GetFrustumCullResults(frustum, includeStatic);
 
-        PerfStats.Active.Count(Counter.ShadowCasterCulledByPvs, staticPvsCulledCount);
+        countedCulledByPvs = staticPvsCulledCount;
 
         for (var nodeIndex = 0; nodeIndex < casterCandidates.Count; nodeIndex++)
         {
@@ -931,11 +1062,11 @@ public sealed class SceneViewState
                     continue;
 
                 case NodeCull.Pvs:
-                    PerfStats.Active.Count(Counter.ShadowCasterCulledByPvs, 1);
+                    countedCulledByPvs++;
                     continue;
 
                 case NodeCull.VisibilityBox:
-                    PerfStats.Active.Count(Counter.ShadowCasterCulledByVisibilityBox, 1);
+                    countedCulledByBoxes++;
                     continue;
             }
 
@@ -968,7 +1099,11 @@ public sealed class SceneViewState
             }
 
             MathUtils.SetBit(visibleBits, (int)node.Id);
-            node.UpdateBuffers(camera);
+
+            if (node is not (MeshCollectionNode or SceneAggregate or SceneAggregate.Fragment))
+            {
+                customBufferNodes.Add(node);
+            }
         }
 
         return (depthMin, depthMax);
@@ -1040,7 +1175,7 @@ public sealed class SceneViewState
             { VertexAnimation: true } => DepthOnlyBucket.MaterialDepthMode,
             var material when node.RenderAttributesOrNull?.Overrides(material, material.Shader.GlobalsLayout) == true
                 => DepthOnlyBucket.MaterialDepthMode,
-            { IsAlphaTest: true } material => material.Shader.DepthMode != null
+            { IsAlphaTest: true } material => material.Shader.HasDepthMode
                 ? DepthOnlyBucket.MaterialDepthMode
                 : DepthOnlyBucket.AlphaTest,
             _ => DepthOnlyBucket.Specialized,

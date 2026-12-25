@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Linq;
 using System.Reflection;
 using OpenTK.Graphics.OpenGL;
 using ValveResourceFormat.IO;
@@ -17,7 +18,7 @@ namespace ValveResourceFormat.Renderer;
 /// <summary>
 /// Main renderer for Source 2 scenes with support for shadows, post-processing, and multiple render passes.
 /// </summary>
-public class Renderer : ISceneHost
+public sealed class Renderer : ISceneHost, IDisposable
 {
     /// <summary>Draws into one scene for <see cref="DrawOverScenes"/>.</summary>
     /// <param name="context">The render context with the view state the scene was culled with.</param>
@@ -208,7 +209,7 @@ public class Renderer : ISceneHost
     /// <summary>
     /// Default background used when no skybox is available.
     /// </summary>
-    public SceneBackground? BaseBackground { get; protected set; }
+    public SceneBackground? BaseBackground { get; private set; }
 
     /// <summary>
     /// GPU uniform buffer containing per-view constants such as view-projection matrices.
@@ -337,6 +338,15 @@ public class Renderer : ISceneHost
 
     private readonly SceneView[] frameViews = new SceneView[2];
 
+    // Every view state of the frame culls at once on workers, while the update uploads the instance buffers
+    private readonly BackgroundDispatch viewCulling = new();
+    private readonly ViewCullingWork viewCullingWork;
+    private readonly List<SceneViewState> culledStates = [];
+    private bool measuringTextureDemand;
+
+    // Sun cascade caster states, with the cascade whose depth range they fit and the offset of their depths into it
+    private readonly List<(SceneViewState State, int Cascade, float DepthOffset)> sunCascadeCasters = [];
+
     private readonly DepthPyramid depthPyramid;
 
     private readonly ScreenSpaceAo screenSpaceAo;
@@ -364,7 +374,8 @@ public class Renderer : ISceneHost
     private readonly SunCascades sunCascades = new();
     private readonly SceneView[] sunCascadeViews = new SceneView[SunCascades.Count];
     private readonly SceneView?[] sunCascadeSkyViews = new SceneView?[SunCascades.Count];
-    private readonly Frustum viewerSpaceCascadeFrustum = new();
+    // One per cascade, as each queued cull holds its frustum until the views have culled
+    private readonly Frustum[] viewerSpaceCascadeFrustums = [.. Enumerable.Range(0, SunCascades.Count).Select(static _ => new Frustum())];
     private int sunCascadeViewCount;
 
     private readonly List<SceneView> barnLightFaceViews = [];
@@ -425,6 +436,7 @@ public class Renderer : ISceneHost
         depthPyramid = new DepthPyramid(rendererContext);
         screenSpaceAo = new ScreenSpaceAo(rendererContext);
         afterMainDepthPrepass = AfterMainDepthPrepass;
+        viewCullingWork = new(culledStates);
 
         Scene.PhysicsWorld = EntitySystem.PhysicsWorld;
         scenes.Add(Scene);
@@ -659,8 +671,8 @@ public class Renderer : ISceneHost
             // No sky lightmap holds the shadows of the world, so its static geometry casts too while a sky shares the
             // cascades. Where the world lightmap already shadows, the two multiply into the same shadow.
             var cullFrustum = CullFrustumFor(view);
-            var (depthMin, depthMax) = CollectSunCascadeCasters(view, main, cullFrustum ?? view.Camera.ViewFrustum, sunCascades.CastDirection,
-                includeBakedStatic: sky != null, cascade);
+            QueueSunCascadeCasters(view, main, cullFrustum ?? view.Camera.ViewFrustum, sunCascades.CastDirection,
+                includeBakedStatic: sky != null, cascade, depthOffset: 0f);
 
             sunCascadeSkyViews[cascade] = null;
 
@@ -675,23 +687,21 @@ public class Renderer : ISceneHost
                 var skyToWorld = skyTransform.SkyToWorld;
 
                 // A 3D sky casts from where the viewer sees it, so it culls against the cascade brought into sky space
+                var viewerSpaceFrustum = viewerSpaceCascadeFrustums[cascade];
+
                 if (cullFrustum == null)
                 {
-                    viewerSpaceCascadeFrustum.Update(skyToWorld * view.Camera.ViewProjectionMatrix);
+                    viewerSpaceFrustum.Update(skyToWorld * view.Camera.ViewProjectionMatrix);
                 }
 
                 // Its depth is measured along the cast direction scaled into sky space, then offset to where the
                 // viewer sees it. No world lightmap holds the shadows of the sky, so its static geometry casts too.
-                var (skyDepthMin, skyDepthMax) = CollectSunCascadeCasters(skyView, skyFrom, cullFrustum ?? viewerSpaceCascadeFrustum,
-                    sunCascades.CastDirection * skyTransform.Scale, includeBakedStatic: true, cascade);
-                var skyDepthOffset = Vector3.Dot(skyToWorld.Translation, sunCascades.CastDirection);
+                QueueSunCascadeCasters(skyView, skyFrom, cullFrustum ?? viewerSpaceFrustum, sunCascades.CastDirection * skyTransform.Scale,
+                    includeBakedStatic: true, cascade, depthOffset: Vector3.Dot(skyToWorld.Translation, sunCascades.CastDirection));
 
-                depthMin = MathF.Min(depthMin, skyDepthMin + skyDepthOffset);
-                depthMax = MathF.Max(depthMax, skyDepthMax + skyDepthOffset);
                 sunCascadeSkyViews[cascade] = skyView;
             }
 
-            sunCascades.FitDepthRange(cascade, depthMin, depthMax);
             sunCascadeViews[sunCascadeViewCount++] = view;
         }
     }
@@ -709,12 +719,10 @@ public class Renderer : ISceneHost
     }
 
     // Casters cull with the visibility boxes of the frame view they cast from, as split for its eye
-    private (float Min, float Max) CollectSunCascadeCasters(in SceneView view, in SceneView from, Frustum frustum, Vector3 depthFitAxis, bool includeBakedStatic,
-        int cascade)
+    private void QueueSunCascadeCasters(in SceneView view, in SceneView from, Frustum frustum, Vector3 depthFitAxis, bool includeBakedStatic,
+        int cascade, float depthOffset)
     {
         var pvsEnabled = !Settings.DisableAllCulling && Settings.EnablePvsCulling;
-        var depthMin = float.MaxValue;
-        var depthMax = float.MinValue;
 
         for (var i = 0; i < view.States.Count; i++)
         {
@@ -729,14 +737,12 @@ public class Renderer : ISceneHost
             // the sun redraws them into
             var lightmapHoldsStatics = sunShadowBaked && !(Settings.StaticSunShadows && cascade <= scene.LightingInfo.LastStaticSunCascade);
 
-            var (min, max) = state.CollectShadowCasters(frustum, includeStatic: includeBakedStatic || !lightmapHoldsStatics,
+            state.QueueShadowCasters(frustum, includeStatic: includeBakedStatic || !lightmapHoldsStatics,
                 from.States[i].VisibilityBoxes, depthFitAxis, cullAggregatesOnGpu: true, from.Camera);
 
-            depthMin = MathF.Min(depthMin, min);
-            depthMax = MathF.Max(depthMax, max);
+            culledStates.Add(state);
+            sunCascadeCasters.Add((state, cascade, depthOffset));
         }
-
-        return (depthMin, depthMax);
     }
 
     private void UpdateBarnLightFaceViews()
@@ -751,14 +757,16 @@ public class Renderer : ISceneHost
             }
 
             var view = NextBarnLightFaceView();
+            var state = view.States[0];
 
             // A face keeps only its combined matrix
             view.Camera.SetViewProjection(Matrix4x4.Identity, caster.WorldToFrustum);
 
             // Static shadows of stationary lights are baked
-            view.States[0].CollectShadowCasters(view.Camera.ViewFrustum,
-                includeStatic: caster.Light.DirectLight != SceneLight.DirectLightType.Stationary,
-                Scene.VisibilityBoxes.PrepareSecondaryView(caster.Light.Position), Vector3.Zero, cullAggregatesOnGpu: false, Camera);
+            Scene.VisibilityBoxes.BuildSecondaryView(state.VisibilityBoxes, caster.Light.Position);
+            state.QueueShadowCasters(view.Camera.ViewFrustum, includeStatic: caster.Light.DirectLight != SceneLight.DirectLightType.Stationary,
+                state.VisibilityBoxes, Vector3.Zero, cullAggregatesOnGpu: false, Camera);
+            culledStates.Add(state);
 
             barnLightFaceRegions[barnLightFaceViewCount++] = caster.Region;
         }
@@ -768,9 +776,11 @@ public class Renderer : ISceneHost
             && barnLightFaceViewCount < barnLightFaceRegions.Length)
         {
             var view = NextBarnLightFaceView();
+            var state = view.States[0];
             view.Camera.SetViewProjection(Matrix4x4.Identity, Camera.ViewProjectionMatrix);
-            view.States[0].CollectShadowCasters(noCullFrustum, includeStatic: true,
-                Scene.VisibilityBoxes.PrepareSecondaryView(Camera.Location), Vector3.Zero, cullAggregatesOnGpu: false, Camera);
+            Scene.VisibilityBoxes.BuildSecondaryView(state.VisibilityBoxes, Camera.Location);
+            state.QueueShadowCasters(noCullFrustum, includeStatic: true, state.VisibilityBoxes, Vector3.Zero, cullAggregatesOnGpu: false, Camera);
+            culledStates.Add(state);
 
             var atlasSize = Scene.LightingInfo.BarnLightShadowAtlasSize;
             barnLightFaceRegions[barnLightFaceViewCount++] = new ShadowAtlasRegion(0, 0, atlasSize, atlasSize);
@@ -2021,6 +2031,8 @@ public class Renderer : ISceneHost
             fogShadowFrustum.Update(face.WorldToProjection);
             fogShadowState.CollectShadowCasters(fogShadowFrustum, includeStatic: true,
                 Scene.VisibilityBoxes.PrepareSecondaryView(face.Eye), Vector3.Zero, cullAggregatesOnGpu: false, renderContext.Camera);
+            fogShadowState.UpdateCustomBuffers(renderContext.Camera);
+            fogShadowState.ReportCounts();
 
             ViewBuffer.Data.WorldToProjection = face.WorldToProjection;
             ViewBuffer.Update();
@@ -2587,6 +2599,8 @@ public class Renderer : ISceneHost
     /// </summary>
     public void Dispose()
     {
+        viewCulling.Dispose();
+
         ViewBuffer?.Delete();
 
         DeleteViewStates();
@@ -2674,8 +2688,6 @@ public class Renderer : ISceneHost
             }
         }
 
-        UpdateMorphAtlas();
-
         // Each view state splits the boxes for its own eye, as a sky view may see the same scene from elsewhere
         foreach (var view in views)
         {
@@ -2687,13 +2699,9 @@ public class Renderer : ISceneHost
             }
         }
 
-        using (new ProfilerScope("Instance Buffers"))
+        foreach (var scene in scenesUpdated)
         {
-            foreach (var scene in scenesUpdated)
-            {
-                scene.UpdateInstanceTransformBuffers();
-                scene.UpdateIndirectRenderingState();
-            }
+            scene.UpdateIndirectRenderingState();
         }
 
         // Volumes are entered by the player's origin, not the eyes
@@ -2705,10 +2713,7 @@ public class Renderer : ISceneHost
 
         LendSun(views[0]);
 
-        using (new ProfilerScope("Collect Shadow Casters"))
-        {
-            UpdateSunCascadeViews(views, updateContext.Camera);
-        }
+        UpdateSunCascadeViews(views, updateContext.Camera);
 
         Scene.LightingInfo.UpdateMixedShadows(updateContext.Camera.Location, updateContext.Timestep);
 
@@ -2726,49 +2731,111 @@ public class Renderer : ISceneHost
         var pvsPosition = LockedCullPosition ?? updateContext.Camera.Location;
         var pvsEnabled = !Settings.DisableAllCulling && Settings.EnablePvsCulling;
 
-        var streaming = RendererContext.TextureStreaming;
-        var measureTextureDemand = !Prewarming && streaming.BeginDemandPass(updateContext.Timestep);
+        measuringTextureDemand = !Prewarming && RendererContext.TextureStreaming.BeginDemandPass(updateContext.Timestep);
 
-        using (new ProfilerScope("Collect Draw Calls"))
+        foreach (var view in views)
         {
-            foreach (var view in views)
+            // Sky views cull from the main eye mapped into sky space; an eye outside the sky visibility culls nothing
+            var viewPvsPosition = view.Sky?.ToSky(pvsPosition) ?? pvsPosition;
+
+            foreach (var state in view.States)
             {
-                // Sky views cull from the main eye mapped into sky space; an eye outside the sky visibility culls nothing
-                var viewPvsPosition = view.Sky?.ToSky(pvsPosition) ?? pvsPosition;
+                var scene = state.Scene;
 
-                foreach (var state in view.States)
-                {
-                    var scene = state.Scene;
+                state.Pvs = pvsEnabled && scene.VoxelVisibility is { } visibility
+                    ? visibility.GetVisibilityRowForPoint(Vector3.Transform(viewPvsPosition, scene.WorldToVisibility))
+                    : default;
 
-                    state.Pvs = pvsEnabled && scene.VoxelVisibility is { } visibility
-                        ? visibility.GetVisibilityRowForPoint(Vector3.Transform(viewPvsPosition, scene.WorldToVisibility))
-                        : default;
-
-                    state.CollectSceneDrawCalls(view.Camera, CullFrustumFor(view), measureTextureDemand ? streaming : null);
-                }
+                state.QueueSceneDrawCalls(view.Camera, CullFrustumFor(view), measuringTextureDemand);
+                culledStates.Add(state);
             }
         }
+
+        viewCulling.Start(viewCullingWork, culledStates.Count);
+
+        // The uploads the cull does not read go while the views cull
+        UpdateMorphAtlas();
+
+        using (new ProfilerScope("Instance Buffers"))
+        {
+            foreach (var scene in scenesUpdated)
+            {
+                scene.UpdateInstanceTransformBuffers();
+            }
+        }
+
+        FinishViewCulling();
 
         if (ShowSoundDebug && Sound.Player != null)
         {
             CollectSoundDebugText(updateContext);
         }
+    }
 
-        if (!Prewarming)
+    // Runs on workers, so the cull must not issue GL calls or time regions
+    private sealed class ViewCullingWork(List<SceneViewState> states) : IParallelWork
+    {
+        public void Execute(int index) => states[index].RunQueuedCull();
+    }
+
+    /// <summary>
+    /// Waits for the views <see cref="Update"/> started culling, then does the GL work that follows: the counts,
+    /// custom node buffers and texture demand of each view, the sun cascade depth ranges and the texture streaming.
+    /// </summary>
+    private void FinishViewCulling()
+    {
+        using (new ProfilerScope("Wait For Culling"))
         {
-            if (measureTextureDemand)
+            viewCulling.Wait();
+        }
+
+        PerfStats.Timings.SetAsyncRow("Cull Views", viewCulling.ElapsedMilliseconds);
+
+        var streaming = RendererContext.TextureStreaming;
+
+        foreach (var state in culledStates)
+        {
+            state.FinishQueuedCull(streaming);
+        }
+
+        culledStates.Clear();
+
+        for (var cascade = 0; cascade < sunCascadeViewCount; cascade++)
+        {
+            var depthMin = float.MaxValue;
+            var depthMax = float.MinValue;
+
+            foreach (var (state, casterCascade, depthOffset) in sunCascadeCasters)
             {
-                streaming.EndDemandPass();
+                if (casterCascade == cascade)
+                {
+                    depthMin = MathF.Min(depthMin, state.CasterDepthRange.Min + depthOffset);
+                    depthMax = MathF.Max(depthMax, state.CasterDepthRange.Max + depthOffset);
+                }
             }
 
-            if (streaming.Mode == TextureStreamingMode.Immediate)
-            {
-                streaming.FinishAllStreaming(RendererContext.CancellationToken);
-            }
-            else
-            {
-                streaming.Timeslice(DeltaTime);
-            }
+            sunCascades.FitDepthRange(cascade, depthMin, depthMax);
+        }
+
+        sunCascadeCasters.Clear();
+
+        if (Prewarming)
+        {
+            return;
+        }
+
+        if (measuringTextureDemand)
+        {
+            streaming.EndDemandPass();
+        }
+
+        if (streaming.Mode == TextureStreamingMode.Immediate)
+        {
+            streaming.FinishAllStreaming(RendererContext.CancellationToken);
+        }
+        else
+        {
+            streaming.Timeslice(DeltaTime);
         }
     }
 

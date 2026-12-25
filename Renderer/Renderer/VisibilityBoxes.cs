@@ -232,6 +232,11 @@ public sealed class VisibilityBoxSet
         culler.Build(boxes, eye);
     }
 
+    /// <summary>Splits the boxes into a culler of a view's own for another eye, as <see cref="PrepareSecondaryView"/> does, for views that cull at once.</summary>
+    /// <param name="culler">The view's culler.</param>
+    /// <param name="eye">The eye of the view.</param>
+    internal void BuildSecondaryView(VisibilityBoxCuller culler, Vector3 eye) => culler.Build(boxes, viewEye.HasValue ? eye : null);
+
     /// <summary>Splits the boxes into <see cref="SecondaryView"/> for another eye, culling nothing when <see cref="PrepareView"/> culled nothing.</summary>
     internal VisibilityBoxCuller PrepareSecondaryView(Vector3 eye)
     {

@@ -24,7 +24,9 @@ namespace ValveResourceFormat.Renderer
         private int[] visClusterCount = [];
         private readonly List<ushort> visClusters = [];
 
-        private readonly List<int> queryIndices = [];
+        // Views query the same set at once on workers
+        [ThreadStatic]
+        private static List<int>? threadQueryIndices;
 
         /// <summary>Gets the number of nodes in the set.</summary>
         public int Count { get; private set; }
@@ -129,6 +131,7 @@ namespace ValveResourceFormat.Renderer
         {
             ArgumentNullException.ThrowIfNull(results);
 
+            var queryIndices = threadQueryIndices ??= [];
             queryIndices.Clear();
             var pvsCulled = Query(frustum, queryIndices, pvs);
 

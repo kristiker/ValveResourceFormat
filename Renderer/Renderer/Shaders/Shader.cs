@@ -171,7 +171,10 @@ namespace ValveResourceFormat.Renderer.Shaders
         public bool DeclaresCombo(string combo) => Defines.ContainsKey(combo);
 
         /// <summary>Gets this shader's depth only mode, or <see langword="null"/> when it has none.</summary>
-        public Shader? DepthMode => DeclaresCombo(DepthModeCombo) ? WithCombo(DepthModeCombo, 1) : null;
+        public Shader? DepthMode => HasDepthMode ? WithCombo(DepthModeCombo, 1) : null;
+
+        /// <summary>Gets whether this shader has a <see cref="DepthMode"/>, without loading it.</summary>
+        public bool HasDepthMode => DeclaresCombo(DepthModeCombo);
 
         /// <summary>Gets whether this variant shades the back faces of a translucent surface, which are drawn opaque before it.</summary>
         public bool IsInteriorVariant => Parameters.GetValueOrDefault(CullFrontCombo) == 1;
@@ -191,12 +194,24 @@ namespace ValveResourceFormat.Renderer.Shaders
         public Shader? OverdrawMode => DeclaresCombo(DepthModeCombo) ? WithCombo(DepthModeCombo, 2) : null;
 
         /// <summary>Gets whether this variant is for a material that writes its own bloom amount, which the bloom threshold reads per pixel.</summary>
-        public bool OverridesBloomAmount => overridesBloomAmount ??= DeclaresCombo(OverrideBloomAmountCombo) && Parameters.GetValueOrDefault(OverrideBloomAmountCombo) == 1;
+        public bool OverridesBloomAmount
+        {
+            get
+            {
+                if (overridesBloomAmount == 0)
+                {
+                    overridesBloomAmount = DeclaresCombo(OverrideBloomAmountCombo) && Parameters.GetValueOrDefault(OverrideBloomAmountCombo) == 1 ? 1 : -1;
+                }
+
+                return overridesBloomAmount > 0;
+            }
+        }
 
         /// <summary>Gets this shader's mode that writes the bloom amount of a surface instead of shading it, or <see langword="null"/> when it has none.</summary>
         public Shader? BloomAmountMode => OverridesBloomAmount && DeclaresCombo(DepthModeCombo) ? WithCombo(DepthModeCombo, 3) : null;
 
-        private bool? overridesBloomAmount;
+        // Zero until known, in one write as views collect their draws on workers
+        private int overridesBloomAmount;
 
         /// <summary>The static combo that selects the depth only mode (1), quad overdraw counting mode (2) or bloom amount mode (3) of a material shader.</summary>
         public const string DepthModeCombo = "S_MODE_DEPTH";
