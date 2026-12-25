@@ -69,6 +69,9 @@ public sealed class PlayerEntity : BaseEntity
     /// <summary>Gets what the player is carrying, or <see langword="null"/> when their hands are free.</summary>
     public ICarryable? Carried { get; private set; }
 
+    /// <inheritdoc/>
+    public override Vector3 SoundOrigin => Controller.Position;
+
     // Held and changed buttons, latched once per tick
     private PlayerButtonState Buttons;
 

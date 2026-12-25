@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using ValveResourceFormat.Renderer.Entities;
 using ValveResourceFormat.Serialization.KeyValues;
 
 namespace ValveResourceFormat.Renderer.Audio;
@@ -65,10 +67,19 @@ public sealed class SoundEventDefinition
     public float BlockDuration { get; }
 
     /// <summary>
-    /// Gets whether a replay is only blocked by an earlier play from the same emitter ("block_match_entity"),
-    /// as the footsteps of one player are, which those of another must not swallow.
+    /// Gets whether a replay is only blocked by an earlier play of the same entity ("block_match_entity"), as footsteps are.
     /// </summary>
     public bool BlockMatchEntity { get; }
+
+    /// <summary>
+    /// Gets whether the sound stays where it started ("use_world_position") rather than following the entity that makes it.
+    /// </summary>
+    public bool UseWorldPosition { get; }
+
+    /// <summary>
+    /// Gets whether the sound follows the player even with <see cref="UseWorldPosition"/> ("use_entity_position_if_local_player").
+    /// </summary>
+    public bool FollowsLocalPlayer { get; }
 
     /// <summary>Gets whether the event replays itself on an interval.</summary>
     public bool EnableRetrigger { get; }
@@ -86,8 +97,10 @@ public sealed class SoundEventDefinition
     /// <summary>Stopwatch timestamp of the last play, for <see cref="BlockMatchingEvents"/>.</summary>
     internal long LastPlayedTimestamp;
 
-    /// <summary>Stopwatch timestamp of the last play by each emitter, for <see cref="BlockMatchEntity"/>.</summary>
-    internal System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Runtime.CompilerServices.StrongBox<long>> LastPlayedByEmitter { get; } = [];
+    /// <summary>
+    /// Stopwatch timestamp of the last play by each entity, for <see cref="BlockMatchEntity"/>. Created on the first such play.
+    /// </summary>
+    internal ConditionalWeakTable<BaseEntity, StrongBox<long>>? LastPlayedByEntity;
 
     /// <summary>
     /// Child definitions, resolved through the bank on first play and cached for every instance and retrigger.
@@ -133,11 +146,14 @@ public sealed class SoundEventDefinition
             : data.GetSoundFloat("occlusion_scale");
 
         // TODO: "csgo_mega" and "choreo_3d" default "block_matching_events" to on (for 0.01s and 1s), which is
-        // not applied: the block only matches the same entity or position, while this one is per definition
-        // and would drop the same event playing at two places at once
+        // not applied: the block only matches the same entity or position, while a sound played without its entity
+        // is blocked per definition, which would drop the same event playing at two places at once
         BlockMatchingEvents = data.GetSoundBool("block_matching_events") || data.GetSoundBool("block_match_this_event");
         BlockDuration = data.GetSoundFloat("block_duration");
         BlockMatchEntity = data.GetSoundBool("block_match_entity");
+
+        UseWorldPosition = data.GetSoundBool("use_world_position");
+        FollowsLocalPlayer = data.GetSoundBool("use_entity_position_if_local_player");
 
         EnableRetrigger = data.GetSoundBool("enable_retrigger");
         RetriggerIntervalMin = data.GetSoundFloat("retrigger_interval_min", 1f);

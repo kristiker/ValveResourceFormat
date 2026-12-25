@@ -995,7 +995,7 @@ public partial class PropDoorRotating : BaseToggle, IDamageable
             return;
         }
 
-        moveSound = Sound.Play(soundMove, WorldOrigin);
+        moveSound = Sound.Play(soundMove, this);
         isMoveSoundOn = true;
     }
 
@@ -1010,7 +1010,7 @@ public partial class PropDoorRotating : BaseToggle, IDamageable
     {
         if (!IsSilent && soundEvent != null)
         {
-            Sound.Play(soundEvent, WorldOrigin);
+            Sound.Play(soundEvent, this);
         }
     }
 
@@ -1029,7 +1029,7 @@ public partial class PropDoorRotating : BaseToggle, IDamageable
             return;
         }
 
-        Sound.Play(sound, WorldOrigin);
+        Sound.Play(sound, this);
         lockSoundNext = EntitySystem.CurrentTime + LockSoundWait;
     }
 }
