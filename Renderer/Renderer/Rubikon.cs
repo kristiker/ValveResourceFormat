@@ -310,7 +310,7 @@ public class Rubikon
         /// <summary>Gets the ray end position.</summary>
         public readonly Vector3 EndPosition => Origin + Direction * Length;
 
-        /// <summary>Gets the hashes of the surface properties this trace passes through.</summary>
+        /// <summary>Gets the hashes of surface properties to pass through.</summary>
         internal IReadOnlySet<uint>? IgnoredSurfaces { get; init; }
 
         internal readonly bool Ignores(uint surfacePropertyHash) => IgnoredSurfaces != null && IgnoredSurfaces.Contains(surfacePropertyHash);
@@ -424,7 +424,7 @@ public class Rubikon
         /// <summary>Gets the total sweep length.</summary>
         public float Length => Ray.Length;
 
-        /// <summary>Gets the hashes of the surface properties this trace passes through.</summary>
+        /// <summary>Gets the hashes of surface properties to pass through.</summary>
         internal IReadOnlySet<uint>? IgnoredSurfaces { get; init; }
 
         internal bool Ignores(uint surfacePropertyHash) => IgnoredSurfaces != null && IgnoredSurfaces.Contains(surfacePropertyHash);
@@ -1073,9 +1073,9 @@ public class Rubikon
     /// <summary>Geometry that players stand on, without player clips.</summary>
     public const string FootstepCollisionName = "footstep";
 
-    /// <param name="StoppedBy">The interaction tags that stop it.</param>
-    /// <param name="IgnoredSurfaces">Hashes of the surface properties it passes through.</param>
-    /// <param name="OnlyTagged">Whether plain solid geometry does not stop it.</param>
+    /// <param name="StoppedBy">Interaction tags to collide with.</param>
+    /// <param name="IgnoredSurfaces">Hashes of surface properties to pass through.</param>
+    /// <param name="OnlyTagged">Whether to pass through untagged geometry.</param>
     private sealed record CollisionGroup(string[] StoppedBy, IReadOnlySet<uint>? IgnoredSurfaces = null, bool OnlyTagged = false);
 
     private static readonly ConcurrentDictionary<string, CollisionGroup> CollisionGroups = new()
@@ -1090,13 +1090,12 @@ public class Rubikon
     };
 
     /// <summary>
-    /// Registers a collision name for traces and overlap tests, or replaces one, built in ones included. Plain solid
-    /// geometry stops it, as do shapes with one of the given tags. The tags are those the shapes carry, and can be new.
+    /// Registers a collision name for traces and overlap tests. An existing name is replaced, including the built in ones.
     /// </summary>
-    /// <param name="collisionName">The collision name to pass to traces.</param>
-    /// <param name="stoppedBy">The interaction tags that stop it, such as <c>passbullets</c>.</param>
-    /// <param name="ignoredSurfaces">Hashes of surface properties it passes through, or <see langword="null"/> for none.</param>
-    /// <param name="onlyTagged">Whether only the tags stop it, and plain solid geometry does not.</param>
+    /// <param name="collisionName">The collision name.</param>
+    /// <param name="stoppedBy">Interaction tags to collide with, such as <c>passbullets</c>, besides untagged geometry.</param>
+    /// <param name="ignoredSurfaces">Hashes of surface properties to pass through, or <see langword="null"/> for none.</param>
+    /// <param name="onlyTagged">Whether to pass through untagged geometry.</param>
     public static void RegisterCollisionGroup(string collisionName, string[] stoppedBy, IReadOnlySet<uint>? ignoredSurfaces = null, bool onlyTagged = false)
         => CollisionGroups[collisionName] = new(stoppedBy, ignoredSurfaces, onlyTagged);
 
@@ -1143,8 +1142,7 @@ public class Rubikon
             return true;
         }
 
-        // Untagged geometry stops all groups but those of only tags; a tagged shape stops what its tags name. Older assets tag
-        // plain solid geometry CONTENTS_SOLID, which counts as untagged.
+        // Older assets tag plain solid geometry CONTENTS_SOLID, which counts as untagged
         if (group == null || (!group.OnlyTagged && (interactAs.Length == 0 || ContainsString(interactAs, "CONTENTS_SOLID"))))
         {
             return false;
