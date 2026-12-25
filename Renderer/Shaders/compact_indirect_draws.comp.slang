@@ -2,7 +2,11 @@
 
 // Compacts indirect draw requests by removing invalid draws.
 // Each Y lane processes one request, X threads process draws in parallel.
-// Requests are stored as pairs: [drawCount, startIndex].
+// Requests are stored as [drawCount, startIndex, depthBatch, batchStartIndex].
+//
+// Requests with a depth batch are also written to the batch, one after the other, when the CPU marked them.
+// The batches take the second half of compactDraws. Their draw counts come after the request counts in
+// compactDrawCounts, followed by one bit for each marked request, both uploaded before each dispatch.
 
 struct DrawCommand
 {
@@ -33,11 +37,14 @@ layout(std430, binding = 15) readonly buffer CompactionRequests
     uint compactRequests[];
 };
 
+uniform uint g_nDepthBatchCount;
+
 const uint ROWS = 128;
 const uint REQUESTS_PER_GROUP = 4;
 const uint MASK_WORDS = ROWS / 32;
 
 shared uint g_GroupMaxDrawCount;
+shared uint g_BatchOffset[REQUESTS_PER_GROUP];
 
 // Valid draw bits of the current chunk, bit row % 32 of word row / 32
 shared uint g_ValidBits[REQUESTS_PER_GROUP][MASK_WORDS];
@@ -48,16 +55,26 @@ void main()
     uint row = gl_LocalInvocationID.x;
     uint y = gl_LocalInvocationID.y;
     uint requestIndex = gl_WorkGroupID.x * REQUESTS_PER_GROUP + y;
-    bool isActiveRequest = requestIndex < compactRequests.length() / 2;
+    bool isActiveRequest = requestIndex < compactRequests.length() / 4;
 
     // Inactive lanes keep drawCount=0 so they harmlessly pass through barriers
     uint drawCount = 0;
     uint startIndex = 0;
+    uint batchIndex = 0;
+    uint batchStartIndex = 0;
+    bool isBatched = false;
 
     if (isActiveRequest)
     {
-        drawCount = compactRequests[requestIndex * 2 + 0];
-        startIndex = compactRequests[requestIndex * 2 + 1];
+        drawCount = compactRequests[requestIndex * 4 + 0];
+        startIndex = compactRequests[requestIndex * 4 + 1];
+
+        uint requestCount = compactRequests.length() / 4;
+        uint marked = compactDrawCounts[requestCount + g_nDepthBatchCount + requestIndex / 32];
+
+        batchIndex = requestCount + compactRequests[requestIndex * 4 + 2];
+        batchStartIndex = draws.length() + compactRequests[requestIndex * 4 + 3];
+        isBatched = (marked & (1u << (requestIndex % 32))) != 0;
     }
 
     if (row == 0 && y == 0)
@@ -128,6 +145,19 @@ void main()
         }
 
         validCount += chunkTotal;
+
+        if (isBatched && row == 0)
+        {
+            g_BatchOffset[y] = atomicAdd(compactDrawCounts[batchIndex], chunkTotal);
+        }
+
+        memoryBarrierShared();
+        barrier();
+
+        if (isBatched && valid)
+        {
+            compactDraws[batchStartIndex + g_BatchOffset[y] + offsetInChunk] = cmd;
+        }
 
         memoryBarrierShared();
         barrier();

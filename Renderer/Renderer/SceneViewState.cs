@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using OpenTK.Graphics.OpenGL;
 using ValveResourceFormat.Renderer.SceneEnvironment;
 using ValveResourceFormat.Renderer.SceneNodes;
@@ -441,7 +442,12 @@ public sealed class SceneViewState
                 }
                 else if (Scene.Settings.EnableDepthPrepass)
                 {
-                    depthOnlyDraws[GetDepthOnlyBucket(request.Call, request.Node)].Add(request);
+                    var bucket = GetDepthOnlyBucket(request.Call, request.Node);
+
+                    if (!AddToDepthBatch(request.Node, bucket))
+                    {
+                        depthOnlyDraws[bucket].Add(request);
+                    }
                 }
             }
         }
@@ -565,6 +571,8 @@ public sealed class SceneViewState
         unprimedAggregateDraws.Clear();
         skyOccluderDraws.Clear();
         translucentDepthDraws.Clear();
+
+        ClearDepthBatches();
 
         foreach (var bucket in depthOnlyDraws.Values)
         {
@@ -993,10 +1001,87 @@ public sealed class SceneViewState
         indirectDraws.Create(template, BufferUsage.GpuOnly);
 
         compactedDraws = new StorageBuffer(ReservedBufferSlots.CompactedDraws, nameof(ReservedBufferSlots.CompactedDraws));
-        compactedDraws.Create(template, BufferUsage.GpuOnly);
+        // The second half holds the draws of the depth batches
+        compactedDraws.Create<DrawElementsIndirectCommand>((DrawElementsIndirectCommand[])[.. template, .. template], BufferUsage.GpuOnly);
 
         compactedCounts = new StorageBuffer(ReservedBufferSlots.CompactedCounts, nameof(ReservedBufferSlots.CompactedCounts));
-        compactedCounts.Create(counts, BufferUsage.GpuOnly);
+        depthBatchCounts = new uint[Scene.DepthBatches.Length + MathUtils.DivideRoundUp(Scene.CompactionRequestCount, 32)];
+
+        // Everything draws until the first compaction, which a locked cull frustum holds off
+        var allBatched = Scene.DepthBatches.Select(static batch => (uint)batch.CommandCount);
+        compactedCounts.Create<uint>((uint[])[.. counts, .. allBatched, .. new uint[depthBatchCounts.Length - Scene.DepthBatches.Length]], BufferUsage.GpuOnly);
+    }
+
+    // What the compaction reads about the depth batches: a zero for the draw count of each, then a bit for each
+    // aggregate that draws its depth in one
+    private uint[] depthBatchCounts = [];
+    private uint[] batchedAggregates = [];
+    private bool hasDepthBatches;
+
+    private void ClearDepthBatches()
+    {
+        hasDepthBatches = false;
+
+        var words = MathUtils.DivideRoundUp(Scene.CompactionRequestCount, 32);
+
+        if (batchedAggregates.Length != words)
+        {
+            batchedAggregates = new uint[words];
+            return;
+        }
+
+        Array.Clear(batchedAggregates);
+    }
+
+    /// <summary>Marks an aggregate to draw its depth with its batch.</summary>
+    /// <returns>Whether it has one. Its depth is otherwise drawn on its own.</returns>
+    private bool AddToDepthBatch(SceneNode node, DepthOnlyBucket bucket)
+    {
+        if (bucket != DepthOnlyBucket.Specialized || !Scene.CompactMeshletDraws || node is not SceneAggregate { DepthBatch: >= 0 } aggregate)
+        {
+            return false;
+        }
+
+        MathUtils.SetBit(batchedAggregates, aggregate.CompactionIndex);
+        hasDepthBatches = true;
+        return true;
+    }
+
+    /// <summary>Draws the depth of the aggregates marked with <see cref="AddToDepthBatch"/>, compacted into one multidraw for each batch.</summary>
+    private void RenderDepthBatches(Shader depthOnlyShader)
+    {
+        if (!hasDepthBatches)
+        {
+            return;
+        }
+
+        using var state = GraphicsContext.RenderState.Scope();
+
+        depthOnlyShader.UseWithMaterial();
+        Scene.TransformBufferGpu!.BindBufferBase();
+        Scene.InstanceBufferGpu!.BindBufferBase();
+
+        var commandCount = Scene.IndirectDrawTemplate!.Length;
+        var batches = Scene.DepthBatches;
+
+        for (var i = 0; i < batches.Length; i++)
+        {
+            var batch = batches[i];
+            var vao = batch.DrawCall.GetVertexArrayObject();
+
+            batch.DrawCall.Material.Render(depthOnlyShader, depthPass: true);
+            VertexArray.Bind(vao, depthOnlyShader);
+
+            PerfStats.Active.CountIndirectDraw(batch.CommandCount);
+
+            GL.MultiDrawElementsIndirectCount(
+                PrimitiveType.Triangles,
+                batch.DrawCall.IndexType,
+                (commandCount + batch.FirstCommand) * Unsafe.SizeOf<DrawElementsIndirectCommand>(),
+                (Scene.CompactionRequestCount + i) * sizeof(uint),
+                batch.CommandCount,
+                0);
+        }
     }
 
     internal static Dictionary<DepthOnlyBucket, List<MeshBatchRenderer.Request>> CreateDepthOnlyBuckets()
@@ -1126,12 +1211,18 @@ public sealed class SceneViewState
             // Drawn indirectly, after its fragments passed the material test
             case SceneAggregate { InstanceTransforms.Count: 0 } aggregate:
                 var call = aggregate.RenderMesh.DrawCallsOpaque[0];
-                draws[GetDepthOnlyBucket(call, node)].Add(new MeshBatchRenderer.Request
+                var bucket = GetDepthOnlyBucket(call, node);
+
+                if (!AddToDepthBatch(node, bucket))
                 {
-                    Mesh = aggregate.RenderMesh,
-                    Call = call,
-                    Node = node,
-                });
+                    draws[bucket].Add(new MeshBatchRenderer.Request
+                    {
+                        Mesh = aggregate.RenderMesh,
+                        Call = call,
+                        Node = node,
+                    });
+                }
+
                 return;
 
             case SceneAggregate aggregate:
@@ -1329,6 +1420,13 @@ public sealed class SceneViewState
             return;
         }
 
+        if (depthBatchCounts.Length > 0)
+        {
+            batchedAggregates.CopyTo(depthBatchCounts, Scene.DepthBatches.Length);
+            compactedCounts.Update<uint>(depthBatchCounts, Scene.CompactionRequestCount * sizeof(uint));
+        }
+
+        compactionShader.SetUniform("g_nDepthBatchCount", (uint)Scene.DepthBatches.Length);
         compactionShader.Use();
 
         indirectDraws.BindBufferBase();
@@ -1336,7 +1434,7 @@ public sealed class SceneViewState
         compactedCounts.BindBufferBase();
         requests.BindBufferBase();
 
-        var aggregateCount = requests.Size / sizeof(uint) / 2; // 2 uints per aggregate
+        var aggregateCount = requests.Size / sizeof(uint) / 4; // 4 uints per aggregate
         var workGroups = MathUtils.DivideRoundUp(aggregateCount, 4); // 4 requests per workgroup (local_size_y = 4)
         GL.DispatchCompute(workGroups, 1, 1);
     }
@@ -1368,7 +1466,7 @@ public sealed class SceneViewState
 
         if (depthPrepass)
         {
-            RenderDepthPrepass(renderContext, depthOnlyDraws, depthOnlyShader!);
+            RenderDepthPrepass(renderContext, depthOnlyDraws, depthOnlyShader!, this);
             RenderAlphaTestDepthPrepass(renderContext, depthOnlyShader!);
 
             afterDepthPrepass?.Invoke(renderContext.Framebuffer);
@@ -1423,7 +1521,8 @@ public sealed class SceneViewState
     }
 
     /// <summary>Writes the depth of the primable opaque draws, so the color passes after it can draw with an equal depth test.</summary>
-    private static void RenderDepthPrepass(Scene.RenderContext renderContext, Dictionary<DepthOnlyBucket, List<MeshBatchRenderer.Request>> draws, Shader depthOnlyShader)
+    private static void RenderDepthPrepass(Scene.RenderContext renderContext, Dictionary<DepthOnlyBucket, List<MeshBatchRenderer.Request>> draws, Shader depthOnlyShader,
+        SceneViewState? batches = null)
     {
         using var prepassGroup = new GLDebugGroup("Depth Prepass");
         using var prepassState = GraphicsContext.RenderState.Scope(colorWriteMask: RsColorWriteEnableBits.None);
@@ -1434,6 +1533,8 @@ public sealed class SceneViewState
 
         renderContext.RenderPass = RenderPass.DepthOnly;
         renderContext.DepthOnlyShader = depthOnlyShader;
+
+        batches?.RenderDepthBatches(depthOnlyShader);
 
         foreach (var (bucket, calls) in draws)
         {
@@ -1602,6 +1703,13 @@ public sealed class SceneViewState
 
     internal void RenderShadowCasters(Scene.RenderContext renderContext, Shader depthOnlyShader, Dictionary<DepthOnlyBucket, List<MeshBatchRenderer.Request>> draws)
     {
+        ClearDepthBatches();
+
+        foreach (var node in EnumerateVisibleNodes())
+        {
+            AddShadowCasterDraws(node, draws);
+        }
+
         if (hasGpuCulledCasters)
         {
             using (new GLDebugGroup("Cull Caster Meshlets"))
@@ -1621,15 +1729,12 @@ public sealed class SceneViewState
                 | MemoryBarrierFlags.BufferUpdateBarrierBit);
         }
 
-        foreach (var node in EnumerateVisibleNodes())
-        {
-            AddShadowCasterDraws(node, draws);
-        }
-
         renderContext.RenderPass = RenderPass.DepthOnly;
         renderContext.DepthOnlyShader = depthOnlyShader;
 
         PerfStats.Active.SuspendTriangleCounter();
+
+        RenderDepthBatches(depthOnlyShader);
 
         foreach (var (bucket, calls) in draws)
         {

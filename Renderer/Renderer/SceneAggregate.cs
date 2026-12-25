@@ -27,6 +27,9 @@ namespace ValveResourceFormat.Renderer
         /// <summary>Gets or sets the compaction buffer index used for GPU-driven draw count, or -1 if not compacted.</summary>
         public int CompactionIndex { get; set; } = -1;
 
+        /// <summary>Gets or sets the <see cref="Scene.DepthBatches"/> entry this aggregate draws its depth with, or -1 when it draws alone.</summary>
+        internal int DepthBatch { get; set; } = -1;
+
         /// <summary>Gets the per-instance transform matrices used for instanced drawing.</summary>
         public List<OpenTK.Mathematics.Matrix3x4> InstanceTransforms { get; } = [];
 

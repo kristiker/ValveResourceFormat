@@ -195,6 +195,14 @@ namespace ValveResourceFormat.Renderer
 
         internal uint[]? CompactedCountsTemplate { get; private set; }
 
+        // Command count, first command, depth batch and the first command of the batch
+        private const int CompactionRequestSize = 4;
+
+        internal int CompactionRequestCount { get; private set; }
+
+        /// <summary>Gets the runs of aggregates that draw their depth in one multidraw.</summary>
+        internal DepthBatch[] DepthBatches { get; private set; } = [];
+
         internal int IndirectLayoutVersion { get; private set; }
 
         /// <summary>Gets the debug views of this scene's baked lighting.</summary>
@@ -1528,6 +1536,25 @@ namespace ValveResourceFormat.Renderer
 
             RendererContext.MeshBufferCache.MergeBuffers(aggregateSceneNodes.Select(static agg => agg.RenderMesh));
 
+            // The commands of a batch are laid out together
+            var batchKeys = aggregateSceneNodes.ConvertAll(static agg => DepthBatch.GetKey(agg));
+            var batchOrder = new Dictionary<DepthBatch.Key, int>();
+
+            foreach (var key in batchKeys)
+            {
+                if (key is { } batchKey)
+                {
+                    batchOrder.TryAdd(batchKey, batchOrder.Count);
+                }
+            }
+
+            for (var i = 0; i < aggregateSceneNodes.Count; i++)
+            {
+                aggregateSceneNodes[i].DepthBatch = batchKeys[i] is { } batchKey ? batchOrder[batchKey] : -1;
+            }
+
+            aggregateSceneNodes = [.. aggregateSceneNodes.OrderBy(static agg => (uint)agg.DepthBatch)];
+
             var aggregateDrawCallCount = 0;
             var aggregateMeshletCount = 0;
             var aggregateCommandCount = 0;
@@ -1590,13 +1617,14 @@ namespace ValveResourceFormat.Renderer
                 var sceneMeshletCount = 0;
                 var sceneCommandCount = 0;
                 var compactionRequestList = new List<uint>();
+                var depthBatches = new DepthBatch[batchOrder.Count];
 
                 foreach (var agg in aggregateSceneNodes)
                 {
                     var aggregateCommandStart = sceneCommandCount;
 
                     agg.IndirectDrawByteOffset = aggregateCommandStart * Unsafe.SizeOf<DrawElementsIndirectCommand>();
-                    agg.CompactionIndex = compactionRequestList.Count / 2;
+                    agg.CompactionIndex = compactionRequestList.Count / CompactionRequestSize;
 
                     // Cull data is shared by every fragment drawing the draw call, so it stays in aggregate space
                     for (var drawCallIndex = 0; drawCallIndex < agg.RenderMesh.DrawCallsOpaque.Count; drawCallIndex++)
@@ -1680,6 +1708,16 @@ namespace ValveResourceFormat.Renderer
 
                     compactionRequestList.Add((uint)agg.IndirectDrawCount);
                     compactionRequestList.Add((uint)aggregateCommandStart);
+                    compactionRequestList.Add((uint)agg.DepthBatch);
+
+                    if (agg.DepthBatch >= 0)
+                    {
+                        ref var batch = ref depthBatches[agg.DepthBatch];
+                        batch ??= new DepthBatch(agg.RenderMesh.DrawCallsOpaque[0], aggregateCommandStart);
+                        batch.CommandCount += agg.IndirectDrawCount;
+                    }
+
+                    compactionRequestList.Add(agg.DepthBatch >= 0 ? (uint)depthBatches[agg.DepthBatch].FirstCommand : 0);
 
                     sceneMeshletCount += agg.RenderMesh.Meshlets.Count;
                     sceneDrawCount += agg.RenderMesh.DrawCallsOpaque.Count;
@@ -1693,11 +1731,14 @@ namespace ValveResourceFormat.Renderer
                 MeshletDataGpu = new StorageBuffer(ReservedBufferSlots.AggregateMeshlets, nameof(ReservedBufferSlots.AggregateMeshlets));
                 MeshletDataGpu.Create(meshletDataGpu, BufferUsage.Static);
 
-                var compactedCounts = new uint[compactionRequestList.Count / 2];
+                CompactionRequestCount = compactionRequestList.Count / CompactionRequestSize;
+                DepthBatches = depthBatches;
+
+                var compactedCounts = new uint[CompactionRequestCount];
 
                 for (var request = 0; request < compactedCounts.Length; request++)
                 {
-                    compactedCounts[request] = compactionRequestList[request * 2];
+                    compactedCounts[request] = compactionRequestList[request * CompactionRequestSize];
                 }
 
                 IndirectDrawTemplate = indirectDrawsGpu;
@@ -1725,6 +1766,8 @@ namespace ValveResourceFormat.Renderer
             CompactionRequestsGpu = null;
             IndirectDrawTemplate = null;
             CompactedCountsTemplate = null;
+            CompactionRequestCount = 0;
+            DepthBatches = [];
             SceneMeshletCount = 0;
         }
 
