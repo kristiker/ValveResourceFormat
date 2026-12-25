@@ -122,6 +122,20 @@ namespace ValveResourceFormat.Renderer
             return vao;
         }
 
+        /// <summary>Follows the buffers of the mesh into shared ones, see <see cref="GPUMeshBufferCache.MergeBuffers"/>.</summary>
+        internal void MoveToSharedBuffers(GPUMeshBuffers buffers)
+        {
+            vertexBuffers = Array.ConvertAll(vertexBuffers, buffer => buffer with { Handle = buffers.VertexBuffers[buffer.BufferIndex] });
+            IndexBuffer = IndexBuffer with { Handle = buffers.IndexBuffers[IndexBuffer.BufferIndex], FirstIndex = buffers.FirstIndex };
+
+            BaseVertex += buffers.FirstVertex;
+            StartIndex += buffers.FirstIndex * IndexSizeInBytes;
+            vao = 0;
+        }
+
+        /// <summary>Gets the first index of the draw within the index buffer of its mesh, which may share its buffer object with others.</summary>
+        internal int FirstIndexInMesh => (int)(StartIndex / IndexSizeInBytes) - IndexBuffer.FirstIndex;
+
         /// <summary>Recreates the VAO, picking up the new material's input signature.</summary>
         public void UpdateVertexArrayObject()
         {
@@ -138,6 +152,12 @@ namespace ValveResourceFormat.Renderer
     {
         /// <summary>Gets the OpenGL buffer object handle.</summary>
         public int Handle { get; init; }
+
+        /// <summary>Gets the index of this buffer within the mesh's index buffer list.</summary>
+        public int BufferIndex { get; init; }
+
+        /// <summary>Gets the first index of the mesh within the buffer, which <see cref="DrawCall.StartIndex"/> includes.</summary>
+        internal int FirstIndex { get; init; }
 
         /// <summary>Gets the byte offset within the buffer.</summary>
         public uint Offset { get; init; }

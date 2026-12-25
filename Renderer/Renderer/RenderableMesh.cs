@@ -56,6 +56,9 @@ namespace ValveResourceFormat.Renderer
         /// <summary>Gets the name of the source mesh resource.</summary>
         public string Name { get; }
 
+        /// <summary>Gets the vertex and index buffers of the source mesh, or <see langword="null"/> for a mesh made in code.</summary>
+        internal GPUMeshBuffers? Buffers { get; }
+
         /// <summary>Gets the index of this mesh within its parent model.</summary>
         public int MeshIndex { get; }
 
@@ -89,6 +92,7 @@ namespace ValveResourceFormat.Renderer
             BoneWeightCount = mesh.BoneWeightCount;
 
             var gpuVbib = renderContext.MeshBufferCache.CreateVertexIndexBuffers(mesh);
+            Buffers = gpuVbib;
             var vbib = gpuVbib.Layout;
             Skinning = GetSkinning(vbib, BoneWeightCount);
 
@@ -491,6 +495,8 @@ namespace ValveResourceFormat.Renderer
                 var indexBuffer = new IndexDrawBuffer
                 {
                     Handle = gpuVbib.IndexBuffers[(int)bufferIndex],
+                    BufferIndex = (int)bufferIndex,
+                    FirstIndex = gpuVbib.FirstIndex,
                     Offset = indexBindOffset
                 };
                 drawCall.IndexBuffer = indexBuffer;
@@ -505,7 +511,7 @@ namespace ValveResourceFormat.Renderer
                     throw new InvalidDataException($"Draw call index range {startIndex}+{indexCount} exceeds the index buffer of {indexBufferVbib.ElementCount} elements");
                 }
 
-                drawCall.StartIndex = (nint)((long)startIndex * indexElementSize);
+                drawCall.StartIndex = (nint)((indexBuffer.FirstIndex + startIndex) * indexElementSize);
                 drawCall.IndexCount = indexCount;
 
                 drawCall.IndexType = indexElementSize switch
@@ -597,7 +603,7 @@ namespace ValveResourceFormat.Renderer
                     }
                 }
 
-                drawCall.BaseVertex = baseVertex;
+                drawCall.BaseVertex = gpuVbib.FirstVertex + baseVertex;
                 drawCall.VertexCount = vertexCount;
             }
 

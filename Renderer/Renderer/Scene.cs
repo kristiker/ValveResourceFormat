@@ -1525,6 +1525,9 @@ namespace ValveResourceFormat.Renderer
         private void CreateIndirectDrawBuffers(bool deletePrevious = false)
         {
             var aggregateSceneNodes = staticNodes.OfType<SceneAggregate>().Where(agg => agg.CanDrawIndirect).ToList();
+
+            RendererContext.MeshBufferCache.MergeBuffers(aggregateSceneNodes.Select(static agg => agg.RenderMesh));
+
             var aggregateDrawCallCount = 0;
             var aggregateMeshletCount = 0;
             var aggregateCommandCount = 0;
@@ -1625,7 +1628,8 @@ namespace ValveResourceFormat.Renderer
                             throw new InvalidDataException($"Draw call meshlet range {start}+{drawCall.NumMeshlets} exceeds the {agg.RenderMesh.Meshlets.Count} meshlets of the mesh");
                         }
 
-                        var drawFirstIndex = drawCall.StartIndex / drawCall.IndexSizeInBytes;
+                        var drawFirstIndex = drawCall.FirstIndexInMesh;
+                        var meshFirstIndex = (uint)drawCall.IndexBuffer.FirstIndex;
                         var drawEndIndex = drawFirstIndex + drawCall.IndexCount;
 
                         for (var drawMeshletIndex = start; drawMeshletIndex < stop; drawMeshletIndex++)
@@ -1665,7 +1669,7 @@ namespace ValveResourceFormat.Renderer
                             {
                                 Count = count,
                                 InstanceCount = 1,
-                                FirstIndex = firstIndex,
+                                FirstIndex = meshFirstIndex + firstIndex,
                                 BaseVertex = drawCall.BaseVertex,
                                 BaseInstance = fragmentInstanceId,
                             };

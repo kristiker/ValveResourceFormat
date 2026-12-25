@@ -70,6 +70,7 @@ namespace ValveResourceFormat.Renderer
                 gpuBuffers.Add(meshName, gpuVbib);
             }
 
+            gpuVbib.Users++;
             return gpuVbib;
         }
 
@@ -83,6 +84,7 @@ namespace ValveResourceFormat.Renderer
                 mesh.ReleaseVBIB();
             }
 
+            gpuVbib.Users++;
             return gpuVbib;
         }
 
@@ -134,9 +136,8 @@ namespace ValveResourceFormat.Renderer
         {
             if (gpuBuffers.TryGetValue(meshName, out var gpuVbib))
             {
-                gpuVbib.Delete();
                 gpuBuffers.Remove(meshName);
-                InvalidateVertexArrayObjectsForFreedBuffers([.. gpuVbib.VertexBuffers, .. gpuVbib.IndexBuffers]);
+                InvalidateVertexArrayObjectsForFreedBuffers(gpuVbib.DeleteBuffers());
             }
         }
 

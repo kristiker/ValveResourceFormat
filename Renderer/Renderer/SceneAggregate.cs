@@ -272,7 +272,7 @@ namespace ValveResourceFormat.Renderer
                 CullingData = new Meshlet.MeshletCone { ConeCutoff = 127, },
                 VertexOffset = 0,
                 VertexCount = drawCall.VertexCount,
-                TriangleOffset = (int)(drawCall.StartIndex / drawCall.IndexSizeInBytes) / 3,
+                TriangleOffset = drawCall.FirstIndexInMesh / 3,
                 TriangleCount = (uint)(drawCall.IndexCount / 3),
             });
         }
