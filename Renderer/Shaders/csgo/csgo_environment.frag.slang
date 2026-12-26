@@ -7,7 +7,7 @@
 #define DIFFUSE_WRAP 0
 #define ANISO_CUBEMAP_WARP_OPTIONAL 0
 #define ALPHA_TEST_COVERAGE_BY_UV_FOOTPRINT 1
-#define SNOW_GLINT 1
+#define SNOW_GLINT S_SNOW
 
 #include "../common/surface_base_ps.slang"
 #include "../common/surface_shading.slang"
@@ -121,14 +121,16 @@ MaterialProperties_t GetMaterial(vec2 texCoord, vec3 vertexNormals)
 
     InitHeightMaterial(mat, albedo, occlusion, normalTs, layer.Roughness, layer.Height.r, layer.Height.a);
 
-    float snow = float(g_bSnowLayer1);
     float reflectance = g_flReflectance;
     ApplyWetnessOld(mat, layer.Height.r, vColorBlendValues.z, vColorBlendValues.w, g_flWetnessDarkeningStrength1, reflectance);
+#if (S_SNOW == 1)
+    float snow = float(g_bSnowLayer1);
+    mat.SnowAmount = snow;
+
     ApplySnowGlint(mat, snow * g_flSnowGlintStrength1, reflectance);
+#endif
 
     FinishHeightMaterial(mat, reflectance);
-
-    mat.SnowAmount = snow;
 
     return mat;
 }

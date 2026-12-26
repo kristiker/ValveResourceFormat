@@ -266,6 +266,8 @@ namespace ValveResourceFormat.Renderer.Materials
                 }
             }
 
+            AddParameterCombos(material, combinedShaderParameters);
+
             if (ShaderName == "sky.vfx")
             {
                 ShaderCollection? shader = null;
@@ -306,6 +308,22 @@ namespace ValveResourceFormat.Renderer.Materials
             Shader = rendererContext.ShaderLoader.LoadShader(ShaderName, combinedShaderParameters, blocking: false);
 
             SortId = GetSortId();
+        }
+
+        // Few materials project their textures or have snow, so the rest are compiled without the code for it
+        private static void AddParameterCombos(Material material, Dictionary<string, byte> shaderParameters)
+        {
+            foreach (var (name, value) in material.IntParams)
+            {
+                if (value == 0 && name.StartsWith("g_n", StringComparison.Ordinal) && name.Contains("UVSet", StringComparison.Ordinal))
+                {
+                    shaderParameters["S_BIPLANAR"] = 1;
+                }
+                else if (value != 0 && name.StartsWith("g_bSnowLayer", StringComparison.Ordinal))
+                {
+                    shaderParameters["S_SNOW"] = 1;
+                }
+            }
         }
 
         /// <summary>Initializes a new instance of the <see cref="RenderMaterial"/> class wrapping an existing shader with an empty material.</summary>

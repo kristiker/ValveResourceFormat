@@ -38,6 +38,10 @@ ivec2 BiplanarUvAxes(ivec3 axis)
 
 BiplanarFrame_t GetBiplanarFrame(vec3 geometricNormal, vec3 positionWs)
 {
+    BiplanarFrame_t frame;
+    frame.Uv2ToMesh = mat3(1.0);
+
+#if (S_BIPLANAR == 1)
     PlanarAxes_t planarAxes = GetPlanarAxes(geometricNormal);
     ivec2 majorAxes = BiplanarUvAxes(planarAxes.Major);
     ivec2 medianAxes = BiplanarUvAxes(planarAxes.Median);
@@ -46,7 +50,6 @@ BiplanarFrame_t GetBiplanarFrame(vec3 geometricNormal, vec3 positionWs)
     vec3 ddx = dFdxFine(scaled);
     vec3 ddy = dFdyFine(scaled);
 
-    BiplanarFrame_t frame;
     frame.MajorAxes = majorAxes;
     frame.MedianAxes = medianAxes;
     frame.MajorUv = vec2(scaled[majorAxes.x], scaled[majorAxes.y]);
@@ -57,7 +60,7 @@ BiplanarFrame_t GetBiplanarFrame(vec3 geometricNormal, vec3 positionWs)
     frame.MedianDdy = vec2(ddy[medianAxes.x], ddy[medianAxes.y]);
 
     frame.Weights = GetPlanarWeights(planarAxes);
-    frame.Uv2ToMesh = mat3(1.0);
+#endif
 
     return frame;
 }
@@ -78,9 +81,15 @@ mat3 GetUv2ToMesh(vec2 uv2, vec3 geometricNormal, vec3 tangent, vec3 bitangent)
     return mat3(1.0);
 }
 
+// False for a texture that is projected instead
+bool UsesUvSet(int uvSet)
+{
+    return S_BIPLANAR == 0 || uvSet != 0;
+}
+
 vec4 SampleMaterialTexture(sampler2D materialTexture, int uvSet, vec2 meshTexCoord, vec2 scale, BiplanarFrame_t frame)
 {
-    if (uvSet != 0)
+    if (UsesUvSet(uvSet))
     {
         return texture(materialTexture, meshTexCoord);
     }
@@ -126,7 +135,7 @@ vec3 LayerNormal(vec2 encoded, sampler2D normalTexture, int uvSet, vec2 scale, f
 {
     vec3 layerNormal;
 
-    if (uvSet != 0)
+    if (UsesUvSet(uvSet))
     {
         layerNormal = DecodeHemiOctahedronNormal(encoded);
         // Rotate by the transpose, because the decode flips Y and mirrors the angle
@@ -161,7 +170,7 @@ vec3 ApplyDetailNormal(vec3 layerNormal, sampler2D detailTexture, int detailUvSe
 {
     vec3 detail;
 
-    if (detailUvSet != 0)
+    if (UsesUvSet(detailUvSet))
     {
         vec2 encoded = texture(detailTexture, meshTexCoord).rg;
 

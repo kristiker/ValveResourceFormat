@@ -6,7 +6,7 @@
 #define SUBSURFACE 0
 #define DIFFUSE_WRAP 0
 #define ANISO_CUBEMAP_WARP_OPTIONAL 0
-#define SNOW_GLINT 1
+#define SNOW_GLINT S_SNOW
 
 #include "../common/surface_base_ps.slang"
 #include "../common/surface_shading.slang"
@@ -29,9 +29,6 @@ in vec4 vTexCoord2; // Layer 2 in xy, its detail in zw
 #if (F_DETAIL_NORMAL == 1)
     in vec2 vDetailTexCoords;
 #endif
-
-// Height-band method instead of normalized two-height blend
-uniform int F_USE_NEW_BLENDING;
 
 // Material 1
 #if (F_ALPHA_TEST == 1)
@@ -930,20 +927,23 @@ MaterialProperties_t GetMaterial(vec2 texCoord, vec3 vertexNormals)
         ApplyWetnessOld(mat, stack.RawHeight, vColorBlendValues.z, vColorBlendValues.w, GetWetDarkening(share2, weight3), reflectance);
     }
 
+#if (S_SNOW == 1)
     float snow1 = float(g_bSnowLayer1);
     float snow2 = float(g_bSnowLayer2);
     float snow = mix(snow1, snow2, (weight2 > 0.05) ? weight2 : 0.0);
     float snowGlintStrength = mix(snow1 * g_flSnowGlintStrength1, snow2 * g_flSnowGlintStrength2, share2);
-#if (F_ENABLE_LAYER_3 == 1)
-    float snow3 = float(g_bSnowLayer3);
-    snow = mix(snow, snow3, (weight3 > 0.05) ? weight3 : 0.0);
-    snowGlintStrength = mix(snowGlintStrength, snow3 * g_flSnowGlintStrength3, weight3);
-#endif
-    ApplySnowGlint(mat, snowGlintStrength, reflectance);
 
-    FinishHeightMaterial(mat, reflectance);
+    #if (F_ENABLE_LAYER_3 == 1)
+        float snow3 = float(g_bSnowLayer3);
+        snow = mix(snow, snow3, (weight3 > 0.05) ? weight3 : 0.0);
+        snowGlintStrength = mix(snowGlintStrength, snow3 * g_flSnowGlintStrength3, weight3);
+    #endif
 
     mat.SnowAmount = snow;
+    ApplySnowGlint(mat, snowGlintStrength, reflectance);
+#endif
+
+    FinishHeightMaterial(mat, reflectance);
 
     return mat;
 }
