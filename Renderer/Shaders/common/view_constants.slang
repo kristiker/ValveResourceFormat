@@ -76,6 +76,11 @@ layout(std140, binding = 0) uniform ViewConstants
     float _lightCullPadding2;
 };
 
+#if (!VRF_RENDER_MODES)
+    // Drops the code of every render mode
+    #define g_iRenderMode 0
+#endif
+
 // The time snapped to a step of the quantize interval, so animations tick rather than slide.
 // A zero interval means no stepping.
 float GetQuantizedTime(float quantize)

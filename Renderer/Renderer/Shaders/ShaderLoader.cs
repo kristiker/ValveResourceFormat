@@ -65,6 +65,12 @@ namespace ValveResourceFormat.Renderer.Shaders
 
         private readonly RendererContext RendererContext;
 
+        /// <summary>
+        /// Gets or sets whether shaders are compiled with the debug render modes, which slow them down even when none is active.
+        /// Set before the first shader is loaded.
+        /// </summary>
+        public bool RenderModes { get; set; } = true;
+
         /// <summary>A <c>/* Expressions</c> block of uniform assignments in a shader file.</summary>
         /// <param name="Source">The statements between the comment markers.</param>
         /// <param name="File">The shader file the block is in.</param>
@@ -331,7 +337,7 @@ namespace ValveResourceFormat.Renderer.Shaders
                     s++;
                 }
 
-                CompileShaderObjects(shaderObjects, shaderSources, shaderName, arguments, parsedData);
+                CompileShaderObjects(shaderObjects, shaderSources, shaderName, arguments, parsedData, RenderModes);
 
                 var shaderProgram = GraphicsDevice.CreateProgram(shaderFileName);
 
@@ -405,7 +411,7 @@ namespace ValveResourceFormat.Renderer.Shaders
             ThrowShaderError(shader.FailureLog ?? string.Empty, string.Concat(shaderFileName, argsDescription), shader.Name, "Failed to link shader", parsedData);
         }
 
-        private static void CompileShaderObjects(int[] shaderObjects, string[] shaderSources, string originalShaderName, IReadOnlyDictionary<string, byte> arguments, ParsedShaderData parsedData)
+        private static void CompileShaderObjects(int[] shaderObjects, string[] shaderSources, string originalShaderName, IReadOnlyDictionary<string, byte> arguments, ParsedShaderData parsedData, bool renderModes)
         {
             var header = new StringBuilder();
             header.Append(ShaderParser.ExpectedShaderVersion);
@@ -434,6 +440,9 @@ namespace ValveResourceFormat.Renderer.Shaders
             header.Append("#define ");
             header.Append(ShaderParser.BindlessTexturesDefine);
             header.Append(bindless ? " 1\n" : " 0\n");
+
+            header.Append("#define VRF_RENDER_MODES ");
+            header.Append(renderModes ? "1\n" : "0\n");
 
             // Only Valve shader names activate a shader variant, renderer shader files are loaded as themselves
             var variantName = IsVfxShaderName(originalShaderName)
