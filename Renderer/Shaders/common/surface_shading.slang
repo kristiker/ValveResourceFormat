@@ -5,6 +5,15 @@
 
 #include "snow_glint.slang"
 
+// A shader that sets this is that of players, see player_visibility.slang
+#ifndef PLAYER_VISIBILITY
+#define PLAYER_VISIBILITY 0
+#endif
+
+#if (PLAYER_VISIBILITY == 1) && (S_MODE_DEPTH == 0)
+#include "player_visibility.slang"
+#endif
+
 // Lighting, output and render mode steps of main() that the lit surface shaders share, see surface_base_ps.slang.
 
 struct SurfaceOptions_t
@@ -240,6 +249,10 @@ bool HandleVertexRenderModes(inout vec4 color, vec3 blendValues)
 // The fog, tone mapping, blend mode and render modes that follow the shading of outputColor
 bool FinishSurface(MaterialProperties_t mat, LightingTerms_t lighting, SurfaceOptions_t options, sampler2D representativeTexture)
 {
+#if (PLAYER_VISIBILITY == 1)
+    ReducePlayerFog();
+#endif
+
     if (options.FogMod2x)
     {
         ApplyFogMod2x(outputColor, mat.PositionWS);
@@ -248,6 +261,10 @@ bool FinishSurface(MaterialProperties_t mat, LightingTerms_t lighting, SurfaceOp
     {
         ApplyFog(outputColor.rgb, mat.PositionWS);
     }
+
+#if (PLAYER_VISIBILITY == 1)
+    ApplyDistanceContrast(outputColor.rgb, mat);
+#endif
 
     ApplyToneMappingOverride(outputColor);
 

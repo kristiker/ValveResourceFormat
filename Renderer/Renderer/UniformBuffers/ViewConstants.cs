@@ -116,6 +116,9 @@ namespace ValveResourceFormat.Renderer.Buffers
         /// <summary>Keeps the view constants a multiple of 16 bytes.</summary>
         public Vector2 VolumetricFogPadding;
 
+        /// <summary>Strength of the distance contrast of players, one over their fog distance multiplier, and the scale of their fog opacity.</summary>
+        public Vector4 PlayerVisibilityParams;
+
         /// <summary>Cull mask layout of the scene being drawn, from its <see cref="LightBinner"/>.</summary>
         public LightCullConstants LightCull;
 

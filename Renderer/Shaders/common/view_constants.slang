@@ -45,6 +45,8 @@ layout(std140, binding = 0) uniform ViewConstants
     vec2 g_vVolumetricFogDepthWarp; // slice depth warp, and one over its log2; a zero warp spaces slices by the square root of the depth
     vec2 _volumetricFogPadding;
 
+    vec4 g_vPlayerVisibilityParams; // distance contrast strength, one over the fog distance multiplier, scale of the fog opacity
+
     // metadata for the tile light culling system
     uint g_nLightTileBase;
     uint g_nLightSliceBase;

@@ -6,6 +6,7 @@
 #define SUBSURFACE (F_SUBSURFACE_SCATTERING == 1)
 #define DIFFUSE_WRAP 0
 #define ANISO_CUBEMAP_WARP_OPTIONAL 0
+#define PLAYER_VISIBILITY 1
 
 #include "../common/surface_base_ps.slang"
 #include "../common/surface_material.slang"

@@ -28,6 +28,9 @@ uniform bool g_bFogEnabled = true;
 uniform sampler2D g_tGradientFogTexture; // SrgbRead(true)
 #endif
 
+// Below one, the surface takes the gradient and cubemap fog of a nearer one
+float g_flFogDistanceScale = 1.0;
+
 // The fog color in rgb and its opacity in a
 vec4 GetGradientFog(vec3 positionWS, vec3 cameraCenteredPixelPos)
 {
@@ -46,6 +49,7 @@ vec4 GetGradientFog(vec3 positionWS, vec3 cameraCenteredPixelPos)
             gradientFogComponents.x = length(cameraCenteredPixelPos);
         #endif
 
+        gradientFogComponents.x *= g_flFogDistanceScale;
         gradientFogComponents.y = positionWS.z;
 
         gradientFogComponents = pow( clamp(gradientFogComponents * g_vGradientFogBiasAndScale.zw + g_vGradientFogBiasAndScale.xy, 0.0001, 1.0), m_vGradientFogExponents );
@@ -132,7 +136,7 @@ vec4 GetCubemapFog(vec3 positionWS, vec3 posRelativeToCamera)
     return vec4(cubemapFogColor, saturate(cubemapFogTerm));
 #else
     vec2 cubeFogComponents;
-    cubeFogComponents.x = pow(max(length(posRelativeToCamera) * g_vCubeFog_Offset_Scale_Bias_Exponent.y + g_vCubeFog_Offset_Scale_Bias_Exponent.x, 0.0001), g_vCubeFog_Offset_Scale_Bias_Exponent.w);
+    cubeFogComponents.x = pow(max(length(posRelativeToCamera) * g_flFogDistanceScale * g_vCubeFog_Offset_Scale_Bias_Exponent.y + g_vCubeFog_Offset_Scale_Bias_Exponent.x, 0.0001), g_vCubeFog_Offset_Scale_Bias_Exponent.w);
     cubeFogComponents.y = pow(max(positionWS.z * g_vCubeFog_Height_Offset_Scale_Exponent_Log2Mip.y + g_vCubeFog_Height_Offset_Scale_Exponent_Log2Mip.x, 0.0001), g_vCubeFog_Height_Offset_Scale_Exponent_Log2Mip.z);
 
     float cubemapFogBlend = saturate(cubeFogComponents.x) * saturate(cubeFogComponents.y);

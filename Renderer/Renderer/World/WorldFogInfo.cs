@@ -38,6 +38,9 @@ namespace ValveResourceFormat.Renderer.World
         /// </summary>
         public bool ObjectsUseLinearFog { get; set; }
 
+        /// <summary>Gets or sets how well players can be seen at a distance.</summary>
+        public PlayerVisibility PlayerVisibility { get; set; } = PlayerVisibility.Default;
+
         /// <summary>
         /// Sets this to the fog a 3D sky view draws with: the sky map's own gradient fog when it has an
         /// active one, otherwise the world's, and always the world's cubemap and volumetric fog.
@@ -100,6 +103,7 @@ namespace ValveResourceFormat.Renderer.World
         /// <param name="viewForward">The direction the view looks in, which a <see cref="LinearFog"/> that blends two colors reads.</param>
         public void SetFogUniforms(ViewConstants viewConstants, bool viewerFogEnabled, FogSpace fogSpace, Vector3 viewForward = default)
         {
+            viewConstants.PlayerVisibilityParams = PlayerVisibility.ToShaderParams();
             viewConstants.VolumetricFogActive = viewerFogEnabled && Volumetric is { Volume: not null };
 
             if (ObjectsUseLinearFog && LinearFog is { MaxDensity: > 0f } linearFog)

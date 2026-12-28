@@ -84,6 +84,7 @@ public static class EntityFactory
         ["env_combined_light_probe_volume"] = static (system, spawnInfo) => new EnvLightProbeVolume(system, spawnInfo, bakesCubemap: true),
         ["env_light_probe_volume"] = static (system, spawnInfo) => new EnvLightProbeVolume(system, spawnInfo, bakesCubemap: false),
         ["env_gradient_fog"] = static (system, spawnInfo) => new EnvGradientFog(system, spawnInfo),
+        ["env_player_visibility"] = static (system, spawnInfo) => new EnvPlayerVisibility(system, spawnInfo),
         ["env_volumetric_fog_controller"] = static (system, spawnInfo) => new EnvVolumetricFogController(system, spawnInfo),
         ["env_volumetric_fog_volume"] = static (system, spawnInfo) => new EnvVolumetricFogVolume(system, spawnInfo),
         ["env_global_light"] = static (system, spawnInfo) => new EnvGlobalLight(system, spawnInfo),
