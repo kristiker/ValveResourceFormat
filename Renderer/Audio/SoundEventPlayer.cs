@@ -32,7 +32,6 @@ public sealed class SoundEventPlayer : IDisposable
     /// <summary>Gets the mixer output sample rate, taken from the device.</summary>
     public int SampleRate => device.SampleRate;
 
-    private const int MixChunkFrames = 512;
     // Duration of the fade applied when the player is suspended/resumed (e.g. on focus loss/gain).
     private const float SuspendFadeSeconds = 0.12f;
 
@@ -185,7 +184,7 @@ public sealed class SoundEventPlayer : IDisposable
         {
             IsBackground = true,
             Name = "VRF Sound Mixer",
-            // The mix-ahead is small (~25 ms), so losing the CPU to the render thread for longer
+            // The mix-ahead is small (~25 ms or less), so losing the CPU to the render thread for longer
             // than that underruns the device; audio pump threads conventionally run elevated
             Priority = ThreadPriority.Highest,
         };
@@ -197,17 +196,18 @@ public sealed class SoundEventPlayer : IDisposable
     private void MixingLoop()
     {
         var channelCount = device.Channels;
-        var buffer = new float[MixChunkFrames * channelCount];
+        var chunkFrames = device.ChunkFrames;
+        var buffer = new float[chunkFrames * channelCount];
 
         // How far the suspend fade can move within a single chunk
-        var fadeStep = MixChunkFrames / (device.SampleRate * SuspendFadeSeconds);
+        var fadeStep = chunkFrames / (device.SampleRate * SuspendFadeSeconds);
 
         // Ramped 0..1 gain that follows the suspended flag; mixing-thread-only state.
         // Starts at zero so output always fades in from silence rather than snapping.
         var fadeGain = 0f;
 
         // How long a chunk represents, used to pace the loop when muted and skipping real work.
-        var chunkMilliseconds = (int)(1000L * MixChunkFrames / device.SampleRate);
+        var chunkMilliseconds = Math.Max(1, (int)(1000L * chunkFrames / device.SampleRate));
 
         while (!stopping)
         {
@@ -219,6 +219,8 @@ public sealed class SoundEventPlayer : IDisposable
                 Thread.Sleep(chunkMilliseconds);
                 continue;
             }
+
+            device.WaitUntilNeeded();
 
             var mixStart = Stopwatch.GetTimestamp();
 
