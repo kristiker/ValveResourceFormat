@@ -1620,9 +1620,12 @@ public sealed class Renderer : ISceneHost, IDisposable
         ViewmodelCamera.CreateProjectionMatrix();
         ViewmodelCamera.RecalculateMatrices();
 
-        // First, so the world behind it fails the depth test instead of being shaded
-        using (new GLDebugGroup("Viewmodel Opaque"))
+        var viewmodelFirst = Settings.DrawViewmodelFirst;
+
+        // The world behind it fails the depth test instead of being shaded
+        if (viewmodelFirst)
         {
+            using var _ = new GLDebugGroup("Viewmodel Opaque");
             GraphicsContext.RenderState.SetDepthRange(DepthRange.Viewmodel);
 
             DrawThrough(ViewmodelView(mainView), mainState, ref renderContext);
@@ -1787,11 +1790,23 @@ public sealed class Renderer : ISceneHost, IDisposable
             }
         }
 
-        using (new GLDebugGroup("Viewmodel Translucent"))
+        using (new GLDebugGroup(viewmodelFirst ? "Viewmodel Translucent" : "Viewmodel"))
         {
             GraphicsContext.RenderState.SetDepthRange(DepthRange.Viewmodel);
 
+            if (!viewmodelFirst)
+            {
+                // It is that of the world behind
+                SetScreenSpaceAoTexture(null);
+            }
+
             DrawThrough(ViewmodelView(mainView), mainState, ref renderContext);
+
+            if (!viewmodelFirst)
+            {
+                mainState.RenderViewmodelOpaqueLayer(renderContext, isMaterialPass ? depthOnlyShader : null);
+            }
+
             mainState.RenderViewmodelTranslucentLayer(renderContext);
 
             GraphicsContext.RenderState.SetDepthRange(DepthRange.Scene);
