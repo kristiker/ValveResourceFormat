@@ -52,6 +52,7 @@ public sealed class LightBinner(SceneViewState view)
     private readonly int[] VisibilitySnapshotCounts = new int[ReadbackRing.Depth];
 
     private LightCullConstants Constants;
+    private Matrix4x4 WorldToProjection;
 
     private int TileCols;
     private int TileRows;
@@ -142,6 +143,8 @@ public sealed class LightBinner(SceneViewState view)
     public void Update(ViewConstants viewConstants, int viewportWidth, int viewportHeight, bool enabled)
     {
         Active = enabled && CanCull && viewportWidth > 0 && viewportHeight > 0;
+
+        WorldToProjection = viewConstants.WorldToProjection;
 
         const int tileSize = 1 << TileShift;
 
@@ -392,13 +395,16 @@ public sealed class LightBinner(SceneViewState view)
             return;
         }
 
-        Debug.Assert(view.DepthPyramid != null);
+        // Only this pass needs these, because only this pass starts from a screen rect rather than a world space box.
+        var toPyramidView = Matrix4x4.Identity;
 
-        // Cull space is pixels, so this is just the pyramid's size over the viewport's. Only this pass
-        // needs it, because only this pass starts from a screen rect rather than a world space box.
-        shader.SetUniform("g_vCullToPyramidScale", new Vector2(
-            view.DepthPyramid.Width / MathF.Max(Feeder.ViewportSize.X, 1f),
-            view.DepthPyramid.Height / MathF.Max(Feeder.ViewportSize.Y, 1f)));
+        if (view.DepthPyramidViewProjection != WorldToProjection && Matrix4x4.Invert(WorldToProjection, out var toWorld))
+        {
+            toPyramidView = toWorld * view.DepthPyramidViewProjection;
+        }
+
+        shader.SetUniform("g_matToPyramidView", toPyramidView);
+        shader.SetUniform("g_vCullViewportSize", Feeder.ViewportSize);
     }
 
     /// <summary>Deletes the GPU buffers of the cull passes.</summary>

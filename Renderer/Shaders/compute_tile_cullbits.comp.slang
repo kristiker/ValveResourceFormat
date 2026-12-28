@@ -31,12 +31,44 @@ uniform float g_flDepthRangeMin;
 uniform float g_flDepthRangeMax;
 uniform bool g_bOcclusionCullEnabled;
 
-uniform vec2 g_vCullToPyramidScale;
+uniform vec2 g_vCullViewportSize;
+
+// From NDC of this view to clip space of the view the pyramid was drawn from
+uniform mat4 g_matToPyramidView;
 
 bool IsItemOccluded(vec2 vPixelMin, vec2 vPixelMax, float flNdcDepthNear)
 {
-    vec2 vPyramidMin = vPixelMin * g_vCullToPyramidScale;
-    vec2 vPyramidMax = vPixelMax * g_vCullToPyramidScale;
+    vec2 vUvMin = clamp(vPixelMin / g_vCullViewportSize, 0.0, 1.0);
+    vec2 vUvMax = clamp(vPixelMax / g_vCullViewportSize, 0.0, 1.0);
+
+    vec3 vPrevMin = vec3(1e9);
+    vec3 vPrevMax = vec3(-1e9);
+
+    // Everything the item can light in these pixels is between its nearest depth and the far plane
+    for (int i = 0; i < 8; i++)
+    {
+        vec2 vUv = vec2((i & 1) != 0 ? vUvMax.x : vUvMin.x, (i & 2) != 0 ? vUvMax.y : vUvMin.y);
+        vec4 vPrev = g_matToPyramidView * vec4((vUv.x * 2.0) - 1.0, 1.0 - (vUv.y * 2.0), (i & 4) != 0 ? 0.0 : flNdcDepthNear, 1.0);
+
+        if (vPrev.w <= 0.0)
+        {
+            return false;
+        }
+
+        vPrev.xyz /= vPrev.w;
+        vPrevMin = min(vPrevMin, vPrev.xyz);
+        vPrevMax = max(vPrevMax, vPrev.xyz);
+    }
+
+    // The pyramid knows nothing of what was off screen
+    if (any(lessThan(vPrevMin.xy, vec2(-1.001))) || any(greaterThan(vPrevMax.xy, vec2(1.001))))
+    {
+        return false;
+    }
+
+    vec2 vPyramidSize = vec2(g_nDepthPyramidWidth, g_nDepthPyramidHeight);
+    vec2 vPyramidMin = clamp((vec2(vPrevMin.x, -vPrevMax.y) * 0.5) + 0.5, 0.0, 1.0) * vPyramidSize;
+    vec2 vPyramidMax = clamp((vec2(vPrevMax.x, -vPrevMin.y) * 0.5) + 0.5, 0.0, 1.0) * vPyramidSize;
     vec2 vSpan = ceil(vPyramidMax) - floor(vPyramidMin);
 
     int nMip = min(g_nDepthPyramidMaxMip, int(ceil(log2(max(max(vSpan.x, vSpan.y), 1.0)))));
@@ -67,7 +99,7 @@ bool IsItemOccluded(vec2 vPixelMin, vec2 vPixelMax, float flNdcDepthNear)
         return false;
     }
 
-    float flItemDepth = (flNdcDepthNear * (g_flDepthRangeMax - g_flDepthRangeMin)) + g_flDepthRangeMin;
+    float flItemDepth = (vPrevMax.z * (g_flDepthRangeMax - g_flDepthRangeMin)) + g_flDepthRangeMin;
 
     const float kSlop = 1e-3;
 
