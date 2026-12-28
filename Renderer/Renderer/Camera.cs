@@ -50,6 +50,12 @@ namespace ValveResourceFormat.Renderer
         public float FieldOfView { get; set; }
 
         /// <summary>
+        /// Gets or sets how many times higher the viewport is than the part that <see cref="FieldOfView"/> covers, for drawing
+        /// a margin around it at the same scale. Call <see cref="CreateProjectionMatrix"/> after changing it.
+        /// </summary>
+        public float Overscan { get; set; } = 1f;
+
+        /// <summary>
         /// Perspective projection matrix (reverse-Z; the far plane is infinite unless <see cref="FarPlane"/> is set).
         /// </summary>
         public Matrix4x4 ProjectionMatrix { get; private set; }
@@ -358,6 +364,7 @@ namespace ValveResourceFormat.Renderer
         public void CopyFrom(Camera fromOther)
         {
             AspectRatio = fromOther.AspectRatio;
+            Overscan = fromOther.Overscan;
             WindowSize = fromOther.WindowSize;
             NearPlane = fromOther.NearPlane;
             FarPlane = fromOther.FarPlane;
@@ -607,11 +614,12 @@ namespace ValveResourceFormat.Renderer
 
         /// <summary>
         /// Returns the vertical FOV in radians used to build <see cref="ProjectionMatrix"/>, converted from
-        /// <see cref="FieldOfView"/> via <see cref="Calculate4By3Fov"/>.
+        /// <see cref="FieldOfView"/> via <see cref="Calculate4By3Fov"/> and widened by <see cref="Overscan"/>.
         /// </summary>
         public float GetFOV()
         {
-            return Calculate4By3Fov(FieldOfView);
+            var fov = Calculate4By3Fov(FieldOfView);
+            return Overscan == 1f ? fov : 2f * MathF.Atan(MathF.Tan(fov * 0.5f) * Overscan);
         }
 
         /// <summary>
