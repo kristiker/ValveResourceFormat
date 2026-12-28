@@ -296,8 +296,11 @@ namespace ValveResourceFormat.Renderer.PostProcess
         /// <param name="resolveTarget">The texture the MSAA resolve writes the scene color to.</param>
         /// <param name="camera">The camera the scene was drawn with.</param>
         /// <param name="meterLuminance">Whether to measure the average luminance of the scene into <see cref="AverageLuminance"/>.</param>
+        /// <param name="worldColor">The resolved scene without the viewmodel, or null if it was not kept.</param>
+        /// <param name="worldDraw">Where the final image of <paramref name="worldColor"/> goes, or null to skip it.</param>
         public void Render(Framebuffer colorBufferRead, Framebuffer colorBufferDraw,
-            RenderTexture resolveTarget, Camera camera, bool meterLuminance)
+            RenderTexture resolveTarget, Camera camera, bool meterLuminance,
+            RenderTexture? worldColor = null, Framebuffer? worldDraw = null)
         {
             Debug.Assert(shaderMsaaResolve != null);
             Debug.Assert(shaderPostProcess != null && shaderPostProcessBloom != null);
@@ -416,6 +419,13 @@ namespace ValveResourceFormat.Renderer.PostProcess
 
                 GL.BindVertexArray(RendererContext.MeshBufferCache.EmptyVAO);
                 GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+
+                if (worldColor != null && worldDraw != null)
+                {
+                    worldDraw.Bind(FramebufferTarget.DrawFramebuffer);
+                    postProcessShader.SetTexture("g_tColorBuffer", worldColor);
+                    GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+                }
             }
 
             if (meterLuminance)

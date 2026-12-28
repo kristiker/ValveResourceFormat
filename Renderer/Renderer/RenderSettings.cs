@@ -44,6 +44,12 @@ public record struct RenderSettings
     /// </summary>
     public bool DrawViewmodelFirst { get; set; } = true;
 
+    /// <summary>
+    /// Gets or sets whether the world behind the viewmodel is kept in <see cref="Renderer.WorldColor"/> and
+    /// <see cref="Renderer.WorldDepth"/>. Needs <see cref="DrawViewmodelFirst"/> to be off.
+    /// </summary>
+    public bool KeepWorldBehindViewmodel { get; set; }
+
     /// <summary>Gets or sets whether aggregates are culled on the GPU and drawn indirectly.</summary>
     public bool EnableIndirectDraws { get; set; } = true;
 
