@@ -38,18 +38,6 @@ public record struct RenderSettings
     /// <summary>Gets or sets whether the surfaces that accept screen space ambient occlusion are darkened by it. Needs the depth prepass.</summary>
     public bool EnableScreenSpaceAo { get; set; } = true;
 
-    /// <summary>
-    /// Gets or sets whether the opaque viewmodel is drawn before the world, which is then not shaded behind it. It also hides
-    /// what is behind it from the next frame. Otherwise it is drawn after the world and its translucents.
-    /// </summary>
-    public bool DrawViewmodelFirst { get; set; } = true;
-
-    /// <summary>
-    /// Gets or sets whether the world behind the viewmodel is kept in <see cref="Renderer.WorldColor"/> and
-    /// <see cref="Renderer.WorldDepth"/>. Needs <see cref="DrawViewmodelFirst"/> to be off.
-    /// </summary>
-    public bool KeepWorldBehindViewmodel { get; set; }
-
     /// <summary>Gets or sets whether aggregates are culled on the GPU and drawn indirectly.</summary>
     public bool EnableIndirectDraws { get; set; } = true;
 

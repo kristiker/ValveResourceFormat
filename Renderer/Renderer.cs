@@ -252,12 +252,6 @@ public sealed class Renderer : ISceneHost, IDisposable
     /// </summary>
     public RenderTexture? ResolvedSceneDepth { get; private set; }
 
-    /// <summary>Gets the resolved scene without the viewmodel, or null unless <see cref="RenderSettings.KeepWorldBehindViewmodel"/> is on.</summary>
-    public RenderTexture? WorldColor { get; private set; }
-
-    /// <summary>Gets the depth of <see cref="WorldColor"/>.</summary>
-    public RenderTexture? WorldDepth { get; private set; }
-
     /// <summary>Scene depth with the translucent surfaces drawn over it, read as <c>g_tTranslucentSceneDepth</c>.</summary>
     public Framebuffer? TranslucentDepthBuffer { get; private set; }
 
@@ -1626,12 +1620,9 @@ public sealed class Renderer : ISceneHost, IDisposable
         ViewmodelCamera.CreateProjectionMatrix();
         ViewmodelCamera.RecalculateMatrices();
 
-        var viewmodelFirst = Settings.DrawViewmodelFirst;
-
-        // The world behind it fails the depth test instead of being shaded
-        if (viewmodelFirst)
+        // First, so the world behind it fails the depth test instead of being shaded
+        using (new GLDebugGroup("Viewmodel Opaque"))
         {
-            using var _ = new GLDebugGroup("Viewmodel Opaque");
             GraphicsContext.RenderState.SetDepthRange(DepthRange.Viewmodel);
 
             DrawThrough(ViewmodelView(mainView), mainState, ref renderContext);
@@ -1796,28 +1787,11 @@ public sealed class Renderer : ISceneHost, IDisposable
             }
         }
 
-        if (isMainFramebuffer)
-        {
-            KeepWorld(renderContext.Framebuffer, keep: isStandardPass && !viewmodelFirst && Settings.KeepWorldBehindViewmodel);
-        }
-
-        using (new GLDebugGroup(viewmodelFirst ? "Viewmodel Translucent" : "Viewmodel"))
+        using (new GLDebugGroup("Viewmodel Translucent"))
         {
             GraphicsContext.RenderState.SetDepthRange(DepthRange.Viewmodel);
 
-            if (!viewmodelFirst)
-            {
-                // It is that of the world behind
-                SetScreenSpaceAoTexture(null);
-            }
-
             DrawThrough(ViewmodelView(mainView), mainState, ref renderContext);
-
-            if (!viewmodelFirst)
-            {
-                mainState.RenderViewmodelOpaqueLayer(renderContext, isMaterialPass ? depthOnlyShader : null);
-            }
-
             mainState.RenderViewmodelTranslucentLayer(renderContext);
 
             GraphicsContext.RenderState.SetDepthRange(DepthRange.Scene);
@@ -1869,35 +1843,6 @@ public sealed class Renderer : ISceneHost, IDisposable
         {
             PerfStats.Active.ResumeTriangleCounter();
         }
-    }
-
-    private void KeepWorld(Framebuffer framebuffer, bool keep)
-    {
-        if (WorldColor != null && (!keep || WorldColor.Width != framebuffer.Width || WorldColor.Height != framebuffer.Height))
-        {
-            WorldColor.Delete();
-            WorldDepth!.Delete();
-            WorldColor = null;
-            WorldDepth = null;
-        }
-
-        if (!keep)
-        {
-            return;
-        }
-
-        using var _ = new GLDebugGroup("Keep World");
-
-        if (WorldColor == null)
-        {
-            WorldColor = RenderTexture.Create(framebuffer.Width, framebuffer.Height, ImageFormat.RGBA16161616F, nameof(WorldColor));
-            WorldColor.SetFiltering(TextureMinFilter.Linear, TextureMagFilter.Linear);
-            WorldColor.SetWrapMode(RsTextureAddressMode.Clamp);
-            WorldDepth = RenderTexture.Create(framebuffer.Width, framebuffer.Height, ImageFormat.R32F, nameof(WorldDepth));
-        }
-
-        Postprocess.ResolveMsaa(framebuffer, WorldColor, WorldDepth!, resolveColor: true, resolveDepth: true);
-        framebuffer.Bind(FramebufferTarget.Framebuffer);
     }
 
     private float ComputeViewmodelFov()
@@ -2624,10 +2569,7 @@ public sealed class Renderer : ISceneHost, IDisposable
     /// <summary>
     /// Multisampling resolve, postprocess the image, and convert to gamma.
     /// </summary>
-    /// <param name="inputFramebuffer">The framebuffer the scene was drawn into.</param>
-    /// <param name="outputFramebuffer">Where the image goes.</param>
-    /// <param name="worldFramebuffer">Where the image of <see cref="WorldColor"/> goes, with the same bloom and exposure.</param>
-    public void PostprocessRender(Framebuffer inputFramebuffer, Framebuffer outputFramebuffer, Framebuffer? worldFramebuffer = null)
+    public void PostprocessRender(Framebuffer inputFramebuffer, Framebuffer outputFramebuffer)
     {
         using var _ = new GLDebugGroup("Post Processing");
 
@@ -2640,7 +2582,7 @@ public sealed class Renderer : ISceneHost, IDisposable
 
         var meterLuminance = MeterSceneLuminance && ReferenceEquals(inputFramebuffer, MainFramebuffer);
 
-        Postprocess.Render(inputFramebuffer, outputFramebuffer, ResolvedSceneColor!, Camera, meterLuminance, WorldColor, worldFramebuffer);
+        Postprocess.Render(inputFramebuffer, outputFramebuffer, ResolvedSceneColor!, Camera, meterLuminance);
     }
 
     /// <summary>
@@ -2674,8 +2616,6 @@ public sealed class Renderer : ISceneHost, IDisposable
         PerfStats?.Dispose();
         ResolvedSceneColor?.Delete();
         ResolvedSceneDepth?.Delete();
-        WorldColor?.Delete();
-        WorldDepth?.Delete();
         TranslucentDepthBuffer?.Delete();
         orderIndependentLayers?.Delete();
         ShadowDepthBuffer?.Delete();
