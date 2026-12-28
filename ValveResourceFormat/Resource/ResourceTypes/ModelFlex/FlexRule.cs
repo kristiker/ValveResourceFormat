@@ -16,7 +16,10 @@ namespace ValveResourceFormat.ResourceTypes.ModelFlex
         /// Gets the flex operations for this rule.
         /// </summary>
         public FlexOp[] FlexOps { get; }
-        private readonly Stack<float> stack = new();
+
+        // Models that share the rule may evaluate it at the same time
+        [ThreadStatic]
+        private static Stack<float>? threadStack;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="FlexRule"/> class.
@@ -61,6 +64,9 @@ namespace ValveResourceFormat.ResourceTypes.ModelFlex
         /// </summary>
         public float Evaluate(float[] flexControllerValues, FlexController[]? controllers, float[]? flexValues)
         {
+            var stack = threadStack ??= new();
+            stack.Clear();
+
             var context = new FlexRuleContext(stack, flexControllerValues, controllers, flexValues);
 
             foreach (var item in FlexOps)
@@ -73,7 +79,7 @@ namespace ValveResourceFormat.ResourceTypes.ModelFlex
                 throw new InvalidOperationException($"FlexRule stack had {stack.Count} values after evaluation");
             }
 
-            return context.Stack.Pop();
+            return stack.Pop();
         }
     }
 }

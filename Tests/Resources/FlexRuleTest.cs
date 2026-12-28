@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 using ValveResourceFormat;
 using ValveResourceFormat.ResourceTypes.ModelFlex;
@@ -55,6 +56,24 @@ namespace Tests.Resources
             ]);
 
             await Assert.That(rule.Evaluate([tCurrent, 0.8f])).IsEqualTo(expected).Within(0.0001f);
+        }
+
+        [Test]
+        public async Task EvaluatesOnSeveralThreads()
+        {
+            // Models that share a rule are animated at the same time
+            var rule = new FlexRule(0, [Op(FlexOpCode.Fetch1, 0), Const(2f), Op(FlexOpCode.Mul)]);
+            var wrong = 0;
+
+            Parallel.For(0, 200_000, i =>
+            {
+                if (rule.Evaluate([i]) != i * 2f)
+                {
+                    Interlocked.Increment(ref wrong);
+                }
+            });
+
+            await Assert.That(wrong).IsEqualTo(0);
         }
 
         [Test]
