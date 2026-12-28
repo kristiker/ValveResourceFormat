@@ -948,17 +948,20 @@ public class PlayerMovement : IPlayerController
     /// airborne unduck puts the feet.
     /// </summary>
     /// <remarks>
-    /// Tested with the hull grown slightly rather than shrunk as <see cref="IsStuck"/> does. A
-    /// shrunk probe lets the player stand up with a ceiling edge just inside the hull's side, and
-    /// every move after that starts solid.
+    /// Tested with the hull as it is rather than shrunk as <see cref="IsStuck"/> does. A shrunk
+    /// probe lets the player stand up with a ceiling edge just inside the hull's side, and every
+    /// move after that starts solid. A grown one hits walls that the player already touches.
     /// </remarks>
     private bool CanUnduck(Vector3 position)
     {
         var standingCenter = position + new Vector3(0, 0, StandingHullHalfExtents.Z - HullHalfExtents.Z);
-        var clearance = StandingHullHalfExtents + new Vector3(StuckProbeShrink);
+        var clearance = StandingHullHalfExtents;
 
         if (OnGround || OnLadder)
         {
+            // Only the upper part, as the feet already have their place on the floor
+            standingCenter.Z += CrouchHeightDifference / 2f;
+            clearance.Z -= CrouchHeightDifference / 2f;
             return !TraceBBox(standingCenter, standingCenter + Vector3.UnitZ, clearance, detectStartSolid: true).StartSolid;
         }
 
