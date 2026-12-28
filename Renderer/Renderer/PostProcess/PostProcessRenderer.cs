@@ -21,6 +21,9 @@ namespace ValveResourceFormat.Renderer.PostProcess
         private Shader? shaderDepthResolve;
         private Shader? shaderPostProcess;
         private Shader? shaderPostProcessBloom;
+        private Shader? shaderLayer;
+        private RenderTexture? layerLutSource;
+        private RenderTexture? layerLut;
         private Shader? shaderCombineLuts;
         private RenderTexture? combinedLut;
         private static readonly string[] LutSamplerNames =
@@ -149,6 +152,11 @@ namespace ValveResourceFormat.Renderer.PostProcess
 
             Bloom.Load();
         }
+
+        /// <summary>Loads only what <see cref="Renderer.RenderViewmodel"/> needs.</summary>
+        /// <param name="msaaSamples">The number of MSAA samples of its framebuffer.</param>
+        public void LoadLayer(int msaaSamples)
+            => shaderLayer = RendererContext.ShaderLoader.LoadShader("post_processing", ("D_LAYER", 1), ("D_MSAA_SAMPLES", (byte)msaaSamples));
 
         /// <summary>Releases the GPU buffers of the luminance metering.</summary>
         public void Delete()
@@ -387,32 +395,7 @@ namespace ValveResourceFormat.Renderer.PostProcess
                     postProcessShader.SetUniform("g_bBloomExposed", Bloom.ThresholdsExposedScene);
                 }
 
-                var vignette = State.VignetteSettings;
-                var hasVignette = State.HasVignette && vignette.Strength < 0f;
-                postProcessShader.SetUniform("g_bVignette", hasVignette);
-
-                if (hasVignette)
-                {
-                    postProcessShader.SetUniform("g_vVignetteCenter", vignette.Center);
-                    postProcessShader.SetUniform("g_vVignetteTint", vignette.Tint);
-                    postProcessShader.SetUniform("g_flVignetteScale", vignette.Scale);
-                    postProcessShader.SetUniform("g_flVignetteRadius", vignette.Radius);
-                    postProcessShader.SetUniform("g_flVignetteFeather", vignette.Feather * 2f);
-                    postProcessShader.SetUniform("g_flVignetteExponent", vignette.Exponent);
-                }
-
-                postProcessShader.SetUniform("g_bPostProcessEnabled", Enabled);
-                postProcessShader.SetUniform("g_bRawOutput", RawOutput);
-                postProcessShader.SetUniform("g_nTonemapMode", GetTonemapMode());
-                postProcessShader.SetUniform("g_bClampToWhitePoint", !RendererContext.FileLoader.GameInfo.TonemappingVrForward);
-
-                postProcessShader.SetUniform("g_flToneMapScalarLinear", TonemapScalar);
-                SetPostProcessUniforms(postProcessShader, State.TonemapSettings);
-
-                var invDimensions = 1.0f / State.ColorCorrectionLutDimensions;
-                var invRange = new Vector2(1.0f - invDimensions, 0.5f * invDimensions);
-                postProcessShader.SetUniform("g_vColorCorrectionColorRange", invRange);
-                postProcessShader.SetUniform("g_flColorCorrectionDefaultWeight", (State.NumLutsActive > 0 && ColorCorrectionEnabled) ? State.ColorCorrectionWeight : 0f);
+                SetOutputUniforms(postProcessShader);
 
                 GL.BindVertexArray(RendererContext.MeshBufferCache.EmptyVAO);
                 GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
@@ -422,6 +405,81 @@ namespace ValveResourceFormat.Renderer.PostProcess
             {
                 ComputeAverageLuminance(resolveTarget.Width * resolveTarget.Height);
             }
+        }
+
+        // What the shader needs to turn the exposed scene into the image, other than bloom
+        private void SetOutputUniforms(Shader postProcessShader)
+        {
+            var vignette = State.VignetteSettings;
+            var hasVignette = State.HasVignette && vignette.Strength < 0f;
+            postProcessShader.SetUniform("g_bVignette", hasVignette);
+
+            if (hasVignette)
+            {
+                postProcessShader.SetUniform("g_vVignetteCenter", vignette.Center);
+                postProcessShader.SetUniform("g_vVignetteTint", vignette.Tint);
+                postProcessShader.SetUniform("g_flVignetteScale", vignette.Scale);
+                postProcessShader.SetUniform("g_flVignetteRadius", vignette.Radius);
+                postProcessShader.SetUniform("g_flVignetteFeather", vignette.Feather * 2f);
+                postProcessShader.SetUniform("g_flVignetteExponent", vignette.Exponent);
+            }
+
+            postProcessShader.SetUniform("g_bPostProcessEnabled", Enabled);
+            postProcessShader.SetUniform("g_bRawOutput", RawOutput);
+            postProcessShader.SetUniform("g_nTonemapMode", GetTonemapMode());
+            postProcessShader.SetUniform("g_bClampToWhitePoint", !RendererContext.FileLoader.GameInfo.TonemappingVrForward);
+
+            postProcessShader.SetUniform("g_flToneMapScalarLinear", TonemapScalar);
+            SetPostProcessUniforms(postProcessShader, State.TonemapSettings);
+
+            var invDimensions = 1.0f / State.ColorCorrectionLutDimensions;
+            var invRange = new Vector2(1.0f - invDimensions, 0.5f * invDimensions);
+            postProcessShader.SetUniform("g_vColorCorrectionColorRange", invRange);
+            postProcessShader.SetUniform("g_flColorCorrectionDefaultWeight", (State.NumLutsActive > 0 && ColorCorrectionEnabled) ? State.ColorCorrectionWeight : 0f);
+        }
+
+        /// <summary>What turns the scene of a frame into the image, for another renderer to match it.</summary>
+        internal readonly record struct OutputSettings(PostProcessState State, float TonemapScalar, float FullScreenGamma, bool Enabled, bool ColorCorrectionEnabled);
+
+        internal OutputSettings Output
+        {
+            get => new(State, TonemapScalar, FullScreenGamma, Enabled, ColorCorrectionEnabled);
+            set => (State, TonemapScalar, FullScreenGamma, Enabled, ColorCorrectionEnabled) = value;
+        }
+
+        /// <summary>
+        /// Resolves, tonemaps and blends a layer over an image that is already post processed. Without bloom.
+        /// </summary>
+        /// <param name="layer">The HDR layer, with what shows through it as alpha.</param>
+        /// <param name="image">The final image it goes over.</param>
+        internal void RenderLayer(Framebuffer layer, Framebuffer image)
+        {
+            Debug.Assert(shaderLayer != null);
+
+            using var _ = new GLDebugGroup("Post Process Layer");
+            using var state = GraphicsContext.RenderState.Scope(depthTest: false, depthWrite: false, blend: true,
+                srcBlend: RsBlendMode.One, dstBlend: RsBlendMode.SrcAlpha, multisampleEnable: false);
+
+            image.Bind(FramebufferTarget.Framebuffer);
+
+            var shader = shaderLayer.WithCombo("D_MSAA_SAMPLES", (byte)layer.NumSamples);
+            shader.Use();
+
+            if (layerLutSource != State.ColorCorrectionLUT)
+            {
+                // The table can belong to the renderer of another context, and a bindless handle is resident only where it was made
+                layerLutSource = State.ColorCorrectionLUT;
+                layerLut = layerLutSource == null ? null : new RenderTexture(layerLutSource.Handle, layerLutSource.Target);
+            }
+
+            shader.SetTexture("g_tLayer", layer.Color);
+            shader.SetUniform("g_vInvLayerSize", Vector2.One / new Vector2(layer.Width, layer.Height));
+            shader.SetTexture("g_tColorCorrectionLUT", layerLut ?? RendererContext.MaterialLoader.GetDefaultVolume());
+            shader.SetTexture("g_tBlueNoise", BlueNoise);
+            SetOutputUniforms(shader);
+
+            GL.BindVertexArray(RendererContext.MeshBufferCache.EmptyVAO);
+            GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
         }
 
         // Reduces the histogram filled by the MSAA resolve into the average luminance

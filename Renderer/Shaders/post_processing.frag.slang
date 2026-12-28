@@ -1,6 +1,7 @@
 #version 460
 
 #include "common/utils.slang"
+#include "common/multisampling.slang"
 
 uniform bool g_bPostProcessEnabled = true;
 
@@ -47,6 +48,14 @@ uniform sampler3D g_tColorCorrectionLUT;
 uniform sampler2D g_tBlueNoise; // reserved
 
 #define D_BLOOM 0
+
+// Resolves a layer that is blended over an image which is already post processed. Alpha is what shows through it
+#define D_LAYER 0
+
+#if (D_LAYER == 1)
+    uniform sampler2DSamples g_tLayer;
+    uniform vec2 g_vInvLayerSize;
+#endif
 
 #if (D_BLOOM == 1)
     uniform vec4 g_vBloomUvScaleClamp = vec4(1.0);
@@ -127,17 +136,13 @@ vec3 DitherColor(vec3 vColor)
     return vColor + subPrecisionDither;
 }
 
-void main()
+vec4 PostProcess(vec4 vColor, vec2 fragCoord)
 {
-    vec2 fragCoord = gl_FragCoord.xy / textureSize(g_tColorBuffer, 0);
-    vec4 vColor = textureLod(g_tColorBuffer, fragCoord, 0.0);
-
     if (g_bPostProcessEnabled)
     {
         if (g_bRawOutput)
         {
-            outputColor = vec4(SrgbLinearToGamma(saturate(vColor.rgb * g_flToneMapScalarLinear)), vColor.a);
-            return;
+            return vec4(SrgbLinearToGamma(saturate(vColor.rgb * g_flToneMapScalarLinear)), vColor.a);
         }
 
         // The bloom terms are weighted by the exposure scalar, not by the exposed color. Keep the scalar
@@ -196,5 +201,43 @@ void main()
         vColor.rgb = DitherColor(vColor.rgb);
     }
 
-    outputColor = vColor;
+    return vColor;
+}
+
+void main()
+{
+#if (D_LAYER == 1)
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    outputColor = vec4(0.0);
+    bool bEmpty = true;
+
+    for (int i = 0; i < D_MSAA_SAMPLES; i++)
+    {
+        vec4 vLayer = texelFetch(g_tLayer, pixel, i);
+
+        if (vLayer == vec4(0.0, 0.0, 0.0, 1.0))
+        {
+            outputColor.a += 1.0;
+            continue;
+        }
+
+        bEmpty = false;
+
+        // Fire covers little of what is behind but adds light, which the curve would cut down to the coverage
+        float flCoverage = 1.0 - saturate(vLayer.a);
+        float flLight = saturate(max(max(vLayer.r, vLayer.g), vLayer.b) * g_flToneMapScalarLinear);
+        float flScale = max(max(flCoverage, flLight), 1e-4);
+        vec4 vProcessed = PostProcess(vec4(clamp(vLayer.rgb / flScale, 0.0, 65504.0), 1.0), gl_FragCoord.xy * g_vInvLayerSize);
+
+        outputColor += vec4(vProcessed.rgb * flScale, 1.0 - flCoverage);
+    }
+
+    if (bEmpty)
+        discard;
+
+    outputColor /= float(D_MSAA_SAMPLES);
+#else
+    vec2 fragCoord = gl_FragCoord.xy / textureSize(g_tColorBuffer, 0);
+    outputColor = PostProcess(textureLod(g_tColorBuffer, fragCoord, 0.0), fragCoord);
+#endif
 }

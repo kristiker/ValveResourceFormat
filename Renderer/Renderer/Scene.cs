@@ -1338,9 +1338,10 @@ namespace ValveResourceFormat.Renderer
                 return;
             }
 
-            var readsNodeBindings = LightingInfo.LightmapGameVersionNumber < 2;
-            var rebindProbes = readsNodeBindings && boundLightProbes.Count > 0;
-            var rebindEnvMaps = readsNodeBindings && LightingInfo.EnvMaps.Count > 0;
+            var lighting = LightingSource ?? this;
+            var readsNodeBindings = lighting.LightingInfo.LightmapGameVersionNumber < 2;
+            var rebindProbes = readsNodeBindings && lighting.boundLightProbes.Count > 0;
+            var rebindEnvMaps = readsNodeBindings && lighting.LightingInfo.EnvMaps.Count > 0;
 
             if (rebindProbes || rebindEnvMaps)
             {
@@ -1454,12 +1455,12 @@ namespace ValveResourceFormat.Renderer
 
             if (rebindProbes && !lightingCache.Handshakes.HasLightProbeVolume && !BindsByHandshake(node))
             {
-                lightingCache.LightProbe = ChooseLightProbeVolume(lightingPosition, node.BoundingBox, node.LightGroup);
+                lightingCache.LightProbe = (LightingSource ?? this).ChooseLightProbeVolume(lightingPosition, node.BoundingBox, node.LightGroup);
             }
 
             if (rebindEnvMaps && !lightingCache.Handshakes.HasCubeMap && !BindsByHandshake(node))
             {
-                if (ChooseEnvironmentMap(lightingPosition) is { } envMap)
+                if ((LightingSource ?? this).ChooseEnvironmentMap(lightingPosition) is { } envMap)
                 {
                     lightingCache.SetEnvMap(envMap);
                 }
@@ -1780,6 +1781,16 @@ namespace ValveResourceFormat.Renderer
             envMapBuffer.Update();
             lpvBuffer.Update();
         }
+
+        /// <summary>
+        /// Gets or sets the scene whose lighting the nodes of this one are lit with, for a scene without any of its own.
+        /// Set it before adding nodes, once the other scene is loaded.
+        /// </summary>
+        public Scene? LightingSource { get; set; }
+
+        /// <summary>Gets the buffers of the lighting constants, the environment maps and the light probe volumes.</summary>
+        internal (Buffers.Buffer Lighting, Buffers.Buffer EnvMaps, Buffers.Buffer LightProbes) LightingBuffers
+            => (lightingBuffer!, envMapBuffer!, lpvBuffer!);
 
         /// <summary>Uploads the lighting constants, which <see cref="SetSceneBuffers"/> binds.</summary>
         internal void UpdateLightingBuffer() => lightingBuffer?.Update();

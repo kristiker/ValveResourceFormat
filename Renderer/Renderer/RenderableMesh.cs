@@ -356,7 +356,7 @@ namespace ValveResourceFormat.Renderer
                         materialName = replacementName;
                     }
 
-                    var shaderArguments = scene.LightingInfo.CreateShaderArguments(
+                    var shaderArguments = (scene.LightingSource ?? scene).LightingInfo.CreateShaderArguments(
                         hasLightmapUvs: Mesh.HasBakedLightingFromLightMap(objectDrawCall),
                         hasVertexLighting: Mesh.HasBakedLightingFromVertexStream(objectDrawCall)
                     );

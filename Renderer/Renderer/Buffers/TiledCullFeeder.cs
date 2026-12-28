@@ -69,7 +69,7 @@ public sealed class TiledCullFeeder
     /// Slots reserved per batch other than barn lights. Must be a multiple of <see cref="ItemsPerMask"/>: <see cref="End"/> pads
     /// each batch out to whole masks, so a stride that is not would run past the item array.
     /// </summary>
-    private const int MaxItemsPerBatch = 320; // 10 words
+    internal const int MaxItemsPerBatch = 320; // 10 words
 
     /// <summary>Slots reserved for the barn light batch, which holds a face per item. Same multiple-of-mask rule as <see cref="MaxItemsPerBatch"/>.</summary>
     private const int MaxBarnLightItems = BarnLightConstants.MAX_BARN_LIGHT_FACES;

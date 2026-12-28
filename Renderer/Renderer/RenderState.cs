@@ -143,6 +143,20 @@ namespace ValveResourceFormat.Renderer
         /// copying this and overriding fields.</summary>
         public RenderState CurrentPass { get; private set; } = RenderState.Default;
 
+        /// <summary>
+        /// Gets or sets whether the alpha channel keeps how much of what is behind the draws shows through, for a target that
+        /// is blended over something else later. It must be cleared to 1. Otherwise alpha blends as the colors do.
+        /// </summary>
+        public bool KeepTransmittance
+        {
+            get;
+            set
+            {
+                field = value;
+                appliedKnown = false;
+            }
+        }
+
         // What the driver was last set to. Meaningless until the first apply, which pushes everything.
         private RenderState applied;
         private bool appliedKnown;
@@ -474,18 +488,38 @@ namespace ValveResourceFormat.Renderer
         }
 
         // Alpha factors and the alpha blend op are not applied yet; the alpha channel blends with the
-        // color factors and operation.
-        private static void ApplyBlend(in RsBlendStateDesc blend, in RsBlendStateDesc prev, bool pushEverything)
+        // color factors and operation, or keeps the transmittance.
+        private void ApplyBlend(in RsBlendStateDesc blend, in RsBlendStateDesc prev, bool pushEverything)
         {
             if (pushEverything || blend.BlendEnable[0] != prev.BlendEnable[0])
             {
-                SetEnabled(EnableCap.Blend, blend.BlendEnable[0]);
+                // An opaque draw has to blend for its alpha to become 0
+                SetEnabled(EnableCap.Blend, blend.BlendEnable[0] || KeepTransmittance);
             }
 
-            if (pushEverything || blend.SrcBlend[0] != prev.SrcBlend[0] || blend.DestBlend[0] != prev.DestBlend[0])
+            if (pushEverything || blend.SrcBlend[0] != prev.SrcBlend[0] || blend.DestBlend[0] != prev.DestBlend[0]
+                || (KeepTransmittance && blend.BlendEnable[0] != prev.BlendEnable[0]))
             {
                 CountDriverCall();
-                GL.BlendFunc(ToGL(blend.SrcBlend[0]), ToGL(blend.DestBlend[0]));
+
+                if (KeepTransmittance)
+                {
+                    var (source, target) = blend.BlendEnable[0] ? (blend.SrcBlend[0], blend.DestBlend[0]) : (RsBlendMode.One, RsBlendMode.Zero);
+
+                    // What only adds to the colors behind hides nothing
+                    var targetAlpha = target switch
+                    {
+                        RsBlendMode.Zero => BlendingFactorDest.Zero,
+                        RsBlendMode.InvSrcAlpha => BlendingFactorDest.OneMinusSrcAlpha,
+                        _ => BlendingFactorDest.One,
+                    };
+
+                    GL.BlendFuncSeparate((BlendingFactorSrc)ToGL(source), (BlendingFactorDest)ToGL(target), BlendingFactorSrc.Zero, targetAlpha);
+                }
+                else
+                {
+                    GL.BlendFunc(ToGL(blend.SrcBlend[0]), ToGL(blend.DestBlend[0]));
+                }
             }
 
             if (pushEverything || blend.BlendOp[0] != prev.BlendOp[0])

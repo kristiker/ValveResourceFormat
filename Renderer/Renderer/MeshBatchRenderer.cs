@@ -151,7 +151,7 @@ namespace ValveResourceFormat.Renderer
                 GL.BindTextureUnit((int)slot, texture.Handle);
             }
 
-            context.Scene.LightingInfo.BindLightmapTextures();
+            (context.Scene.LightingSource ?? context.Scene).LightingInfo.BindLightmapTextures();
         }
 
         private ref struct Uniforms

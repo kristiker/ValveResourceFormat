@@ -2585,6 +2585,101 @@ public sealed class Renderer : ISceneHost, IDisposable
         Postprocess.Render(inputFramebuffer, outputFramebuffer, ResolvedSceneColor!, Camera, meterLuminance);
     }
 
+    /// <summary>Keeps what lights the frame that was just drawn, to draw a viewmodel over it later. Use it with <see cref="RenderViewmodel"/>.</summary>
+    /// <param name="lighting">Where to keep it.</param>
+    /// <param name="sceneDepth">Depth of the frame, for the particles of the viewmodel.</param>
+    public void KeepLighting(FrameLighting lighting, RenderTexture sceneDepth)
+    {
+        ArgumentNullException.ThrowIfNull(lighting);
+
+        lighting.CopyFrom(this, mainViewStates[Scene].LightBinner, sceneDepth);
+        (ShadowDepthBuffer, BarnLightShadowBuffer) = lighting.SwapShadows(ShadowDepthBuffer!, BarnLightShadowBuffer!);
+        SetTexture(ReservedTextureSlots.ShadowDepthBufferDepth, "g_tShadowDepthBufferDepth", ShadowDepthBuffer.Depth!);
+        SetTexture(ReservedTextureSlots.BarnLightShadowDepth, "g_tBarnLightShadowDepth", BarnLightShadowBuffer.Depth!);
+    }
+
+    /// <summary>
+    /// Draws only the viewmodel over an image that is already post processed. It is lit by the frame another renderer drew,
+    /// whose scene is the <see cref="Scene.LightingSource"/> of this one.
+    /// </summary>
+    /// <param name="framebuffer">Framebuffer with hdr color and alpha to draw the viewmodel into first.</param>
+    /// <param name="image">The image to draw over, of the same size.</param>
+    /// <param name="lighting">Lighting of the frame.</param>
+    public void RenderViewmodel(Framebuffer framebuffer, Framebuffer image, FrameLighting lighting)
+    {
+        ArgumentNullException.ThrowIfNull(framebuffer);
+        ArgumentNullException.ThrowIfNull(lighting);
+        Debug.Assert(ViewBuffer != null);
+
+        using var _ = new GLDebugGroup("Viewmodel");
+        var renderState = GraphicsContext.RenderState;
+
+        LoadShaderTextures();
+        SetTexture(ReservedTextureSlots.ShadowDepthBufferDepth, "g_tShadowDepthBufferDepth", lighting.SunShadows);
+        SetTexture(ReservedTextureSlots.BarnLightShadowDepth, "g_tBarnLightShadowDepth", lighting.BarnLightShadows);
+        SetTexture(ReservedTextureSlots.SceneDepth, "g_tSceneDepth", lighting.SceneDepth!);
+
+        renderState.SetViewport(0, 0, framebuffer.Width, framebuffer.Height);
+        SetViewportConstants(framebuffer.Width, framebuffer.Height, Vector2.One);
+
+        framebuffer.ClearColor = new Color4(0f, 0f, 0f, 1f);
+        framebuffer.BindAndClear();
+
+        ViewmodelCamera.CopyFrom(Camera);
+        ViewmodelCamera.FieldOfView = ComputeViewmodelFov();
+        ViewmodelCamera.CreateProjectionMatrix();
+        ViewmodelCamera.RecalculateMatrices();
+
+        var view = ViewmodelView(CollectViews(Camera)[0]);
+        var state = view.States[0];
+
+        SetViewConstants(view, state);
+        lighting.SetViewConstants(ViewBuffer.Data);
+        ViewBuffer.BindBufferBase();
+        ViewBuffer.Update();
+
+        SetFogVolumeTexture(null);
+        Scene.BindDrawBuffers();
+        lighting.BindBuffers();
+
+        var renderContext = new Scene.RenderContext
+        {
+            Camera = ViewmodelCamera,
+            Framebuffer = framebuffer,
+            Scene = Scene,
+            Textures = Textures,
+            View = state,
+        };
+
+        renderState.KeepTransmittance = true;
+
+        using (renderState.Scope(multisampleEnable: framebuffer.NumSamples > 1))
+        using (renderState.ScopeDynamic(depthRange: DepthRange.Viewmodel))
+        {
+            state.RenderViewmodelOpaqueLayer(renderContext, depthOnlyShader);
+            state.RenderViewmodelTranslucentLayer(renderContext);
+        }
+
+        renderState.KeepTransmittance = false;
+
+        Postprocess.Output = lighting.Output;
+        Postprocess.RenderLayer(framebuffer, image);
+    }
+
+    private void SetTexture(ReservedTextureSlots slot, string name, RenderTexture texture)
+    {
+        for (var i = 0; i < Textures.Count; i++)
+        {
+            if (Textures[i].Slot == slot)
+            {
+                Textures[i] = (slot, name, texture);
+                return;
+            }
+        }
+
+        Textures.Add((slot, name, texture));
+    }
+
     /// <summary>
     /// Gets or sets whether the vsnd name of every active positioned sound is billboarded in the world.
     /// </summary>

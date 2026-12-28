@@ -1329,6 +1329,9 @@ namespace ValveResourceFormat.Renderer.World
             BarnLightStorageBuffer ??= StorageBuffer.Allocate<BarnLightConstants>(ReservedBufferSlots.BarnLights, nameof(ReservedBufferSlots.BarnLights), BarnLightConstants.MAX_BARN_LIGHT_FACES, BufferUsage.Dynamic);
         }
 
+        /// <summary>Gets the buffer of the binned barn lights.</summary>
+        internal StorageBuffer? BarnLightBuffer => BarnLightStorageBuffer;
+
         /// <summary>Binds the barn light storage buffer to its reserved shader slot.</summary>
         public void BindBarnLightBuffer()
         {
